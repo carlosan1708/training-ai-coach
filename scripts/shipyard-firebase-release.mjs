@@ -74,9 +74,9 @@ function verifyCheckout(commit) {
   execFileSync('git', ['diff', '--exit-code', '--quiet', 'HEAD', '--'], { cwd: root });
 }
 
-export async function checkQaIsIdle(config, { run = runTool, get = fetch, now = Date.now } = {}) {
+export async function checkQaIsIdle(config, { accessToken, run = runTool, get = fetch, now = Date.now } = {}) {
   if (config.environment !== 'qa') return;
-  const token = run('gcloud', ['auth', 'print-access-token', '--quiet'], { cwd: root, capture: true, timeout: 30_000 }).trim();
+  const token = accessToken ?? run('gcloud', ['auth', 'print-access-token', '--quiet'], { cwd: root, capture: true, timeout: 30_000 }).trim();
   const url = `https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/(default)/documents/runtime_controls/qa_ai?mask.fieldPaths=enabled&mask.fieldPaths=expires_at`;
   const response = await get(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(20_000) });
   if (response.status === 404) return;
@@ -135,7 +135,11 @@ async function main(mode) {
   const { config, functions, commit } = releaseInputs(process.env);
   verifyCheckout(commit);
   const cwd = root;
-  if (mode === 'check-qa-lease') return checkQaIsIdle(config);
+  if (mode === 'check-qa-lease') {
+    const accessToken = process.env.SHIPYARD_QA_ACCESS_TOKEN;
+    if (!accessToken) throw new Error('The QA preflight did not receive a federated access token.');
+    return checkQaIsIdle(config, { accessToken });
+  }
   if (mode === 'prepare') {
     await prepareEnvironment(config);
     if (config.environment === 'qa') preflightQaManifest(config);

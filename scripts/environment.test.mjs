@@ -38,6 +38,7 @@ test('release checks the QA lease with a bounded read-only request and blocks an
     return new Response(JSON.stringify({ fields }), { status });
   };
   await checkQaIsIdle(qa, { run, get: read(200, { enabled: { booleanValue: false } }) });
+  await checkQaIsIdle(qa, { accessToken: 'fixture', run: () => assert.fail('Scoped authentication must stay in this request'), get: read(200, { enabled: { booleanValue: false } }) });
   await checkQaIsIdle(qa, { run, get: read(404) });
   await assert.rejects(checkQaIsIdle(qa, { run, get: read(200, { enabled: { booleanValue: true }, expires_at: { timestampValue: '2026-12-04T16:55:00Z' } }), now: () => Date.parse('2026-12-04T16:54:00Z') }), /active QA model lease/);
   await assert.rejects(checkQaIsIdle(qa, { run, get: read(403) }), /HTTP 403/);
