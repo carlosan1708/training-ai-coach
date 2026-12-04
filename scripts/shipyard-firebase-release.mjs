@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { prepareEnvironment, root, validateEnvironment, webEnvironment, writeDeploymentMarker } from './environment.mjs';
 import { runTool } from './process.mjs';
-import { preflightQaManifest, runQaControl } from './qa-mode.mjs';
+import { preflightQaManifest } from './qa-mode.mjs';
 
 function reviewedTarget(env) {
   const project = env.REVIEWED_FIREBASE_PROJECT;
@@ -74,8 +74,16 @@ function verifyCheckout(commit) {
   execFileSync('git', ['diff', '--exit-code', '--quiet', 'HEAD', '--'], { cwd: root });
 }
 
-function checkQaIsIdle(config) {
-  if (config.environment === 'qa' && runQaControl('status', config).active) {
+export async function checkQaIsIdle(config, { run = runTool, get = fetch, now = Date.now } = {}) {
+  if (config.environment !== 'qa') return;
+  const token = run('gcloud', ['auth', 'print-access-token', '--quiet'], { cwd: root, capture: true, timeout: 30_000 }).trim();
+  const url = `https://firestore.googleapis.com/v1/projects/${config.projectId}/databases/(default)/documents/runtime_controls/qa_ai?mask.fieldPaths=enabled&mask.fieldPaths=expires_at`;
+  const response = await get(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(20_000) });
+  if (response.status === 404) return;
+  if (!response.ok) throw new Error(`Could not read the QA AI lease from Firestore (HTTP ${response.status}).`);
+  const { fields } = await response.json();
+  const expires = Date.parse(fields?.expires_at?.timestampValue);
+  if (fields?.enabled?.booleanValue === true && (!Number.isFinite(expires) || expires > now())) {
     throw new Error('An active QA model lease prevents this release. Retry after the lease is closed.');
   }
 }
@@ -127,6 +135,7 @@ async function main(mode) {
   const { config, functions, commit } = releaseInputs(process.env);
   verifyCheckout(commit);
   const cwd = root;
+  if (mode === 'check-qa-lease') return checkQaIsIdle(config);
   if (mode === 'prepare') {
     await prepareEnvironment(config);
     if (config.environment === 'qa') preflightQaManifest(config);
@@ -135,7 +144,7 @@ async function main(mode) {
     return;
   }
   if (mode === 'publish') {
-    checkQaIsIdle(config);
+    await checkQaIsIdle(config);
     await publishFunctions(config, functions, commit);
     runTool('firebase', ['deploy', '--project', config.projectId, '--config', `firebase.${config.environment}.local.json`,
       '--non-interactive', '--only', 'hosting'], { cwd, timeout: 1_200_000 });
@@ -155,7 +164,7 @@ async function main(mode) {
     const state = runTool('gcloud', ['functions', 'describe', ...functionTarget(config, name), '--format=value(state)'], { cwd, capture: true }).trim();
     if (state !== 'ACTIVE') throw new Error(`Firebase function ${name} is not active in the reviewed project.`);
   }
-  checkQaIsIdle(config);
+  await checkQaIsIdle(config);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv[2]);

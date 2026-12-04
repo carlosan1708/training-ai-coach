@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateEnvironment, webEnvironment, deploymentMarker, validateQaCredentials, firebaseConfiguration, qaFirestoreIndexes, PRODUCTION_PROJECT } from './environment.mjs';
 import { assertTerraUpdate, terraEnvironment, TERRA_MODEL } from './model-rollout.mjs';
+import { checkQaIsIdle } from './shipyard-firebase-release.mjs';
 
 const qa = { environment: 'qa', projectId: 'training-coach-qa-20261017', region: 'us-central1', storageBucket: 'training-coach-qa-20261017.firebasestorage.app', hostingUrl: 'https://training-coach-qa-20261017.web.app', runtimeServiceAccount: 'training-coach-ai@training-coach-qa-20261017.iam.gserviceaccount.com', openaiProjectId: 'proj_qa', openaiIdentityProviderId: 'idp_qa', openaiServiceAccountId: 'sa_qa', openaiAudience: 'https://api.openai.com/v1', firebaseWebConfig: { apiKey: 'public-web-api-key', authDomain: 'training-coach-qa-20261017.firebaseapp.com', appId: 'public-app-id' } };
 test('QA environment is internally consistent and test auth stays QA-only', () => {
@@ -20,6 +21,26 @@ test('requires completed federation config and matching Auth domain', () => {
 test('accepts the runtime federation IDs without an OpenAI project ID', () => {
   const { openaiProjectId, ...runtimeConfig } = qa;
   assert.equal(validateEnvironment(runtimeConfig), runtimeConfig);
+});
+
+test('release checks the QA lease with a bounded read-only request and blocks an active or unreadable lease', async () => {
+  const run = (tool, args, options) => {
+    assert.equal(tool, 'gcloud');
+    assert.deepEqual(args, ['auth', 'print-access-token', '--quiet']);
+    assert.equal(options.timeout, 30_000);
+    return 'fixture';
+  };
+  const read = (status, fields) => (url, options) => {
+    assert.equal(new URL(url).pathname, `/v1/projects/${qa.projectId}/databases/(default)/documents/runtime_controls/qa_ai`);
+    assert.equal(options.method, undefined);
+    assert.equal(options.headers.Authorization, 'Bearer fixture');
+    assert.ok(options.signal instanceof AbortSignal);
+    return new Response(JSON.stringify({ fields }), { status });
+  };
+  await checkQaIsIdle(qa, { run, get: read(200, { enabled: { booleanValue: false } }) });
+  await checkQaIsIdle(qa, { run, get: read(404) });
+  await assert.rejects(checkQaIsIdle(qa, { run, get: read(200, { enabled: { booleanValue: true }, expires_at: { timestampValue: '2026-12-04T16:55:00Z' } }), now: () => Date.parse('2026-12-04T16:54:00Z') }), /active QA model lease/);
+  await assert.rejects(checkQaIsIdle(qa, { run, get: read(403) }), /HTTP 403/);
 });
 
 test('deployment marker describes the same isolated build without credentials', () => {
