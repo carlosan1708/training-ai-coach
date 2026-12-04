@@ -11,6 +11,13 @@ from firebase_functions import https_fn
 from lib.access import require_approved, require_owner
 from lib.qa_runtime import qa_runtime_options
 
+PIN_LENGTH = 12
+PIN_VERSION = 1
+SHORT_WINDOW = timedelta(minutes=15)
+DAILY_WINDOW = timedelta(days=1)
+SHORT_LIMIT = 5
+DAILY_LIMIT = 15
+
 
 def _digest(value):
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
@@ -24,29 +31,51 @@ def _error(code, message):
     raise https_fn.HttpsError(code, message)
 
 
-def _credentials(data):
+def _username(data):
     data = data if isinstance(data, dict) else {}
     raw_username = data.get("username")
     username = raw_username.strip().casefold() if isinstance(raw_username, str) else ""
-    pin = data.get("pin")
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,39}", username) or not _valid_pin(pin):
-        _error(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "Check the username and PIN.")
-    return username, pin
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,39}", username):
+        _error(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "Check the username.")
+    return username
 
 
 def _valid_pin(pin):
-    return isinstance(pin, str) and re.fullmatch(r"[0-9]{4,12}", pin)
+    return isinstance(pin, str) and re.fullmatch(rf"[0-9]{{{PIN_LENGTH}}}", pin)
+
+
+def _generate_pin(username, previous_pin=None):
+    digits = re.sub(r"[^0-9]", "", username)
+    while True:
+        pin = f"{secrets.randbelow(10 ** PIN_LENGTH):0{PIN_LENGTH}d}"
+        if pin == previous_pin or pin in digits or pin[::-1] in digits:
+            continue
+        if re.fullmatch(r"([0-9]{1,6})\1+", pin):
+            continue
+        if pin in "0123456789" * 3 or pin in "9876543210" * 3:
+            continue
+        return pin
+
+
+def _pin_record(pin):
+    salt = secrets.token_hex(16)
+    return {"salt": salt, "pin_hash": _pin_hash(pin, salt), "pin_version": PIN_VERSION}
 
 
 def _verify_pin(transaction, login_ref, data, pin, now):
+    if data.get("pin_version") != PIN_VERSION:
+        return False
+    failures = [at for at in data.get("pin_failures", []) if now - DAILY_WINDOW < at]
     until = data.get("attempts_until")
     attempts = data.get("attempts", 0) if until and now < until else 0
-    if attempts >= 5:
+    if attempts >= SHORT_LIMIT or len(failures) >= DAILY_LIMIT:
         return False
     if hmac.compare_digest(data["pin_hash"], _pin_hash(pin, data["salt"])):
         return True
     transaction.update(login_ref, {
-        "attempts": attempts + 1, "attempts_until": until if attempts else now + timedelta(minutes=15),
+        "attempts": attempts + 1,
+        "attempts_until": until if attempts else now + SHORT_WINDOW,
+        "pin_failures": [*failures, now],
     })
     return False
 
@@ -54,8 +83,10 @@ def _verify_pin(transaction, login_ref, data, pin, now):
 @https_fn.on_call()
 def set_up_pin_access(req):
     require_owner(req)
-    username, pin = _credentials(req.data)
+    username = _username(req.data)
     data = req.data
+    if "pin" in data:
+        _error(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "The server generates the PIN.")
     requested_uid = str(data.get("uid") or "")
     name = str(data.get("displayName") or "").strip()
     if requested_uid and ("/" in requested_uid or len(requested_uid) > 128):
@@ -68,8 +99,8 @@ def set_up_pin_access(req):
     login_ref = db.document(f"pin_logins/{handle}")
     index_ref = db.document(f"pin_login_accounts/{uid}")
     status_ref = db.document(f"user_status/{uid}")
-    salt = secrets.token_hex(16)
-    pin_hash = _pin_hash(pin, salt)
+    pin = _generate_pin(username)
+    credential = _pin_record(pin)
 
     @fs.transactional
     def write(transaction):
@@ -93,25 +124,27 @@ def set_up_pin_access(req):
             transaction.update(status_ref, {"pin_username": username})
         transaction.set(index_ref, {"handle": handle})
         transaction.set(login_ref, {
-            "uid": uid, "salt": salt, "pin_hash": pin_hash,
+            "uid": uid, **credential,
         })
 
     write(db.transaction())
-    return {"username": username}
+    return {"username": username, "pin": pin}
 
 
 @https_fn.on_call(**(qa_runtime_options() or {"max_instances": 10}))
 def sign_in_with_pin(req):
-    username, pin = _credentials(req.data)
+    username = _username(req.data)
+    pin = req.data.get("pin")
+    if not _valid_pin(pin):
+        _error(https_fn.FunctionsErrorCode.UNAUTHENTICATED, "Check the username and PIN.")
     db = fs.client()
     login_ref = db.document(f"pin_logins/{_digest(username)}")
     now = datetime.now(timezone.utc)
 
-    # Existing login records already contain the credential hash and original UID.
     @fs.transactional
     def authenticate(transaction):
         data = login_ref.get(transaction=transaction).to_dict() or {}
-        if not data:
+        if data.get("pin_version") != PIN_VERSION:
             return None
         uid = data["uid"]
         status = db.document(f"user_status/{uid}").get(transaction=transaction).to_dict() or {}
@@ -133,8 +166,8 @@ def sign_in_with_pin(req):
 def change_account_pin(req):
     uid = require_approved(req)
     payload = req.data if isinstance(req.data, dict) else {}
-    old_pin, new_pin = payload.get("currentPin"), payload.get("newPin")
-    if not _valid_pin(old_pin) or not _valid_pin(new_pin):
+    old_pin = payload.get("currentPin")
+    if not _valid_pin(old_pin) or "newPin" in payload:
         _error(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "Check the PIN.")
     db = fs.client()
     now = datetime.now(timezone.utc)
@@ -142,18 +175,21 @@ def change_account_pin(req):
     @fs.transactional
     def change(transaction):
         account = db.document(f"pin_login_accounts/{uid}").get(transaction=transaction).to_dict() or {}
-        if not account.get("handle"):
-            return False
+        status = db.document(f"user_status/{uid}").get(transaction=transaction).to_dict() or {}
+        username = status.get("pin_username") or ""
+        if status.get("status") != "approved" or account.get("handle") != _digest(username):
+            return None
         login_ref = db.document(f"pin_logins/{account['handle']}")
         login = login_ref.get(transaction=transaction).to_dict() or {}
         if login.get("uid") != uid:
-            return False
+            return None
         if not _verify_pin(transaction, login_ref, login, old_pin, now):
-            return False
-        salt = secrets.token_hex(16)
-        transaction.update(login_ref, {"salt": salt, "pin_hash": _pin_hash(new_pin, salt), "attempts": 0, "attempts_until": fs.DELETE_FIELD})
-        return True
+            return None
+        new_pin = _generate_pin(username, previous_pin=old_pin)
+        transaction.update(login_ref, {**_pin_record(new_pin), "attempts": 0, "attempts_until": fs.DELETE_FIELD})
+        return new_pin
 
-    if not change(db.transaction()):
+    new_pin = change(db.transaction())
+    if not new_pin:
         _error(https_fn.FunctionsErrorCode.PERMISSION_DENIED, "Check the current PIN.")
-    return {"ok": True}
+    return {"pin": new_pin}

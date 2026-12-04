@@ -40,7 +40,6 @@ export default function ProfilePage() {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
   const [changingPin, setChangingPin] = useState(false);
-  const [pinSaved, setPinSaved] = useState(false);
   const [linking, setLinking] = useState(false);
   const [linkError, setLinkError] = useState('');
   const username = currentUser && pinUsername(currentUser.uid);
@@ -149,38 +148,46 @@ export default function ProfilePage() {
     </Stack>
     <Snackbar open={saved} autoHideDuration={3500} onClose={() => setSaved(false)} sx={{ bottom: { xs: 150, md: 24 } }}><Alert severity="success" onClose={() => setSaved(false)}>{t('redesign.profile.saved')}</Alert></Snackbar>
     {changingPin && currentUser && username && <ChangePinDialog key={currentUser.uid}
-      onClose={() => setChangingPin(false)} onSaved={() => { setChangingPin(false); setPinSaved(true); }} />}
-    <Snackbar open={pinSaved} autoHideDuration={3500} onClose={() => setPinSaved(false)}><Alert severity="success">{t('access.pin.changed')}</Alert></Snackbar>
+      onClose={() => setChangingPin(false)} />}
   </Container>;
 }
 
-function ChangePinDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+function ChangePinDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const [current, setCurrent] = useState('');
-  const [next, setNext] = useState('');
+  const [newPin, setNewPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const valid = /^\d{4,12}$/.test(current) && /^\d{4,12}$/.test(next);
+  const valid = /^\d{12}$/.test(current);
+  if (newPin) return <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="change-pin-title">
+    <DialogTitle id="change-pin-title">{t('access.pin.change')}</DialogTitle>
+    <DialogContent>
+      <Stack spacing={2} sx={{ pt: 0.5 }}>
+        <Alert severity="success">{t('access.pin.changed')}</Alert>
+        <TextField label={t('access.pin.newPin')} value={newPin} slotProps={{ input: { readOnly: true } }} />
+      </Stack>
+    </DialogContent>
+    <DialogActions><Button onClick={onClose}>{t('common.close')}</Button></DialogActions>
+  </Dialog>;
   return <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="change-pin-title">
     <Box component="form" onSubmit={event => {
       event.preventDefault();
       if (!valid || busy) return;
       setBusy(true); setError(false);
-      void changeAccountPin(current, next).then(onSaved).catch(() => { setBusy(false); setError(true); });
+      void changeAccountPin(current).then(pin => { setCurrent(''); setNewPin(pin); })
+        .catch(() => setError(true)).finally(() => setBusy(false));
     }}>
       <DialogTitle id="change-pin-title">{t('access.pin.change')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 0.5 }}>
           <TextField label={t('access.pin.current')} value={current} onChange={event => setCurrent(event.target.value)}
             type="password" autoComplete="current-password" disabled={busy} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 12 } }} />
-          <TextField label={t('access.pin.newPin')} value={next} onChange={event => setNext(event.target.value)}
-            type="password" autoComplete="new-password" disabled={busy} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 12 } }} />
           {error && <Alert severity="error">{t('access.pin.changeError')}</Alert>}
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={busy}>{t('common.cancel')}</Button>
-        <Button type="submit" variant="contained" disabled={!valid || busy}>{t('common.save')}</Button>
+        <Button type="submit" variant="contained" disabled={!valid || busy}>{t('access.pin.generate')}</Button>
       </DialogActions>
     </Box>
   </Dialog>;

@@ -27,9 +27,10 @@ export async function signInWithPin(username: string, pin: string) {
 
 export const pinUsername = (uid: string) => localStorage.getItem(`tac_pin_account:${uid}`);
 
-export async function changeAccountPin(currentPin: string, newPin: string) {
-  const invoke = httpsCallable<{ currentPin: string; newPin: string }, { ok: boolean }>(functions, 'change_account_pin');
-  await invoke({ currentPin, newPin });
+export async function changeAccountPin(currentPin: string) {
+  const invoke = httpsCallable<{ currentPin: string }, { pin: string }>(functions, 'change_account_pin');
+  const result = await invoke({ currentPin });
+  return result.data.pin;
 }
 
 export const signInForQa = (email: string, password: string) => {

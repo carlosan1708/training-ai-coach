@@ -88,10 +88,10 @@ test('PIN sign-in submits from a phone without an invitation and reports rejecte
   await expect(username).toBeFocused();
   await username.fill('7272');
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
-  await page.getByLabel('PIN', { exact: true }).fill('7272');
+  await page.getByLabel('PIN', { exact: true }).fill('004185639702');
   await page.getByLabel('PIN', { exact: true }).press('Enter');
   await expect(page.getByRole('alert')).toContainText('Check your username and PIN');
-  expect(requests).toEqual([{ username: '7272', pin: '7272' }]);
+  expect(requests).toEqual([{ username: '7272', pin: '004185639702' }]);
 });
 
 test('a matching signed-in account can accept its invitation', async ({ page }) => {
