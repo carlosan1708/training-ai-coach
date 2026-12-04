@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { carryExerciseNotes } from '../src/lib/exerciseDefaults';
 import type { Routine, WorkoutSession } from '../src/types/routine';
 import type { DemoDb } from '../src/demo/db';
-import { enterDemo, revealTrainingOptions } from './helpers';
+import { enterDemo, revealTrainingOptions, confirmWorkoutFinish, openWorkoutExercises } from './helpers';
 
 test.use({ timezoneId: 'America/Costa_Rica', viewport: { width: 420, height: 850 } });
 
@@ -59,6 +59,7 @@ async function openToolsSession(page: Page, status: 'active' | 'completed' = 'ac
     localStorage.setItem('tac_demo_db', JSON.stringify(db));
   }, { routineId: ROUTINE_ID, sessionId: SESSION_ID, status, restSeconds });
   await page.goto(SESSION_PATH);
+  await openWorkoutExercises(page);
   await expect(page.getByRole('region', { name: 'Bench Press', exact: true })).toBeVisible();
   return aiRequests;
 }
@@ -68,6 +69,7 @@ const pauseClock = async (page: Page) => page.clock.pauseAt(new Date(await page.
 
 test('the optional rest timer starts only after a newly completed set and supports pause, resume, completion and skip', async ({ page }) => {
   const aiRequests = await openToolsSession(page);
+  await page.getByTestId('workout-options').locator('summary').click();
   await pauseClock(page);
   const before = await readDb(page);
   const bench = page.getByRole('region', { name: 'Bench Press', exact: true });
@@ -82,7 +84,7 @@ test('the optional rest timer starts only after a newly completed set and suppor
   await expect(timer).toHaveCount(0);
   await secondSet.uncheck();
   await page.clock.runFor(1_000);
-  await enabled.check();
+  await enabled.click();
   await expect(timer).toHaveText('01:00');
   await expect(page.getByRole('button', { name: 'Start rest', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toHaveCount(0);
@@ -107,10 +109,10 @@ test('the optional rest timer starts only after a newly completed set and suppor
   await page.getByRole('button', { name: 'Skip rest', exact: true }).click();
   await expect(page.getByText('Rest skipped', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toHaveCount(0);
-  await enabled.uncheck();
+  await enabled.click();
   await expect(timer).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('tac_rest_timer_enabled'))).toBe('false');
-  await enabled.check();
+  await enabled.click();
   await page.clock.runFor(1_000);
   await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
   await page.clock.resume();
@@ -128,8 +130,9 @@ test('the optional rest timer starts only after a newly completed set and suppor
 
 test('rest without an exercise prescription uses ninety seconds', async ({ page }) => {
   const aiRequests = await openToolsSession(page, 'active', null);
+  await page.getByTestId('workout-options').locator('summary').click();
   await pauseClock(page);
-  await page.getByRole('switch', { name: 'Rest timer', exact: true }).check();
+  await page.getByRole('switch', { name: 'Rest timer', exact: true }).click();
   await page.getByRole('region', { name: 'Bench Press', exact: true })
     .getByRole('checkbox', { name: 'Complete set 2 of Bench Press', exact: true }).check();
   const timer = page.getByRole('timer', { name: 'Rest remaining', exact: true });
@@ -205,6 +208,7 @@ test('exercise suggestions require an explicit request and acceptance, preserve 
     .toEqual(before.sessions.find(item => item.id === 'workout-tools-history'));
 
   await page.reload();
+  await openWorkoutExercises(page);
   await expect(bench.getByTestId('workout-set')).toHaveCount(1);
   await expect(bench.getByRole('checkbox', { name: 'Complete set 1 of Bench Press', exact: true })).toBeChecked();
   await revealTrainingOptions(page);
@@ -251,6 +255,7 @@ test('exercise notes autosave, survive reload and carry into future workouts wit
     .toEqual(before.sessions.find(session => session.id === 'workout-tools-history'));
   expect(saved.logs).toEqual(before.logs);
   await page.reload();
+  await openWorkoutExercises(page);
   await expect(notes).not.toBeVisible();
   await page.getByTestId('exercise-notes').locator('summary').click();
   await expect(notes).toHaveValue('Seat at 4.\nKeep a controlled tempo.');
@@ -262,6 +267,7 @@ test('exercise notes autosave, survive reload and carry into future workouts wit
   }, SESSION_ID);
   await page.goto(`/routines/${ROUTINE_ID}`);
   await page.getByRole('button', { name: /Start.*workout|Start.*session/i }).first().click();
+  await openWorkoutExercises(page);
   await expect(notes).not.toBeVisible();
   await page.getByTestId('exercise-notes').locator('summary').click();
   await expect(notes).toHaveValue('Seat at 4.\nKeep a controlled tempo.');
@@ -269,6 +275,7 @@ test('exercise notes autosave, survive reload and carry into future workouts wit
   await page.clock.runFor(1200);
   await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
   await page.reload();
+  await openWorkoutExercises(page);
   await expect(notes).not.toBeVisible();
   await page.getByTestId('exercise-notes').locator('summary').click();
   await expect(notes).toHaveValue('');
@@ -279,7 +286,11 @@ test('exercise notes autosave, survive reload and carry into future workouts wit
 
 test('rest countdown stays visible when scrolling through a workout on mobile and desktop', async ({ page }) => {
   await openToolsSession(page);
-  await page.getByRole('switch', { name: 'Rest timer', exact: true }).check();
+  const addSet = page.getByRole('button', { name: 'Add set', exact: true });
+  await addSet.click();
+  await addSet.click();
+  await page.getByTestId('workout-options').locator('summary').click();
+  await page.getByRole('switch', { name: 'Rest timer', exact: true }).click();
   await page.getByRole('button', { name: 'Start rest', exact: true }).click();
   for (const width of [420, 1280]) {
     await page.setViewportSize({ width, height: 850 });
@@ -327,6 +338,7 @@ test('exercise notes collapse without losing a draft and stay closed on reload',
   await expect(notes).not.toBeVisible();
   await page.clock.runFor(1200);
   await page.reload();
+  await openWorkoutExercises(page);
   await expect(notes).not.toBeVisible();
   await disclosure.locator('summary').click();
   await expect(notes).toHaveValue('Keep this note');
@@ -369,13 +381,18 @@ test('workout order persists independently and undo follows a moved exercise', a
   expect(after.logs).toEqual(before.logs);
   expect(after.sessions.filter(item => item.id !== SESSION_ID)).toEqual(before.sessions.filter(item => item.id !== SESSION_ID));
   await page.reload();
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Row', 'Squat', 'Bench Press']);
+  const toggles = page.getByTestId('workout-exercise-toggle');
+  await expect(toggles).toHaveCount(3);
+  const names = await toggles.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')));
+  expect(names).toEqual(['Row', 'Squat', 'Bench Press']);
+  await openWorkoutExercises(page);
   await expect(bench.getByRole('checkbox').first()).toBeChecked();
   expect((await readDb(page)).sessions.find(item => item.id === SESSION_ID)!.exercises).toEqual(expected);
   // Completion may carry loads forward, but must keep the routine's own order.
   await bench.getByRole('checkbox').nth(1).check();
   await bench.getByRole('checkbox').nth(2).check();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
+  await confirmWorkoutFinish(page);
   await expect(page).toHaveURL(/workout-history/);
   const finished = await readDb(page);
   expect(finished.routines[0].exercises.map(exercise => exercise.name)).toEqual(before.routines[0].exercises.map(exercise => exercise.name));

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Alert,
@@ -29,18 +29,17 @@ import HistoryIcon from '@mui/icons-material/History';
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
 import { useAuthStore } from '../store/authStore';
 import { getRoutines, addRoutine, deleteRoutine } from '../firebase/firestore';
-import { generateRoutineFn } from '../firebase/callables';
-import { loadConvention } from '../lib/loadBasis';
-import { loadExerciseLibrary, matchExercise } from '../lib/exerciseLibrary';
 import ExerciseGif from '../components/ExerciseGif';
+import GenerateTrainingPlanDialog from '../components/routines/GenerateTrainingPlanDialog';
 import WorkoutWeightPreference from '../components/WorkoutWeightPreference';
 import PageHeader from '../components/layout/PageHeader';
 import { PreferredRoutineButton } from '../components/routines/RoutineScheduleControls';
-import type { Routine, RoutineExercise } from '../types/routine';
+import type { Routine } from '../types/routine';
 
 export default function RoutinesPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { currentUser } = useAuthStore();
 
   const [routines, setRoutines] = useState<Routine[]>([]);
@@ -49,10 +48,14 @@ export default function RoutinesPage() {
 
   // AI generation dialog
   const [aiOpen, setAiOpen] = useState(false);
-  const [focus, setFocus] = useState('');
-  const [aiNotes, setAiNotes] = useState('');
-  const [generating, setGenerating] = useState(false);
-  const [aiError, setAiError] = useState('');
+  const closePlan = () => {
+    setAiOpen(false);
+    if (searchParams.get('plan') === 'new') {
+      const remaining = new URLSearchParams(searchParams);
+      remaining.delete('plan');
+      setSearchParams(remaining, { replace: true });
+    }
+  };
 
   // Manual creation dialog
   const [createOpen, setCreateOpen] = useState(false);
@@ -77,58 +80,6 @@ export default function RoutinesPage() {
   }, [currentUser]);
 
   useEffect(() => { refresh(); }, [refresh]);
-
-  const handleGenerate = async () => {
-    if (!currentUser) return;
-    setGenerating(true);
-    setAiError('');
-    try {
-      const result = await generateRoutineFn({ focus, notes: aiNotes });
-      const generated = result.data.routine;
-
-      // Attach demo images by matching AI names against the library
-      let exercises: RoutineExercise[] = generated.exercises.map((e) => ({
-        ...loadConvention(e),
-        name: e.name,
-        muscle_group: e.muscle_group,
-        sets: e.sets || 3,
-        reps: e.reps || 10,
-        weight_kg: e.weight_kg ?? undefined,
-        rest_sec: e.rest_sec,
-        notes: e.notes,
-      }));
-      try {
-        const library = await loadExerciseLibrary();
-        exercises = exercises.map((e) => {
-          const match = matchExercise(library, e.name);
-          return match
-            ? {
-                ...e,
-                images: match.images,
-                library_id: match.id,
-                muscle_group: e.muscle_group ?? match.primaryMuscles[0],
-                instructions: match.instructions.slice(0, 4),
-              }
-            : e;
-        });
-      } catch {
-        // library unavailable — routine still works without images
-      }
-
-      const id = await addRoutine(currentUser.uid, {
-        name: generated.name || t('routines.untitled'),
-        description: generated.description ?? '',
-        exercises,
-        session_count: 0,
-      });
-      setAiOpen(false);
-      navigate(`/routines/${id}`);
-    } catch {
-      setAiError(t('routines.generateError'));
-    } finally {
-      setGenerating(false);
-    }
-  };
 
   const handleCreate = async () => {
     if (!currentUser || !newName.trim()) return;
@@ -246,45 +197,8 @@ export default function RoutinesPage() {
         {routines.length > 0 && creationCard}
       </Stack>
 
-      {/* ── AI generation dialog ── */}
-      <Dialog open={aiOpen} onClose={() => !generating && setAiOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle>{t('routines.generateAi')}</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ pt: 1 }}>
-            <Typography variant="body2" color="text.secondary">
-              {t('routines.generateHint')}
-            </Typography>
-            <TextField
-              label={t('routines.focus')}
-              value={focus}
-              onChange={(e) => setFocus(e.target.value)}
-              placeholder={t('routines.focusPlaceholder')}
-              size="small" fullWidth autoFocus
-            />
-            <TextField
-              label={t('exerciseLog.notes')}
-              value={aiNotes}
-              onChange={(e) => setAiNotes(e.target.value)}
-              placeholder={t('routines.notesPlaceholder')}
-              size="small" fullWidth multiline rows={2}
-            />
-            {aiError && <Alert severity="error">{aiError}</Alert>}
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setAiOpen(false)} disabled={generating}>
-            {t('common.cancel')}
-          </Button>
-          <Button
-            variant="contained"
-            onClick={handleGenerate}
-            disabled={generating}
-            startIcon={generating ? <CircularProgress size={16} color="inherit" /> : <AutoFixHighIcon />}
-          >
-            {generating ? t('routines.generating') : t('routines.generate')}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {(aiOpen || searchParams.get('plan') === 'new') && currentUser && <GenerateTrainingPlanDialog uid={currentUser.uid} onClose={closePlan}
+        onSaved={id => { setAiOpen(false); navigate(`/routines/${id}`, { replace: searchParams.get('plan') === 'new' }); }} />}
 
       {/* ── Manual creation dialog ── */}
       <Dialog open={createOpen} onClose={() => !creating && setCreateOpen(false)} fullWidth maxWidth="xs">

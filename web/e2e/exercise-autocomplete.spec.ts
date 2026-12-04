@@ -168,7 +168,9 @@ test('the active workout editor keeps completed and entered sets while attaching
   expectOtherDataPreserved(after, before);
   expect(after.logs).toEqual(before.logs);
   await page.reload();
-  await expect(page.getByRole('region', { name: LIBRARY_NAME, exact: true }).getByRole('img', { name: 'exercise demo', exact: true })).toBeVisible();
+  const exercise = page.getByRole('region', { name: LIBRARY_NAME, exact: true });
+  await exercise.getByRole('button', { name: LIBRARY_NAME, exact: true }).click();
+  await expect(exercise.getByRole('img', { name: 'exercise demo', exact: true })).toBeVisible();
   expect(cloud).toEqual([]);
 });
 

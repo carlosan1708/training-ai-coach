@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Accordion, AccordionDetails, AccordionSummary, Alert, Avatar, Box, Button, Card, CardContent, Container, Grid, MenuItem, Snackbar, Stack, TextField, Typography } from '@mui/material';
+import { Accordion, AccordionDetails, AccordionSummary, Alert, Avatar, Box, Button, Card, CardContent, Container, Dialog, DialogActions, DialogContent, DialogTitle, Grid, MenuItem, Snackbar, Stack, TextField, Typography } from '@mui/material';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import FitnessCenterRoundedIcon from '@mui/icons-material/FitnessCenterRounded';
@@ -18,6 +18,8 @@ import Step5Language from './onboarding/Step5Language';
 import { useAuthStore } from '../store/authStore';
 import { useProfileStore } from '../store/profileStore';
 import { setProfile } from '../firebase/firestore';
+import { changeAccountPin, linkAccountWithGoogle, pinUsername } from '../firebase/auth';
+import { requestAccess } from '../firebase/access';
 import type { UserProfile } from '../types/user';
 import { getWorkoutWeightUnit } from '../lib/units';
 
@@ -29,6 +31,25 @@ export default function ProfilePage() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
+  const [changingPin, setChangingPin] = useState(false);
+  const [pinSaved, setPinSaved] = useState(false);
+  const [linking, setLinking] = useState(false);
+  const [linkError, setLinkError] = useState('');
+  const username = currentUser && pinUsername(currentUser.uid);
+  const hasGoogle = currentUser?.providerData?.some(provider => provider.providerId === 'google.com');
+  const linkGoogle = async () => {
+    if (!currentUser || linking) return;
+    setLinking(true); setLinkError('');
+    try {
+      const { user } = await linkAccountWithGoogle(currentUser);
+      await user.getIdToken(true);
+      await requestAccess();
+    } catch (failure) {
+      const code = (failure as { code?: string })?.code;
+      setLinkError(code === 'auth/credential-already-in-use' || code === 'auth/email-already-in-use'
+        ? 'access.pin.googleInUse' : 'access.pin.googleError');
+    } finally { setLinking(false); }
+  };
   const update = (partial: Partial<UserProfile>) => { setDraft(previous => ({ ...previous, ...partial })); setSaved(false); };
   const save = async () => {
     if (!currentUser || saving) return;
@@ -68,6 +89,15 @@ export default function ProfilePage() {
             <Avatar sx={{ width: 64, height: 64, bgcolor: '#eee3fe', color: 'primary.main', fontWeight: 750, fontSize: 26, mb: 2 }}>{draft.name?.charAt(0).toUpperCase() || <PersonOutlineRoundedIcon />}</Avatar>
             <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{draft.name || currentUser?.displayName}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere', mt: 0.5 }}>{currentUser?.email}</Typography>
+            {username && <Stack spacing={1} sx={{ mt: 2 }}>
+              <Typography>{t('access.pin.accountUsername', { username })}</Typography>
+              <Button variant="outlined" onClick={() => setChangingPin(true)} sx={{ minHeight: 48 }}>{t('access.pin.change')}</Button>
+              {hasGoogle ? <Typography>{t('access.pin.googleLinked')}</Typography>
+                : <Button variant="outlined" onClick={() => { void linkGoogle(); }} disabled={linking} sx={{ minHeight: 48 }}>
+                  {t('access.pin.linkGoogle')}
+                </Button>}
+              {linkError && <Alert severity="error">{t(linkError)}</Alert>}
+            </Stack>}
             <Box sx={{ mt: 3, p: 2, bgcolor: '#f7f4fc', borderRadius: 3 }}><Typography variant="body2" fontWeight={650}>{t('redesign.profile.yourPace')}</Typography><Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>{t('redesign.profile.yourPaceHint')}</Typography></Box>
           </CardContent></Card>
         </Grid>
@@ -93,5 +123,40 @@ export default function ProfilePage() {
       </Grid>
     </Stack>
     <Snackbar open={saved} autoHideDuration={3500} onClose={() => setSaved(false)} sx={{ bottom: { xs: 150, md: 24 } }}><Alert severity="success" onClose={() => setSaved(false)}>{t('redesign.profile.saved')}</Alert></Snackbar>
+    {changingPin && currentUser && username && <ChangePinDialog key={currentUser.uid} uid={currentUser.uid}
+      onClose={() => setChangingPin(false)} onSaved={() => { setChangingPin(false); setPinSaved(true); }} />}
+    <Snackbar open={pinSaved} autoHideDuration={3500} onClose={() => setPinSaved(false)}><Alert severity="success">{t('access.pin.changed')}</Alert></Snackbar>
   </Container>;
+}
+
+function ChangePinDialog({ uid, onClose, onSaved }: { uid: string; onClose: () => void; onSaved: () => void }) {
+  const { t } = useTranslation();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const valid = /^\d{4,12}$/.test(current) && /^\d{4,12}$/.test(next);
+  return <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="change-pin-title">
+    <Box component="form" onSubmit={event => {
+      event.preventDefault();
+      if (!valid || busy) return;
+      setBusy(true); setError(false);
+      void changeAccountPin(uid, current, next).then(onSaved).catch(() => { setBusy(false); setError(true); });
+    }}>
+      <DialogTitle id="change-pin-title">{t('access.pin.change')}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ pt: 0.5 }}>
+          <TextField label={t('access.pin.current')} value={current} onChange={event => setCurrent(event.target.value)}
+            type="password" autoComplete="current-password" disabled={busy} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 12 } }} />
+          <TextField label={t('access.pin.newPin')} value={next} onChange={event => setNext(event.target.value)}
+            type="password" autoComplete="new-password" disabled={busy} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 12 } }} />
+          {error && <Alert severity="error">{t('access.pin.changeError')}</Alert>}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={busy}>{t('common.cancel')}</Button>
+        <Button type="submit" variant="contained" disabled={!valid || busy}>{t('common.save')}</Button>
+      </DialogActions>
+    </Box>
+  </Dialog>;
 }

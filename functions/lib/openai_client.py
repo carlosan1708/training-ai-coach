@@ -173,6 +173,15 @@ def _mock_response(inputs):
     if "Extract ALL data from this body composition report" in text:
         return json.dumps({"source_app": "Synthetic QA scale", "weight_kg": 80,
                            "summary": "Synthetic QA report fixture; not a real extracted measurement."})
+    if text.startswith("Create one reviewable weekly strength and fitness plan."):
+        prefix = "This plan's inputs override profile training goal and availability: "
+        settings = next(line.removeprefix(prefix) for line in reversed(text.splitlines()) if line.startswith(prefix))
+        count = json.loads(settings)["days_per_week"]
+        spanish = text.endswith("in Spanish.")
+        return json.dumps({"name": "Plan de prueba" if spanish else "Synthetic training plan",
+                           "days": [{"name": f"{'Día' if spanish else 'Day'} {day}",
+                                     "exercises": [{"name": "Bodyweight Squat", "sets": 2, "reps": 8, "weight_kg": 0, "rest_sec": 30}]}
+                                    for day in range(1, count + 1)]})
     if "Design ONE workout" in text:
         return json.dumps({"name": "Synthetic QA workout", "description": "Synthetic QA fixture.",
                            "exercises": [{"name": "Bodyweight Squat", "sets": 2, "reps": 8, "weight_kg": 0, "rest_sec": 30}]})
@@ -273,11 +282,12 @@ def respond(inputs, *, task="general", schema=None, schema_name="coach_output", 
 class ResponsesChatAdapter:
     """Small LangGraph bridge; no LangChain provider SDK is required."""
 
-    def __init__(self, task="general"):
+    def __init__(self, task="general", *, max_output_tokens=None):
         self.task = task
+        self.max_output_tokens = max_output_tokens
 
     def invoke(self, messages):
-        return AIMessage(content=respond(_messages(messages), task=self.task))
+        return AIMessage(content=respond(_messages(messages), task=self.task, max_output_tokens=self.max_output_tokens))
 
     def invoke_structured(self, messages, schema, schema_name):
         if mock_enabled():
@@ -285,5 +295,5 @@ class ResponsesChatAdapter:
         return respond(_messages(messages), task=self.task, schema=schema, schema_name=schema_name)
 
 
-def make_llm(task="general"):
-    return ResponsesChatAdapter(task)
+def make_llm(task="general", *, max_output_tokens=None):
+    return ResponsesChatAdapter(task, max_output_tokens=max_output_tokens)

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { enterDemo } from './helpers';
+import { enterDemo, openWorkoutExercises, confirmWorkoutFinish } from './helpers';
 import { carrySessionDefaults, resolveExerciseDefaults } from '../src/lib/exerciseDefaults';
 import type { Routine, WorkoutSession } from '../src/types/routine';
 
@@ -44,6 +44,7 @@ for (const language of ['en', 'es']) for (const width of [360, 1280]) {
     await expect(page.getByText(basis, { exact: true })).toBeVisible();
     await page.getByRole('button', { name: language === 'es' ? 'Empezar entrenamiento' : 'Start Workout', exact: true }).click();
     await page.waitForURL('**/session/**');
+    await openWorkoutExercises(page);
     const exercise = page.getByRole('region', { name: 'Dumbbell lateral raise', exact: true });
     await expect(exercise.getByTestId('load-basis-guidance').getByText(basis, { exact: true })).toBeVisible();
     await expect(exercise.getByText(language === 'es' ? /Dos mancuernas de 15 lb: anota 15 lb/ : /Two 15 lb dumbbells: enter 15 lb/)).toBeVisible();
@@ -51,6 +52,7 @@ for (const language of ['en', 'es']) for (const width of [360, 1280]) {
     for (const input of await exercise.getByLabel('lb', { exact: true }).all()) await input.fill('15');
     for (const checkbox of await exercise.getByRole('checkbox').all()) await checkbox.check();
     await page.getByRole('button', { name: language === 'es' ? 'Terminar entrenamiento' : 'Finish workout', exact: true }).click();
+    await confirmWorkoutFinish(page);
     await page.waitForURL('**/workout-history?**');
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!));
     expect(saved.sessions.find((session: WorkoutSession) => session.id === 'basis-old')).toEqual(original);

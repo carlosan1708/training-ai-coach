@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { enterDemo, TINY_PNG } from './helpers';
+import { enterDemo, TINY_PNG, waitForDemoWeeklyReport } from './helpers';
 
 const key = 'tac_demo_measurements_v1';
 const reading = { measured_at: '2026-10-20', source_name: 'Fitdays (synthetic)', method: 'bia', metrics: [
@@ -41,6 +41,7 @@ async function upload(page: Page, scenario: Scenario, language = 'en') {
       return actual(input);
     }` }));
   await enterDemo(page);
+  await waitForDemoWeeklyReport(page);
   await page.evaluate(({key,language}) => {
     localStorage.removeItem(key); localStorage.setItem('ui_language',language);
     const db=JSON.parse(localStorage.getItem('tac_demo_db')!);db.profile.ui_language=language;

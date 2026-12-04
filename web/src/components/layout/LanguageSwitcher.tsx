@@ -30,7 +30,7 @@ const codeOf = (lng: string | undefined): Code => ((lng || 'en').startsWith('es'
  * `variant="row"` renders a full-width sidebar entry; `variant="icon"` renders
  * a compact icon button for the mobile header.
  */
-export default function LanguageSwitcher({ variant = 'icon' }: { variant?: 'row' | 'icon' }) {
+export default function LanguageSwitcher({ variant = 'icon', onChange }: { variant?: 'row' | 'icon'; onChange?: (code: Code) => void }) {
   const { t } = useTranslation();
   const { currentUser } = useAuthStore();
   const [anchor, setAnchor] = useState<null | HTMLElement>(null);
@@ -41,6 +41,7 @@ export default function LanguageSwitcher({ variant = 'icon' }: { variant?: 'row'
     if (code === current) return;
     i18n.changeLanguage(code);
     localStorage.setItem('ui_language', code);
+    if (onChange) { onChange(code); return; }
     // Persist to the profile so it survives reloads and other devices, and
     // set the AI response language to match so new AI output is in the same
     // language. Best effort — a write failure must never block the UI switch.

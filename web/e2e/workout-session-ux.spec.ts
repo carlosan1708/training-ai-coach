@@ -1,9 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enterDemo, revealTrainingOptions } from './helpers';
+import { enterDemo, revealTrainingOptions, confirmWorkoutFinish, openWorkoutExercises } from './helpers';
+import type { WorkoutSession } from '../src/types/routine';
 
 test.use({ hasTouch: true, viewport: { width: 320, height: 700 } });
 
-async function openSession(page: Page, status: 'active' | 'completed' = 'active', units: 'metric' | 'imperial' = 'metric') {
+async function openSession(page: Page, status: 'active' | 'completed' = 'active', units: 'metric' | 'imperial' = 'metric', showDetails = true) {
   await enterDemo(page);
   await page.evaluate(({ status, units }) => {
     const db = JSON.parse(localStorage.getItem('tac_demo_db')!);
@@ -29,11 +30,71 @@ async function openSession(page: Page, status: 'active' | 'completed' = 'active'
   }, { status, units });
   await page.goto('/routines/session-ux-plan/session/session-ux');
   await expect(page.getByRole('region', { name: 'Bench Press', exact: true })).toBeVisible();
+  if (showDetails) await openWorkoutExercises(page);
 }
 
 async function storedSession(page: Page) {
-  return page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!).sessions[0]);
+  return page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!).sessions[0] as WorkoutSession);
 }
+
+test('switch machines freely, keep partial sets after reopening and replace only the remaining work', async ({ page }) => {
+  await page.route('**/free-exercise-db/**', route => route.fulfill({ json: [] }));
+  await openSession(page, 'active', 'metric', false);
+  const original = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!));
+  const bench = page.getByRole('region', { name: 'Bench Press', exact: true });
+  const curl = page.getByRole('region', { name: 'Cable Curl', exact: true });
+  const benchToggle = bench.getByTestId('workout-exercise-toggle');
+  const curlToggle = curl.getByTestId('workout-exercise-toggle');
+  await expect(benchToggle).toContainText('1 of 3 sets completed');
+  await expect(curlToggle).toContainText('Pending');
+  await expect(benchToggle).toBeInViewport();
+  await expect(curlToggle).toBeInViewport();
+  await expect(bench.getByLabel('kg', { exact: true }).first()).toBeHidden();
+  await page.screenshot({ path: test.info().outputPath('exercise-list-320.png'), animations: 'disabled' });
+
+  await curlToggle.tap();
+  await curl.getByLabel('kg', { exact: true }).fill('22.5');
+  await curl.getByText('Save set', { exact: true }).tap();
+  await expect(curlToggle).toContainText('1 of 1 sets completed');
+  await curlToggle.tap();
+  await benchToggle.tap();
+  await bench.getByTestId('workout-set').nth(1).getByText('Save set', { exact: true }).tap();
+  await expect(benchToggle).toContainText('2 of 3 sets completed');
+  await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(curlToggle).toContainText('1 of 1 sets completed');
+  await benchToggle.tap();
+  await bench.getByRole('button', { name: 'Replace for today', exact: true }).tap();
+  await page.getByRole('button', { name: 'Add custom exercise', exact: true }).tap();
+  const config = page.getByRole('dialog');
+  const name = config.getByRole('combobox', { name: 'Exercise name', exact: true });
+  await name.fill('Dumbbell press');
+  await name.press('Escape');
+  await expect(config.getByLabel('Sets', { exact: true })).toHaveValue('1');
+  await config.getByRole('button', { name: 'Save', exact: true }).tap();
+  await page.getByRole('button', { name: 'Use this exercise today', exact: true }).tap();
+  await expect(benchToggle).toContainText('2 of 2 sets completed');
+  await expect(page.getByRole('region', { name: 'Dumbbell press', exact: true })).toContainText('Pending');
+  const updated = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!));
+  expect(updated.routines).toEqual(original.routines);
+  expect(updated.logs).toEqual(original.logs);
+  expect(updated.sessions[0].exercises[0].sets).toEqual([
+    original.sessions[0].exercises[0].sets[0], { ...original.sessions[0].exercises[0].sets[1], done: true },
+  ]);
+  expect(updated.sessions[0].exercises[2].sets[0]).toEqual({ weight_kg: 22.5, reps: 12, done: true });
+
+  const finish = page.getByRole('button', { name: 'Finish workout', exact: true });
+  await finish.tap();
+  const warning = page.getByRole('dialog', { name: 'You have unfinished sets' });
+  await expect(warning.getByText(/1 unfinished set/)).toBeVisible();
+  await warning.getByRole('button', { name: 'Back to workout' }).tap();
+  expect((await storedSession(page)).status).toBe('active');
+  await finish.tap();
+  await warning.getByRole('button', { name: 'Finish and save', exact: true }).tap();
+  await expect(page).toHaveURL(/\/workout-history\?session=session-ux&saved=1$/);
+  const completed = await storedSession(page);
+  expect(completed.exercises.flatMap(exercise => exercise.sets).filter(set => set.done)).toHaveLength(3);
+});
 
 test('recording takes priority over secondary options and finishing on mobile', async ({ page }) => {
   await openSession(page);
@@ -47,7 +108,8 @@ test('recording takes priority over secondary options and finishing on mobile', 
   const repsBounds = await row.getByLabel('Reps', { exact: true }).boundingBox();
   const completeBounds = await row.getByRole('checkbox').boundingBox();
   expect(Math.abs(weightBounds!.y - repsBounds!.y)).toBeLessThan(3);
-  expect(Math.abs(weightBounds!.y - completeBounds!.y)).toBeLessThan(16);
+  expect(completeBounds!.y).toBeGreaterThan(weightBounds!.y + weightBounds!.height);
+  expect(completeBounds!.height).toBeGreaterThanOrEqual(44);
   await page.screenshot({ path: test.info().outputPath('workout-focused-320.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 320, height: 390 });
   for (const name of ['Bench Press', 'Cable Curl']) {
@@ -104,6 +166,7 @@ test('mixed machine units convert to canonical kilograms and persist without rep
   expect(session.exercises[0].sets[0].weight_kg).toBeCloseTo(45.359237, 8);
   expect(session.exercises[1].sets[0].weight_kg).toBe(20);
   await page.reload();
+  await openWorkoutExercises(page);
   await expect(bench.getByLabel('lb', { exact: true }).first()).toHaveValue('100');
   await revealTrainingOptions(page);
   await bench.getByRole('button', { name: 'kg', exact: true }).tap();
@@ -124,6 +187,7 @@ test('mixed machine units convert to canonical kilograms and persist without rep
   await page.setViewportSize({ width: 844, height: 390 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('button', { name: 'Finish workout', exact: true }).tap();
+  await confirmWorkoutFinish(page);
   await page.waitForURL(/\/workout-history\?session=session-ux&saved=1$/);
   const log = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!).logs['2026-01-05']);
   expect(log.exercise_log[0].weight_unit).toBe('lb');
@@ -155,6 +219,7 @@ test('removes an accidental added set and undo restores its recorded values', as
   await bench.getByRole('button', { name: 'Remove set 4', exact: true }).tap();
   await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
   await page.reload();
+  await openWorkoutExercises(page);
   await expect(bench.getByTestId('workout-set')).toHaveCount(3);
   await revealTrainingOptions(page);
   await expect(page.getByRole('region', { name: 'Cable Curl', exact: true })
@@ -188,6 +253,7 @@ test('Back flushes the latest edit before leaving and retries a failed autosave'
   await page.waitForURL('**/routines/session-ux-plan');
   expect((await storedSession(page)).exercises[0].sets[0].weight_kg).toBe(75);
   await page.goto('/routines/session-ux-plan/session/session-ux');
+  await openWorkoutExercises(page);
   await expect(bench.getByLabel('kg', { exact: true }).first()).toHaveValue('75');
 });
 
@@ -223,6 +289,7 @@ test('failed completion is atomic and Back preserves the latest unsaved weight',
   });
   await page.getByRole('region', { name: 'Bench Press', exact: true }).getByLabel('kg', { exact: true }).first().fill('75');
   await page.getByRole('button', { name: 'Finish workout', exact: true }).tap();
+  await confirmWorkoutFinish(page);
   await expect(page.getByText('Changes not saved', { exact: true })).toBeVisible();
   const failed = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!));
   expect(failed.sessions[0].status).toBe('active');
@@ -234,6 +301,7 @@ test('failed completion is atomic and Back preserves the latest unsaved weight',
   expect((await storedSession(page)).exercises[0].sets[0].weight_kg).toBe(75);
   await page.goto('/routines/session-ux-plan/session/session-ux');
   await page.getByRole('button', { name: 'Finish workout', exact: true }).tap();
+  await confirmWorkoutFinish(page);
   await expect(page).toHaveURL(/\/workout-history\?session=session-ux&saved=1$/);
   const completed = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!));
   expect(completed.routines[0].session_count).toBe(1);

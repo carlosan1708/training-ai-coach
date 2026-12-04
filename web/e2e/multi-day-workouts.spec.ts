@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enterDemo, revealTrainingOptions } from './helpers';
+import { enterDemo, revealTrainingOptions, openWorkoutExercises } from './helpers';
 
 test.use({ hasTouch: true, viewport: { width: 320, height: 700 } });
 
@@ -66,6 +66,7 @@ test('starts and resumes only the selected day, keeping other days separate', as
   await page.getByRole('tab', { name: 'Lower day' }).tap();
   await page.getByRole('button', { name: /Start Workout/ }).tap();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   await expect(page.getByText('Squat', { exact: true })).toBeVisible();
   await expect(page.getByText('Bench Press', { exact: true })).toHaveCount(0);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!).sessions[0]);
@@ -78,6 +79,7 @@ test('starts and resumes only the selected day, keeping other days separate', as
   await expect(page.getByRole('button', { name: /Resume workout/ })).toBeVisible();
   await page.getByRole('button', { name: /Resume workout/ }).tap();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!).sessions.length)).toBe(1);
 });
 
@@ -89,6 +91,7 @@ test('cancels acknowledged autosaves in legacy multi-day documents without addin
   await page.getByRole('tab', { name: 'Lower day', exact: true }).tap();
   await page.getByRole('button', { name: 'Start Workout', exact: true }).tap();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   await page.getByLabel('kg', { exact: true }).first().fill('42');
   await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!));
@@ -230,6 +233,7 @@ test('starts with last saved weights by default and can cancel without changing 
   const routine = before.routines.find((r: { id: string }) => r.id === 'demo-routine-upper');
   await page.getByRole('button', { name: 'Start Workout', exact: true }).tap();
   await page.waitForURL('**/session/**');
+  await page.getByRole('button', { name: 'Barbell Bench Press - Medium Grip', exact: true }).tap();
   const sessionId = page.url().split('/').at(-1);
   const started = await page.evaluate((id) => JSON.parse(localStorage.getItem('tac_demo_db')!).sessions
     .find((session: { id: string }) => session.id === id), sessionId);
@@ -244,7 +248,8 @@ test('starts with last saved weights by default and can cancel without changing 
   });
   await expect(firstCompletedSet).toBeVisible();
   await firstCompletedSet.check();
-  await revealTrainingOptions(page);
+  const options = page.getByTestId('workout-options');
+  await options.locator('summary').click();
   await page.getByRole('button', { name: 'Cancel workout', exact: true }).tap();
   const confirmation = page.getByRole('dialog', { name: 'Cancel this workout?' });
   await expect(confirmation.getByRole('button', { name: 'Discard workout', exact: true })).toBeInViewport();
@@ -259,7 +264,6 @@ test('starts with last saved weights by default and can cancel without changing 
   expect(autosaved.routines.find((saved: { id: string }) => saved.id === routine.id).exercises[0].set_defaults[0].weight_kg).toBe(34);
   // Queue an autosave immediately before cancelling: it must not recreate the discarded session.
   await page.getByLabel('kg', { exact: true }).first().fill('35');
-  await revealTrainingOptions(page);
   await page.getByRole('button', { name: 'Cancel workout', exact: true }).tap();
   await confirmation.getByRole('button', { name: 'Discard workout', exact: true }).tap();
   await page.waitForURL('**/routines/demo-routine-upper');
@@ -275,7 +279,7 @@ test('starts with last saved weights by default and can cancel without changing 
   await page.getByRole('button', { name: 'Language', exact: true }).tap();
   await page.getByRole('menuitem', { name: 'Español' }).tap();
   await page.setViewportSize({ width: 844, height: 390 });
-  await revealTrainingOptions(page);
+  await options.locator('summary').click();
   await page.getByRole('button', { name: 'Cancelar entrenamiento', exact: true }).tap();
   const spanish = page.getByRole('dialog', { name: '¿Cancelar este entrenamiento?' });
   await expect(spanish.getByRole('button', { name: 'Descartar entrenamiento', exact: true })).toBeInViewport();

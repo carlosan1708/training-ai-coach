@@ -1,0 +1,31 @@
+{
+  "progression": {
+    "title": "Weekly recap",
+    "noteDate": "Coach recap as of {{date}}",
+    "done": "What you did",
+    "pending": "What was left unfinished",
+    "noWorkouts": "No workouts were recorded this week.",
+    "seeMore_one": "Show {{count}} more exercise",
+    "seeMore_other": "Show {{count}} more exercises"
+  },
+  "trainingPlan": {
+    "setupHint": "Choose your goal and time. Ai-Coach uses your saved measurements and observations from reports and free text to draft a plan for you to review.",
+    "minutes": "Minutes per session",
+    "review": "Review your training plan",
+    "name": "Plan name",
+    "rhythm": "{{days}} days per week · {{minutes}} min per session",
+    "approve": "Approve and save",
+    "replace": "Replace exercise",
+    "replaceNamed": "Replace {{exercise}}",
+    "measurementTitle": "Measurements used",
+    "sources": { "pdf": "PDF report", "text": "Free-text measurements", "image": "Image report" },
+    "unspecifiedSource": "Source not specified",
+    "historicalReference": "Reference only",
+    "measurementEmpty": "No eligible recent measurements. The draft uses your goal, equipment, and time.",
+    "overTime": "This day is estimated to take longer than your selected session time.",
+    "metrics": {
+      "weight_kg": "Weight", "body_fat_pct": "Body fat", "lean_mass_kg": "Lean mass",
+      "skeletal_muscle_kg": "Skeletal muscle", "waist_cm": "Waist"
+    }
+  }
+}

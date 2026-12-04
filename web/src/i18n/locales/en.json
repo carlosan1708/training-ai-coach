@@ -505,6 +505,18 @@
     "resume": "Resume workout"
   },
   "workoutSessionUx": {
+    "replaceToday": "Replace for today",
+    "replaceTodayHint": "You’ll use {{next}} instead of {{old}} for this workout.",
+    "useToday": "Use this exercise today",
+    "saveSet": "Save set",
+    "setSaved": "Set done",
+    "exercisePending_one": "Pending · {{count}} set",
+    "exercisePending_other": "Pending · {{count}} sets",
+    "finishWithPending": "You have unfinished sets",
+    "pendingAtFinish_one": "You have {{count}} unfinished set. Go back or save the sets you completed.",
+    "pendingAtFinish_other": "You have {{count}} unfinished sets. Go back or save the sets you completed.",
+    "backToWorkout": "Back to workout",
+    "finishAndSave": "Finish and save",
     "setProgress": "{{done}} of {{total}} sets completed",
     "saved": "All changes saved",
     "saving": "Saving…",

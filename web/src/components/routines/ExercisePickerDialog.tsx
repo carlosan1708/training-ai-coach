@@ -27,16 +27,19 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onAdd: (exercise: RoutineExercise) => void;
+  replacing?: RoutineExercise;
 }
 
 /** Search the exercise library (with demo images) or add a custom exercise. */
-export default function ExercisePickerDialog({ open, onClose, onAdd }: Props) {
+export default function ExercisePickerDialog({ open, onClose, onAdd, replacing }: Props) {
   const { t } = useTranslation();
   const [library, setLibrary] = useState<LibraryExercise[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState('');
   const [configuring, setConfiguring] = useState<RoutineExercise | null>(null);
   const [isCustom, setIsCustom] = useState(false);
+  const targets = { sets: replacing?.sets ?? 3, reps: replacing?.reps ?? 10,
+    ...(replacing?.rest_sec != null ? { rest_sec: replacing.rest_sec } : {}) };
 
   useEffect(() => {
     if (!open || library) return;
@@ -59,14 +62,13 @@ export default function ExercisePickerDialog({ open, onClose, onAdd }: Props) {
       images: ex.images,
       library_id: ex.id,
       instructions: ex.instructions.slice(0, 4),
-      sets: 3,
-      reps: 10,
+      ...targets,
     });
   };
 
   const pickCustom = () => {
     setIsCustom(true);
-    setConfiguring({ name: search.trim(), sets: 3, reps: 10 });
+    setConfiguring({ name: search.trim(), ...targets });
   };
 
   const handleSave = (ex: RoutineExercise) => {
@@ -77,7 +79,7 @@ export default function ExercisePickerDialog({ open, onClose, onAdd }: Props) {
   return (
     <>
       <Dialog open={open && !configuring} onClose={onClose} fullWidth maxWidth="sm">
-        <DialogTitle>{t('routines.addExercise')}</DialogTitle>
+        <DialogTitle>{t(replacing ? 'trainingPlan.replace' : 'routines.addExercise')}</DialogTitle>
         <DialogContent sx={{ minHeight: 420 }}>
           <ExerciseAutocomplete
             label={t('routines.searchExercises')}

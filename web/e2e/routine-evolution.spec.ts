@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { DemoDb } from '../src/demo/db';
 import type { Routine, RoutineExercise, WorkoutSession } from '../src/types/routine';
-import { enterDemo, revealTrainingOptions } from './helpers';
+import { enterDemo, revealTrainingOptions, openWorkoutExercises } from './helpers';
 
 test.use({ timezoneId: 'America/Costa_Rica', locale: 'en-US' });
 
@@ -258,6 +258,7 @@ test('converting a flat routine preserves legacy history and active ownership th
   await page.getByRole('button', { name: 'View exercises', exact: true }).click();
   await page.getByRole('button', { name: 'Resume workout in progress', exact: true }).click();
   await expect(page).toHaveURL(`/routines/${ROUTINE_ID}/session/unscoped-active`);
+  await openWorkoutExercises(page);
   const savedExercise = page.getByRole('region', { name: ORIGINAL, exact: true });
   await expect(savedExercise.getByLabel('Reps', { exact: true }).first()).toHaveValue('7');
   await expect(savedExercise.getByLabel('kg', { exact: true }).first()).toHaveValue('42');
@@ -352,6 +353,7 @@ test('loading earlier routine sessions restores progress for exercises older tha
   await page.getByRole('button', { name: 'View exercises', exact: true }).click();
   await page.getByRole('button', { name: 'Resume workout in progress', exact: true }).click();
   await expect(page).toHaveURL(`/routines/${ROUTINE_ID}/session/old-active-draft`);
+  await openWorkoutExercises(page);
   await expect(page.getByRole('region', { name: 'Current press', exact: true }).getByLabel('Reps', { exact: true }).first()).toHaveValue('5');
   await expectHistoryUnchanged(page, before);
   await page.goto(`/routines/${ROUTINE_ID}?view=progress`);

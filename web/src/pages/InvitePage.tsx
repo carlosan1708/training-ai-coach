@@ -8,28 +8,33 @@ import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import { acceptInvitation, accessErrorKey } from '../firebase/access';
 import { signInWithGoogle, signOut } from '../firebase/auth';
 import { useAuthStore } from '../store/authStore';
+import type { AppLanguage } from '../types/user';
 
 const PENDING = 'tac_pending_invitation';
-function pendingToken() {
+function pendingInvitation(): { token: string; language: AppLanguage } {
+  const fragment = new URLSearchParams(window.location.hash.slice(1));
+  const incoming = fragment.get('token') ?? new URLSearchParams(window.location.search).get('token');
+  const language = (value: unknown): AppLanguage => value === 'en' ? 'en' : 'es';
+  if (incoming && incoming.length <= 160) {
+    const pending = { token: incoming, language: language(fragment.get('lang')) };
+    try { sessionStorage.setItem(PENDING, JSON.stringify({ ...pending, saved: Date.now() })); }
+    catch { /* The original link can be opened again if storage is unavailable. */ }
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+    return pending;
+  }
   try {
-    const incoming = new URLSearchParams(window.location.hash.slice(1)).get('token') ?? new URLSearchParams(window.location.search).get('token');
-    if (incoming && incoming.length <= 160) {
-      sessionStorage.setItem(PENDING, JSON.stringify({ token: incoming, saved: Date.now() }));
-      window.history.replaceState(window.history.state, '', window.location.pathname);
-      return incoming;
-    }
-    const saved = JSON.parse(sessionStorage.getItem(PENDING) ?? 'null') as { token?: string; saved?: number } | null;
-    if (saved?.token && saved.saved && Date.now() - saved.saved < 7 * 86400_000) return saved.token;
+    const saved = JSON.parse(sessionStorage.getItem(PENDING) ?? 'null') as { token?: string; language?: AppLanguage; saved?: number } | null;
+    if (saved?.token && saved.saved && Date.now() - saved.saved < 7 * 86400_000) return { token: saved.token, language: language(saved.language) };
     sessionStorage.removeItem(PENDING);
   } catch { /* The original link can be opened again if storage is unavailable. */ }
-  return '';
+  return { token: '', language: 'es' };
 }
 
 export default function InvitePage() {
-  const { t } = useTranslation();
+  const [{ token, language }] = useState(pendingInvitation);
+  const { t } = useTranslation(undefined, { lng: language });
   const navigate = useNavigate();
   const { currentUser, loading: authLoading, setCurrentUser } = useAuthStore();
-  const [token] = useState(pendingToken);
   const [busy, setBusy] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState(token ? '' : 'access.errors.invalid');
@@ -57,7 +62,7 @@ export default function InvitePage() {
   const switchAccount = async () => {
     await signOut(); setCurrentUser(null); setError(''); attempted.current = null;
   };
-  return <Box sx={{ minHeight: '100dvh', display: 'grid', alignItems: 'center', py: 5, bgcolor: 'background.default', backgroundImage: 'radial-gradient(ellipse at 15% 10%, rgba(44,125,99,0.12), transparent 65%)' }}>
+  return <Box lang={language} sx={{ minHeight: '100dvh', display: 'grid', alignItems: 'center', py: 5, bgcolor: 'background.default', backgroundImage: 'radial-gradient(ellipse at 15% 10%, rgba(44,125,99,0.12), transparent 65%)' }}>
     <Container maxWidth="sm"><Stack spacing={3} alignItems="center">
       <Stack component={RouterLink} to="/" direction="row" alignItems="center" spacing={1} sx={{ textDecoration: 'none', color: 'text.primary' }}><FitnessCenterRoundedIcon color="primary" /><Typography fontWeight={800}>{t('app.name')}</Typography></Stack>
       <Card sx={{ p: { xs: 3, sm: 5 }, width: '100%', boxSizing: 'border-box', borderRadius: 4, border: 1, borderColor: 'divider' }}>

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enterDemo } from './helpers';
+import { enterDemo, confirmWorkoutFinish, openWorkoutExercises } from './helpers';
 import {
   elapsedSeconds, formatElapsedTime, timestampMillis, toLocalDateTimeInput, parseLocalDateTimeInput,
 } from '../src/lib/workoutTime';
@@ -85,15 +85,19 @@ test('active timer continues from persisted start after reload and stops on comp
   await page.clock.setFixedTime(new Date('2026-10-16T16:05:10Z'));
   await seedSessions(page, [session()]);
   await page.goto('/routines/timed-plan/session/timed-session');
+  await openWorkoutExercises(page);
+  await page.getByTestId('workout-options').locator('summary').click();
   await expect(page.getByTestId('workout-elapsed')).toHaveText('05:10');
   await expect(page.getByTestId('workout-started').locator('time')).toHaveAttribute('datetime', '2026-10-16T16:00:00.000Z');
   await page.clock.setFixedTime(new Date('2026-10-16T16:05:12Z'));
   await expect(page.getByTestId('workout-elapsed')).toHaveText('05:12');
   await page.reload();
+  await page.getByTestId('workout-options').locator('summary').click();
   await expect(page.getByTestId('workout-elapsed')).toHaveText('05:12');
   await page.clock.setFixedTime(new Date('2026-10-16T16:05:13Z'));
   await expect(page.getByTestId('workout-elapsed')).toHaveText('05:13');
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
+  await confirmWorkoutFinish(page);
   await expect(page).toHaveURL(/\/workout-history\?session=timed-session&saved=1$/);
   const timing = page.getByTestId('session-timed-session').getByTestId('workout-timing');
   await expect(timing.getByTestId('workout-elapsed')).toHaveText('05:13');

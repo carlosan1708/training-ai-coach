@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { enterDemo, revealTrainingOptions } from './helpers';
+import { enterDemo, revealTrainingOptions, openWorkoutExercises, confirmWorkoutFinish } from './helpers';
 
 test.use({ hasTouch: true, viewport: { width: 320, height: 740 }, locale: 'en-US', timezoneId: 'America/Costa_Rica' });
 
@@ -46,6 +46,7 @@ async function activeExercise(page: Page) {
 async function startWorkout(page: Page) {
   await page.getByRole('button', { name: 'Start Workout', exact: true }).tap();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   return page.getByRole('region', { name: EXERCISE, exact: true });
 }
 
@@ -92,6 +93,7 @@ test('a deliberate kilogram machine override survives completion and the next wo
   await first.getByRole('checkbox').nth(0).check();
   await first.getByRole('checkbox').nth(1).check();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).tap();
+  await confirmWorkoutFinish(page);
   await expect(page).toHaveURL(/\/workout-history\?session=.*&saved=1$/);
   // The historical display follows the overall preference; entry on this machine remains kilograms.
   await expect(page.getByRole('table', { name: `Completed sets for ${EXERCISE}`, exact: true })

@@ -1,11 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { enterDemo, revealTrainingOptions } from './helpers';
+import { enterDemo, revealTrainingOptions, openWorkoutExercises, waitForDemoWeeklyReport } from './helpers';
 import type { DemoDb } from '../src/demo/db';
 
 const readDb = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb);
 
 async function seed(page: Page, language: string) {
   await enterDemo(page);
+  await waitForDemoWeeklyReport(page);
   await page.evaluate(language => {
     const db = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
     db.profile.ui_language = language;
@@ -101,6 +102,7 @@ test('active choices autosave without converting completed sets or rewriting the
   await seed(page, 'en');
   const before = await readDb(page);
   await page.goto('/routines/conventions/session/draft');
+  await openWorkoutExercises(page);
   const card = page.getByRole('region', { name: 'Dumbbell lateral raise', exact: true });
   await revealTrainingOptions(page);
   await card.getByRole('radio', { name: 'Total weight', exact: true }).check();
@@ -140,6 +142,7 @@ test('generated exercises retain the AI recording convention when saved', async 
   await page.goto('/routines');
   await page.getByRole('button', { name: 'Generate with AI', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Generate', exact: true }).click();
+  await page.getByRole('button', { name: 'Approve and save', exact: true }).click();
   await page.waitForURL(/\/routines\/[^/]+$/);
   const db = await readDb(page);
   const generated = db.routines.find(routine => routine.name === 'AI Full Body Express')!;

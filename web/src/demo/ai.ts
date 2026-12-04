@@ -4,7 +4,7 @@
  * demo session history, so the demo behaves like the real coach.
  */
 import type { ExerciseLogEntry } from '../types/log';
-import type { GeneratedRoutine, RoutineExercise, SessionPlan, SessionSet, LoadConvention } from '../types/routine';
+import type { GeneratedRoutine, RoutineExercise, SessionPlan, SessionSet, LoadConvention, TrainingPlanPreferences } from '../types/routine';
 import { compatibleLoadBasis } from '../lib/loadBasis';
 import type { WeeklyReport } from '../types/report';
 import i18n from '../i18n';
@@ -13,6 +13,7 @@ import { DB_KEY, getRecentLogs, getSessionsSince, saveWeeklyReport } from './db'
 import { LIB } from './seed';
 import { consumeDemoChatMessage } from './chatLimit';
 import { getDemoMemory, rememberDemoMessage } from './coachMemory';
+import { getTrainingPlanMeasurements, getTrainingPlanMeasurementSources } from './measurements';
 import type { ChatMemoryStatus } from '../types/coachMemory';
 
 /** Demo AI copy follows the UI language so a Spanish user never sees English. */
@@ -149,6 +150,24 @@ export const generateRoutine = (focus: string): { routine: GeneratedRoutine } =>
     },
   };
 };
+
+export function generateTrainingPlan(focus: string, preferences: TrainingPlanPreferences) {
+  const { routine } = generateRoutine(focus);
+  const count = Math.min(routine.exercises.length, Math.max(2, Math.floor((preferences.minutes_per_session - 5) / 6)));
+  const days = Array.from({ length: preferences.days_per_week }, (_, index) => {
+    const alternate = index % 2 === 1 ? generateRoutine(/leg|pierna/i.test(focus) ? '' : 'legs').routine : routine;
+    return {
+      name: i18n.t('routines.defaultDayName', { number: index + 1 }),
+      exercises: alternate.exercises.slice(0, count).map(exercise => ({ ...exercise,
+        sets: preferences.minutes_per_session < 30 ? 2 : 3,
+        reps: preferences.goal === 'endurance' ? 12 : preferences.goal === 'muscle_gain' ? 10 : 8,
+        rest_sec: preferences.minutes_per_session < 30 ? 45 : 60,
+      })),
+    };
+  });
+  return { routine: { ...routine, days, exercises: days[0].exercises, description: '' },
+    measurements: getTrainingPlanMeasurements(), measurement_sources: getTrainingPlanMeasurementSources() };
+}
 
 // ── Session planning (real progressive-overload math) ───────────────────────
 

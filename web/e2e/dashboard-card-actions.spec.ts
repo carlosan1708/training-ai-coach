@@ -49,39 +49,35 @@ async function assertReadableAction(button: Locator) {
     const style = getComputedStyle(element);
     const card = element.closest('.MuiCard-root');
     return { foreground: style.color, background: style.backgroundColor, opacity: style.opacity,
-      gradient: card ? getComputedStyle(card).backgroundImage : '' };
+      cardBackground: card ? getComputedStyle(card).backgroundColor : '' };
   });
   const parseColor = (color: string) => color.replace(/rgba?\(|\)/g, '').split(',').map(Number);
   const foreground = parseColor(appearance.foreground);
   const background = parseColor(appearance.background);
-  const stops = [...appearance.gradient.matchAll(/rgba?\([^)]+\)/g)].map(match => parseColor(match[0]));
-  expect(stops.length).toBeGreaterThanOrEqual(2);
+  const cardBackground = parseColor(appearance.cardBackground);
+  expect(cardBackground).toHaveLength(3);
   expect(appearance.opacity).toBe('1');
   const luminance = (rgb: number[]) => rgb.slice(0, 3).map(channel => {
     const value = channel / 255;
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
-  const contrast = stops.map(stop => {
-    const alpha = background[3] ?? 1;
-    const composedBackground = stop.map((channel, index) => background[index] * alpha + channel * (1 - alpha));
-    const textAlpha = foreground[3] ?? 1;
-    const composedText = composedBackground.map((channel, index) => foreground[index] * textAlpha + channel * (1 - textAlpha));
-    const values = [luminance(composedText), luminance(composedBackground)].sort((a, b) => b - a);
-    return (values[0] + 0.05) / (values[1] + 0.05);
-  });
-  // Check both gradient ends so the label remains readable as the actions wrap.
-  expect(Math.min(...contrast), `Button colors ${appearance.foreground} on ${appearance.background} over ${appearance.gradient}`).toBeGreaterThanOrEqual(4.5);
+  const alpha = background[3] ?? 1;
+  const composedBackground = cardBackground.map((channel, index) => background[index] * alpha + channel * (1 - alpha));
+  const textAlpha = foreground[3] ?? 1;
+  const composedText = composedBackground.map((channel, index) => foreground[index] * textAlpha + channel * (1 - textAlpha));
+  const values = [luminance(composedText), luminance(composedBackground)].sort((a, b) => b - a);
+  expect((values[0] + 0.05) / (values[1] + 0.05)).toBeGreaterThanOrEqual(4.5);
 }
 
 for (const language of ['en', 'es'] as const) {
   for (const width of [360, 1280]) {
     for (const completed of [false, true]) {
-      test(`the ${completed ? 'completed' : 'pending'} workout card keeps Change day readable and non-mutating in ${language} at ${width}px`, async ({ page }, testInfo) => {
+      test(`the ${completed ? 'completed' : 'pending'} workout card keeps Change workout readable and non-mutating in ${language} at ${width}px`, async ({ page }, testInfo) => {
         const es = language === 'es';
         await page.setViewportSize({ width, height: 900 });
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await seedScheduledCard(page, language, completed);
-        const actionName = es ? 'Cambiar día' : 'Change day';
+        const actionName = es ? 'Elegir otro entrenamiento' : 'Choose another workout';
         const changeDay = page.getByRole('button', { name: actionName, exact: true });
         const card = page.locator('.MuiCard-root').filter({ has: changeDay });
         await expect(card.getByRole('heading', { name: 'Synthetic current routine', exact: true })).toBeVisible();
@@ -98,7 +94,8 @@ for (const language of ['en', 'es'] as const) {
         await changeDay.click();
         const dialog = page.getByRole('dialog', { name: actionName, exact: true });
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByRole('combobox', { name: es ? /^Día de entrenamiento/ : /^Training day/ })).toBeEnabled();
+        const choices = dialog.getByRole('radiogroup', { name: es ? /^Día de entrenamiento/ : /^Training day/ });
+        await expect(choices.getByRole('radio', { checked: true })).toBeEnabled();
         await dialog.getByRole('button', { name: es ? 'Cancelar' : 'Cancel', exact: true }).click();
         await expect(dialog).not.toBeVisible();
         await expect(page).toHaveURL(/\/dashboard$/);

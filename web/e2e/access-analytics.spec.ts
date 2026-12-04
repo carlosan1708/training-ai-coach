@@ -7,10 +7,16 @@ async function openOwnerSpace(page: Page) {
   await page.goto('/admin');
   await expect(page.getByRole('heading', { name: 'A stronger community' })).toBeVisible();
 }
-async function invite(page: Page, email: string) {
+async function invite(page: Page, email: string, language = 'English') {
   await page.getByRole('button', { name: 'Invite someone', exact: true }).first().click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Email address', { exact: true }).fill(email);
+  const picker = dialog.getByRole('combobox', { name: 'Invitation language' });
+  await expect(picker).toHaveText('Español');
+  if (language === 'English') {
+    await picker.click();
+    await page.getByRole('option', { name: language }).click();
+  }
   await dialog.getByRole('button', { name: 'Create & send invitation' }).click();
   const field = dialog.getByLabel('Private invitation link');
   await expect(field).toBeVisible();
@@ -50,6 +56,42 @@ test('invitation resend replaces the link and revocation persists', async ({ pag
   await expect(page.getByText('Revoked', { exact: true })).toBeVisible();
 });
 
+test('the administrator opens the selected person’s profile without switching accounts', async ({ page }) => {
+  await openOwnerSpace(page);
+  await page.getByRole('tab', { name: 'People', exact: true }).click();
+  await page.getByLabel('Find a person').fill('Sam');
+  await page.getByRole('button', { name: 'View profile', exact: true }).click();
+  const profile = page.getByRole('dialog', { name: 'Sam Rivera' });
+  await expect(profile.getByText('sam@example.test', { exact: true })).toBeVisible();
+  await expect(profile.getByText('Training goal', { exact: true })).toBeVisible();
+  await profile.getByRole('combobox', { name: 'Person’s records' }).click();
+  await page.getByRole('option', { name: 'Workouts and sets', exact: true }).click();
+  await expect(profile.getByText('There are no records in this section.')).toBeVisible();
+  await profile.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await page.getByRole('button', { name: 'Create profile without email', exact: true }).click();
+  const create = page.getByRole('dialog', { name: 'Create profile without email' });
+  await expect(create.getByLabel('Person’s name')).toBeVisible();
+  await expect(create.getByLabel('Email address')).toHaveCount(0);
+});
+
+test('the activation form accepts a four-digit username and matching PIN on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  const activation = 'a'.repeat(43);
+  const requests: unknown[] = [];
+  await page.route('**/sign_in_with_pin', route => {
+    requests.push(route.request().postDataJSON().data);
+    return route.fulfill({ status: 401, json: { error: { status: 'UNAUTHENTICATED', message: 'Synthetic refusal' } } });
+  });
+  await page.goto(`/#pinSetup=${activation}&user=7272`);
+  await expect(page.getByLabel('Username', { exact: true })).toHaveValue('7272');
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  await page.getByLabel('PIN', { exact: true }).fill('7272');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Check your username and PIN');
+  expect(requests).toEqual([{ username: '7272', pin: '7272', activation, device: expect.stringMatching(/^[a-f0-9]{64}$/) }]);
+});
+
 test('a matching signed-in account can accept its invitation', async ({ page }) => {
   await openOwnerSpace(page);
   const link = await invite(page, 'demo@training-ai-coach.app');
@@ -58,6 +100,15 @@ test('a matching signed-in account can accept its invitation', async ({ page }) 
   await expect(page).toHaveURL(/\/invite$/);
   await page.getByRole('button', { name: "Let's get started" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
+});
+
+test('a Spanish invitation opens its welcome in Spanish for an English browser', async ({ page }) => {
+  await openOwnerSpace(page);
+  const link = await invite(page, 'demo@training-ai-coach.app', 'Español');
+  expect(new URLSearchParams(new URL(link).hash.slice(1)).get('lang')).toBe('es');
+  await page.goto(link);
+  await expect(page.getByRole('heading', { name: 'Ya estás dentro. Vamos paso a paso.' })).toBeVisible();
+  await expect(page).toHaveURL(/\/invite$/);
 });
 
 test('wrong-email invitation explains how to switch accounts', async ({ page }) => {

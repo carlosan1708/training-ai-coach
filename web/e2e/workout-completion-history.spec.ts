@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enterDemo } from './helpers';
+import { enterDemo, confirmWorkoutFinish, openWorkoutExercises } from './helpers';
 
 test.use({ hasTouch: true, viewport: { width: 320, height: 740 } });
 
@@ -27,10 +27,12 @@ async function seedSecondDaySession(page: Page) {
 test('finishing a nonfirst training day opens the saved session and its exact recorded sets', async ({ page }) => {
   await seedSecondDaySession(page);
   await page.goto('/routines/five-day-plan/session/friday-workout');
+  await openWorkoutExercises(page);
   const exercise = page.getByRole('region', { name: 'Friday Cable Curl', exact: true });
   await exercise.getByLabel('kg', { exact: true }).fill('17.5');
   await exercise.getByLabel('Reps', { exact: true }).fill('11');
   await page.getByRole('button', { name: 'Finish workout', exact: true }).tap();
+  await confirmWorkoutFinish(page);
   await expect(page).toHaveURL(/\/workout-history\?session=friday-workout&saved=1$/);
   await expect(page.getByRole('alert')).toContainText('Workout completed and saved.');
   const saved = page.getByTestId('session-friday-workout');

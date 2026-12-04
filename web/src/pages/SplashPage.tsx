@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Box, Button, Card, CardContent, Chip, CircularProgress, Container, Stack, Typography } from '@mui/material';
+import { Box, Button, Card, CardContent, Chip, CircularProgress, Container, Stack, TextField, Typography } from '@mui/material';
 import FitnessCenterRoundedIcon from '@mui/icons-material/FitnessCenterRounded';
 import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
@@ -10,7 +10,7 @@ import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded';
 import InsightsRoundedIcon from '@mui/icons-material/InsightsRounded';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LanguageSwitcher from '../components/layout/LanguageSwitcher';
-import { signInWithGoogle } from '../firebase/auth';
+import { signInWithGoogle, signInWithPin } from '../firebase/auth';
 import { createUserStatus } from '../firebase/firestore';
 import { getDoc, doc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -21,6 +21,22 @@ export default function SplashPage() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [activation] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('pinSetup') ?? '');
+  const [username, setUsername] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('user') ?? '');
+  const [pin, setPin] = useState('');
+  const [showPin, setShowPin] = useState(!!activation);
+  const handlePin = async () => {
+    if (loading || !username.trim() || !pin) return;
+    setLoading(true); setError('');
+    try {
+      await signInWithPin(username, pin, activation || undefined);
+      setPin('');
+      navigate('/dashboard', { replace: true });
+    } catch (failure) {
+      setError(t(failure instanceof Error && failure.message === 'access.pin.needsActivation'
+        ? 'access.pin.needsActivation' : 'access.pin.signInError'));
+    } finally { setLoading(false); }
+  };
   const handleGoogle = async () => {
     setLoading(true);
     setError('');
@@ -48,7 +64,18 @@ export default function SplashPage() {
           <Typography component="h1" variant="h3" sx={{ fontSize: { xs: '2.75rem', sm: '3.5rem', md: '3.8rem' }, lineHeight: 1.08, maxWidth: 550 }}>{t('redesign.welcome.title')} <Box component="span" sx={{ color: 'primary.main' }}>{t('redesign.welcome.titleAccent')}</Box></Typography>
           <Typography sx={{ mt: 3, color: 'text.secondary', fontSize: { xs: 16, sm: 18 }, maxWidth: 460, lineHeight: 1.7 }}>{t('redesign.welcome.description')}</Typography>
           <Stack spacing={1.5} sx={{ mt: 4, maxWidth: 360 }}>
-            <Button variant="contained" size="large" onClick={handleGoogle} disabled={loading} startIcon={loading ? <CircularProgress size={20} color="inherit" /> : <Box component="span" aria-hidden="true" sx={{ fontWeight: 800, fontSize: 20 }}>G</Box>} endIcon={!loading && <ArrowForwardRoundedIcon />} sx={{ minHeight: 54 }}>{t('auth.googleSignIn')}</Button>
+            {showPin ? <Stack component="form" spacing={1.5} onSubmit={event => { event.preventDefault(); void handlePin(); }}>
+              {activation && <Typography>{t('access.pin.activateHint')}</Typography>}
+              <TextField label={t('access.pin.username')} value={username} onChange={event => setUsername(event.target.value)}
+                autoComplete="username" disabled={loading} fullWidth />
+              <TextField label={t('access.pin.pin')} type="password" value={pin} onChange={event => setPin(event.target.value)}
+                autoComplete="current-password" disabled={loading} fullWidth slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 12 } }} />
+              <Button type="submit" variant="contained" size="large" disabled={loading || !username.trim() || !pin} sx={{ minHeight: 54 }}>
+                {loading ? <CircularProgress size={22} color="inherit" /> : t('access.pin.enter')}
+              </Button>
+            </Stack> : <Button variant="contained" size="large" onClick={() => { setShowPin(true); setError(''); }} disabled={loading}
+              endIcon={<ArrowForwardRoundedIcon />} sx={{ minHeight: 54 }}>{t('access.pin.open')}</Button>}
+            <Button variant="outlined" size="large" onClick={handleGoogle} disabled={loading} startIcon={<Box component="span" aria-hidden="true" sx={{ fontWeight: 800, fontSize: 20 }}>G</Box>} sx={{ minHeight: 54 }}>{t('auth.googleSignIn')}</Button>
             <Button variant="outlined" size="large" startIcon={<PlayArrowRoundedIcon />} onClick={() => { enableDemoMode(); window.location.assign('/dashboard'); }}>{t('splash.tryDemo')}</Button>
             <Typography variant="caption" textAlign="center" color="text.secondary">{t('splash.demoHint')}</Typography>
           </Stack>

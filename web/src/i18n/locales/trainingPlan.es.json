@@ -1,0 +1,31 @@
+{
+  "progression": {
+    "title": "Resumen semanal",
+    "noteDate": "Resumen del Coach al {{date}}",
+    "done": "Lo que hiciste",
+    "pending": "Lo que quedó pendiente",
+    "noWorkouts": "No se registraron entrenamientos esta semana.",
+    "seeMore_one": "Ver {{count}} ejercicio más",
+    "seeMore_other": "Ver {{count}} ejercicios más"
+  },
+  "trainingPlan": {
+    "setupHint": "Elige tu objetivo y el tiempo disponible. Ai-Coach usa tus mediciones guardadas y las observaciones de informes y texto libre para preparar un plan que puedes revisar.",
+    "minutes": "Minutos por sesión",
+    "review": "Revisa tu plan de entrenamiento",
+    "name": "Nombre del plan",
+    "rhythm": "{{days}} días por semana · {{minutes}} min por sesión",
+    "approve": "Aprobar y guardar",
+    "replace": "Cambiar ejercicio",
+    "replaceNamed": "Cambiar {{exercise}}",
+    "measurementTitle": "Mediciones usadas",
+    "sources": { "pdf": "Informe PDF", "text": "Mediciones en texto libre", "image": "Informe en imagen" },
+    "unspecifiedSource": "Fuente sin especificar",
+    "historicalReference": "Solo como referencia",
+    "measurementEmpty": "No hay mediciones recientes válidas. El borrador usa tu objetivo, equipo y tiempo disponible.",
+    "overTime": "La duración estimada de este día supera el tiempo que seleccionaste por sesión.",
+    "metrics": {
+      "weight_kg": "Peso", "body_fat_pct": "Grasa corporal", "lean_mass_kg": "Masa libre de grasa",
+      "skeletal_muscle_kg": "Músculo esquelético", "waist_cm": "Cintura"
+    }
+  }
+}

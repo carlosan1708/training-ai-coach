@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enterDemo, revealTrainingOptions } from './helpers';
+import { enterDemo, revealTrainingOptions, openWorkoutExercises, confirmWorkoutFinish } from './helpers';
 import { carrySessionDefaults, resolveExerciseDefaults } from '../src/lib/exerciseDefaults';
 import type { Routine, WorkoutSession } from '../src/types/routine';
 
@@ -34,6 +34,7 @@ test('next workout reuses each latest entered load and rep count, including unfi
   await seed(page);
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   const bench = page.getByRole('region', { name: 'Bench Press', exact: true });
   await expect(bench.getByLabel('lb', { exact: true }).nth(0)).toHaveValue('100');
   await expect(bench.getByLabel('lb', { exact: true }).nth(1)).toHaveValue('90');
@@ -48,6 +49,7 @@ test('saved session edits become persistent defaults and future workouts retain 
   await seed(page);
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   const bench = page.getByRole('region', { name: 'Bench Press', exact: true });
   await bench.getByLabel('lb', { exact: true }).nth(0).fill('95');
   await bench.getByLabel('Reps', { exact: true }).nth(0).fill('8');
@@ -56,13 +58,16 @@ test('saved session edits become persistent defaults and future workouts retain 
   await bench.getByRole('button', { name: 'Remove set 3', exact: true }).click();
   await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
   await page.reload();
+  await openWorkoutExercises(page);
   await expect(bench.getByLabel('lb', { exact: true }).nth(0)).toHaveValue('95');
   await bench.getByRole('checkbox').first().check();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
+  await confirmWorkoutFinish(page);
   await page.waitForURL('**/workout-history?**');
   await page.goto('/routines/persistent-loads');
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   await expect(bench.getByTestId('workout-set')).toHaveCount(3);
   await expect(bench.getByLabel('lb', { exact: true }).nth(0)).toHaveValue('95');
   await expect(bench.getByLabel('Reps', { exact: true }).nth(0)).toHaveValue('8');
@@ -77,6 +82,7 @@ test('explicit routine edits replace previous defaults and an older resumed sess
   await seed(page);
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   // The URL can update before the lazy session route replaces the routine's Back button.
   await revealTrainingOptions(page);
   await expect(page.getByRole('button', { name: 'Cancel workout', exact: true })).toBeVisible();
@@ -93,15 +99,18 @@ test('explicit routine edits replace previous defaults and an older resumed sess
   await expect(dialog).toBeHidden();
   await page.getByRole('button', { name: 'Resume workout in progress', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   const bench = page.getByRole('region', { name: 'Bench Press', exact: true });
   await bench.getByLabel('lb', { exact: true }).first().fill('110');
   await bench.getByLabel('Reps', { exact: true }).first().fill('5');
   await bench.getByRole('checkbox').first().check();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
+  await confirmWorkoutFinish(page);
   await page.waitForURL('**/workout-history?**');
   await page.goto('/routines/persistent-loads');
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   await expect(bench.getByLabel('kg', { exact: true }).first()).toHaveValue('30');
   await expect(bench.getByLabel('Reps', { exact: true }).first()).toHaveValue('15');
 });
@@ -111,6 +120,7 @@ test('AI adjustments are explicit and become the next saved baseline', async ({ 
   await page.getByRole('checkbox', { name: 'Adjust with AI', exact: true }).check();
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   const first = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!).sessions[0]);
   expect(first.ai_insight).toBeTruthy();
   const defaults = first.exercises[0].sets.map((set: { reps: number; weight_kg: number }) =>
@@ -119,11 +129,13 @@ test('AI adjustments are explicit and become the next saved baseline', async ({ 
   expect(storedDefaults).toEqual(defaults);
   await page.getByRole('region', { name: 'Bench Press', exact: true }).getByRole('checkbox').first().check();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
+  await confirmWorkoutFinish(page);
   await page.waitForURL('**/workout-history?**');
   await page.goto('/routines/persistent-loads');
   await expect(page.getByRole('checkbox', { name: 'Adjust with AI', exact: true })).not.toBeChecked();
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   const next = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!).sessions[0]);
   expect(next.ai_insight).toBeUndefined();
   expect(next.exercises[0].sets.map((set: { reps: number; weight_kg: number }) =>
@@ -139,6 +151,7 @@ test('editing only the rep target keeps the different working weights for each s
   await expect(dialog).toBeHidden();
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   const bench = page.getByRole('region', { name: 'Bench Press', exact: true });
   await expect(bench.getByLabel('lb', { exact: true }).nth(0)).toHaveValue('100');
   await expect(bench.getByLabel('lb', { exact: true }).nth(1)).toHaveValue('90');
@@ -152,6 +165,7 @@ test('discarding an AI-adjusted draft restores the routine before the adjustment
   await page.getByRole('checkbox', { name: 'Adjust with AI', exact: true }).check();
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   const adjusted = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!));
   expect(adjusted.sessions[0].ai_insight).toBeTruthy();
   expect(adjusted.routines).not.toEqual(before.routines);

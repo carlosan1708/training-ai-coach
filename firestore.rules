@@ -3,7 +3,8 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function ownerRole() {
-      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      return signedIn() && request.auth.token.get('pin_login', false) != true
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
     function approved() {
       return signedIn() && (ownerRole() || (
@@ -13,7 +14,7 @@ service cloud.firestore {
     }
     function approvedOwner(uid) { return approved() && request.auth.uid == uid; }
     match /admins/{uid} {
-      allow get: if signedIn() && request.auth.uid == uid;
+      allow get: if signedIn() && request.auth.uid == uid && request.auth.token.get('pin_login', false) != true;
       allow list, write: if false;
     }
     match /user_status/{uid} {
@@ -25,6 +26,11 @@ service cloud.firestore {
     }
     // Canonical measurements, jobs, summaries and memory stay server-owned.
     match /users/{uid}/{collection}/{documentId} {
+      allow read: if ownerRole() && collection in [
+        'profile', 'routines', 'workout_sessions', 'logs', 'measurement_entries',
+        'measurement_imports', 'body_composition_reports', 'progress_insights',
+        'meal_plans', 'chat_sessions', 'chat_memory', 'measurement_memory', 'weekly_reports'
+      ];
       allow write: if approvedOwner(uid) && collection in [
         'profile', 'logs', 'chat_sessions', 'body_composition_reports',
         'meal_plans', 'routines', 'workout_sessions'

@@ -505,6 +505,18 @@
     "resume": "Continuar entrenamiento"
   },
   "workoutSessionUx": {
+    "replaceToday": "Cambiar solo por hoy",
+    "replaceTodayHint": "Usarás {{next}} en lugar de {{old}} en este entrenamiento.",
+    "useToday": "Usar este ejercicio hoy",
+    "saveSet": "Guardar serie",
+    "setSaved": "Serie hecha",
+    "exercisePending_one": "Pendiente · {{count}} serie",
+    "exercisePending_other": "Pendiente · {{count}} series",
+    "finishWithPending": "Quedan series pendientes",
+    "pendingAtFinish_one": "Queda {{count}} serie pendiente. Puedes volver o guardar las series que hiciste.",
+    "pendingAtFinish_other": "Quedan {{count}} series pendientes. Puedes volver o guardar las series que hiciste.",
+    "backToWorkout": "Volver al entrenamiento",
+    "finishAndSave": "Terminar y guardar",
     "setProgress": "{{done}} de {{total}} series completadas",
     "saved": "Cambios guardados",
     "saving": "Guardando…",
