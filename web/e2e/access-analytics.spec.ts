@@ -78,6 +78,11 @@ test('the administrator opens the selected person’s profile without switching 
 test('PIN sign-in submits from a phone without an invitation and reports rejected credentials', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   const requests: unknown[] = [];
+  const tokenExchanges: string[] = [];
+  await page.route(/accounts:signInWithCustomToken/, route => {
+    tokenExchanges.push(route.request().url());
+    return route.abort();
+  });
   await page.route('**/sign_in_with_pin', route => {
     requests.push(route.request().postDataJSON().data);
     return route.fulfill({ status: 401, json: { error: { status: 'UNAUTHENTICATED', message: 'Synthetic refusal' } } });
@@ -91,7 +96,46 @@ test('PIN sign-in submits from a phone without an invitation and reports rejecte
   await page.getByLabel('PIN', { exact: true }).fill('004185639702');
   await page.getByLabel('PIN', { exact: true }).press('Enter');
   await expect(page.getByRole('alert')).toContainText('Check your username and PIN');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
   expect(requests).toEqual([{ username: '7272', pin: '004185639702' }]);
+  expect(tokenExchanges).toEqual([]);
+});
+
+test('an existing participant signs in from a fresh browser with only a username and PIN', async ({ page }) => {
+  const uid = 'existing-pin-participant';
+  const customToken = 'synthetic-custom-token';
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const claims = Buffer.from(JSON.stringify({
+    sub: uid, iat: issuedAt, exp: issuedAt + 3600, firebase: { sign_in_provider: 'custom' },
+  })).toString('base64url');
+  const idToken = `eyJhbGciOiJub25lIn0.${claims}.synthetic-signature`;
+  const signIns: unknown[] = [];
+  const exchanges: unknown[] = [];
+  await page.route(/firestore\.googleapis\.com|securetoken\.googleapis\.com/, route => route.abort());
+  await page.route('**/sign_in_with_pin', route => {
+    signIns.push(route.request().postDataJSON().data);
+    return route.fulfill({ json: { result: { token: customToken } } });
+  });
+  await page.route(/accounts:signInWithCustomToken/, route => {
+    exchanges.push(route.request().postDataJSON());
+    return route.fulfill({ json: { localId: uid, idToken, refreshToken: 'synthetic-refresh-token', expiresIn: '3600' } });
+  });
+  await page.route(/accounts:lookup/, route => route.fulfill({
+    json: { users: [{ localId: uid, displayName: 'Existing participant' }] },
+  }));
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign in with username and PIN' }).click();
+  await page.getByLabel('Username', { exact: true }).fill('  Existing.Participant  ');
+  await page.getByLabel('PIN', { exact: true }).fill('004185639702');
+  await Promise.all([
+    page.waitForURL('**/dashboard'),
+    page.getByRole('button', { name: 'Sign in', exact: true }).click(),
+  ]);
+
+  expect(signIns).toEqual([{ username: 'existing.participant', pin: '004185639702' }]);
+  expect(exchanges).toEqual([{ token: customToken, returnSecureToken: true }]);
 });
 
 test('a matching signed-in account can accept its invitation', async ({ page }) => {
