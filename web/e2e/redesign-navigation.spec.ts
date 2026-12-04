@@ -114,7 +114,10 @@ for (const viewport of [{ width: 390, height: 844, label: 'mobile' }, { width: 1
     for (const [label, route] of [['today', '/dashboard'], ['train', '/routines'], ['progress', '/progress']] as const) {
       await page.goto(route);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-      if (label === 'today') await expect(page.getByText('WINS', { exact: true })).toBeVisible();
+      if (label === 'today') {
+        await expect(page.getByText('More options', { exact: true })).toBeVisible();
+        await expect(page.getByText('WINS', { exact: true })).not.toBeVisible();
+      }
       if (label === 'train') await page.locator('img').evaluateAll(images => Promise.all(images.map(image => image.complete ? undefined : new Promise<void>(resolve => {
         image.addEventListener('load', () => resolve(), { once: true });
         image.addEventListener('error', () => resolve(), { once: true });
@@ -124,7 +127,7 @@ for (const viewport of [{ width: 390, height: 844, label: 'mobile' }, { width: 1
     }
     await page.goto('/routines');
     await page.getByText('Lower Body Power', { exact: true }).click();
-    await page.getByRole('button', { name: /Start Workout|Resume workout/, exact: true }).click();
+    await page.getByRole('button', { name: /Start Workout|Continue workout/, exact: true }).click();
     await page.waitForURL('**/session/**');
     await expect(page.getByRole('button', { name: 'Finish workout', exact: true })).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

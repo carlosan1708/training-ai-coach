@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enterDemo } from './helpers';
+import { enterDemo, openWorkoutExercises } from './helpers';
 import type { DemoDb } from '../src/demo/db';
 import { resolveExerciseDefaults } from '../src/lib/exerciseDefaults';
 import type { Routine, RoutineExercise, WorkoutSession } from '../src/types/routine';
@@ -114,6 +114,7 @@ async function seedHistory(page: Page, source: 'another-day' | 'another-routine'
 
 async function expectFreshBench(page: Page) {
   await expect(page).toHaveURL(new RegExp(`/routines/${ROUTINE_ID}/session/[^/?]+$`));
+  await openWorkoutExercises(page);
   const bench = page.getByRole('region', { name: 'Bench Press', exact: true });
   await expect(bench.getByTestId('workout-set')).toHaveCount(3);
   for (const [index, weight] of ['62.5', '60', '60'].entries()) {
@@ -182,6 +183,7 @@ test('resuming today’s active workout preserves every set including completed 
   await page.goto(`/routines/${ROUTINE_ID}?day=${DAY_ID}`);
   await page.getByRole('button', { name: 'Resume workout in progress', exact: true }).click();
   await expect(page).toHaveURL(`/routines/${ROUTINE_ID}/session/${active.id}`);
+  await openWorkoutExercises(page);
   const bench = page.getByRole('region', { name: 'Bench Press', exact: true });
   for (const [index, set] of active.exercises[0].sets.entries()) {
     await expect(bench.getByLabel('kg', { exact: true }).nth(index)).toHaveValue(String(set.weight_kg));
@@ -189,7 +191,7 @@ test('resuming today’s active workout preserves every set including completed 
     await expect(bench.getByRole('checkbox').nth(index)).toBeChecked({ checked: set.done });
   }
   await page.goto('/dashboard');
-  await page.getByRole('button', { name: 'Resume workout in progress', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue workout', exact: true }).click();
   await expect(page).toHaveURL(`/routines/${ROUTINE_ID}/session/${active.id}`);
   const after = await readDb(page);
   expect(after.sessions).toEqual(before.sessions);

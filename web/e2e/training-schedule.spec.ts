@@ -53,6 +53,14 @@ async function seedSchedule(page: Page, time = '2026-10-18T16:00:00Z') {
   await expect(page.getByText('Welcome, Alex!', { exact: true })).toBeVisible();
 }
 
+async function expectCalendarDay(page: Page, label: string, spanish = false) {
+  await page.getByRole('button', { name: spanish ? 'Progreso' : 'Progress', exact: true }).click();
+  await page.getByText(spanish ? 'Calendario de esta semana' : "This week's calendar", { exact: true }).click();
+  await expect(page.getByLabel(label, { exact: true })).toBeVisible();
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+}
+
 test('Sunday shows the preferred routine and its pending scheduled day despite unrelated completions', async ({ page }) => {
   await seedSchedule(page);
   const savedSets = [
@@ -73,7 +81,7 @@ test('Sunday shows the preferred routine and its pending scheduled day despite u
   await expect(page.getByText('Preferred training plan', { exact: true })).toBeVisible();
   await expect(page.getByText('Sunday strength', { exact: true })).toBeVisible();
   await expect(page.getByText('Pending', { exact: true })).toBeVisible();
-  await expect(page.getByLabel(`${SUNDAY}: workout pending`, { exact: true })).toBeVisible();
+  await expectCalendarDay(page, `${SUNDAY}: workout pending`);
   await expect(page.getByRole('heading', { name: 'Newest unused plan', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: test.info().outputPath('sunday-pending-mobile.png'), fullPage: true, animations: 'disabled' });
@@ -101,8 +109,8 @@ test('Sunday shows the preferred routine and its pending scheduled day despite u
   expect(started[0].exercises[0].ai_note).toBeUndefined();
   expect(started[0].exercises[0].change).toBeUndefined();
   await page.goto('/dashboard');
-  await expect(page.getByText('PICK UP WHERE YOU LEFT OFF', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Resume workout in progress', exact: true }).click();
+  await expect(page.getByText('Workout in progress', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue workout', exact: true }).click();
   await expect(page).toHaveURL(sessionUrl);
   const resumed = await page.evaluate(() => (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).sessions);
   expect(resumed.filter(session => session.status === 'active').map(session => session.id)).toEqual([started[0].id]);
@@ -119,14 +127,13 @@ test('changing today to Friday swaps dated assignments and starts directly witho
   });
   await page.reload();
   const before = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb);
-  await page.getByRole('button', { name: 'Change workout', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Change workout', exact: true });
-  await dialog.getByRole('combobox', { name: /^Training day/ }).click();
-  await page.getByRole('option', { name: 'Friday strength', exact: true }).click();
+  await page.getByRole('button', { name: 'Choose another workout', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Choose another workout', exact: true });
+  await dialog.getByRole('radio', { name: new RegExp('^' + 'Friday strength') }).check();
   await expect(dialog.getByText('Train your choice today. Sunday strength moves to 2026-10-23 for this swap.', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: test.info().outputPath('swap-day-mobile.png'), animations: 'disabled' });
-  await dialog.getByRole('button', { name: 'Swap and start', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Change my schedule and start', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/routines/${PREFERRED_ID}/session/[^/?]+$`));
   await expect(page.getByText('Bench Press', { exact: true })).toBeVisible();
   await expect(page.getByText('Squat', { exact: true })).toHaveCount(0);
@@ -150,15 +157,15 @@ test('changing today to Friday swaps dated assignments and starts directly witho
   await page.goto('/dashboard');
   await page.reload();
   await expect(page.getByText('Friday strength', { exact: true })).toBeVisible();
-  await expect(page.getByText('PICK UP WHERE YOU LEFT OFF', { exact: true })).toBeVisible();
-  await expect(page.getByLabel(`${SUNDAY}: workout pending`, { exact: true })).toBeVisible();
+  await expect(page.getByText('Workout in progress', { exact: true })).toBeVisible();
+  await expectCalendarDay(page, `${SUNDAY}: workout pending`);
   await expect(page.getByText('Sunday strength', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Language', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Español' }).click();
-  await expect(page.getByText('RETOMA DONDE LO DEJASTE', { exact: true })).toBeVisible();
-  await expect(page.getByLabel(`${SUNDAY}: entrenamiento pendiente`, { exact: true })).toBeVisible();
+  await expect(page.getByText('Entrenamiento en curso', { exact: true })).toBeVisible();
+  await expectCalendarDay(page, `${SUNDAY}: entrenamiento pendiente`, true);
   await page.screenshot({ path: test.info().outputPath('domingo-intercambiado-mobile.png'), fullPage: true, animations: 'disabled' });
-  await page.getByRole('button', { name: 'Reanudar entrenamiento en curso', exact: true }).click();
+  await page.getByRole('button', { name: 'Continuar entrenamiento', exact: true }).click();
   await expect(page).toHaveURL(sessionUrl);
   const resumed = await page.evaluate(() => (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).sessions);
   expect(resumed.filter(session => session.status === 'active').map(session => session.id)).toEqual([active[0].id]);
@@ -169,11 +176,10 @@ test('choosing another routine for today leaves the existing schedule and comple
   await seedSchedule(page);
   const getDb = () => page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb);
   const before = await getDb();
-  await page.getByRole('button', { name: 'Change workout', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Change workout', exact: true });
-  await dialog.getByRole('combobox', { name: /^Training day/ }).click();
-  await page.getByRole('option', { name: 'Newest unused plan', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Train today only' }).click();
+  await page.getByRole('button', { name: 'Choose another workout', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Choose another workout', exact: true });
+  await dialog.getByRole('radio', { name: new RegExp('^' + 'Newest unused plan') }).check();
+  await dialog.getByRole('button', { name: 'Do this workout today' }).click();
   await expect(page).toHaveURL(/\/routines\/newer-plan\/session\//);
   const after = await getDb();
   expect(after.routines).toEqual(before.routines);
@@ -195,7 +201,7 @@ test('a matching Sunday completion fulfills the scheduled workout', async ({ pag
   }, { preferredId: PREFERRED_ID, sundayId: SUNDAY_ID, date: SUNDAY });
   await page.reload();
   await expect(page.getByText('Completed', { exact: true })).toBeVisible();
-  await expect(page.getByLabel(`${SUNDAY}: workout completed`, { exact: true })).toBeVisible();
+  await expectCalendarDay(page, `${SUNDAY}: workout completed`);
   await expect(page.getByText('Pending', { exact: true })).toHaveCount(0);
 });
 
@@ -215,7 +221,7 @@ test('an unfinished workout takes precedence and resumes its exact session', asy
   });
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Newest unused plan', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Resume workout in progress', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue workout', exact: true }).click();
   await expect(page).toHaveURL('/routines/newer-plan/session/active-workout');
   await expect(page.getByText('Bench Press', { exact: true })).toBeVisible();
 });
@@ -232,14 +238,13 @@ test('a legacy Domingo day is scheduled without rewriting the saved routine', as
   await page.reload();
   await expect(page.getByText('Domingo', { exact: true })).toBeVisible();
   await expect(page.getByText('Pending', { exact: true })).toBeVisible();
-  await expect(page.getByLabel(`${SUNDAY}: workout pending`, { exact: true })).toBeVisible();
+  await expectCalendarDay(page, `${SUNDAY}: workout pending`);
   const day = await page.evaluate(() => (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).routines[1].days![1]);
   expect(day.scheduled_weekdays).toBeUndefined();
   await page.getByRole('button', { name: 'Language', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Español' }).click();
   await expect(page.getByText('Pendiente', { exact: true })).toBeVisible();
-  await expect(page.getByText('Rutina preferida', { exact: true })).toBeVisible();
-  await expect(page.getByLabel(`${SUNDAY}: entrenamiento pendiente`, { exact: true })).toBeVisible();
+  await expectCalendarDay(page, `${SUNDAY}: entrenamiento pendiente`, true);
   await page.screenshot({ path: test.info().outputPath('domingo-pendiente-mobile.png'), fullPage: true, animations: 'disabled' });
 });
 
@@ -247,10 +252,10 @@ test('Sunday stays pending in the local evening and becomes a rest day after loc
   // UTC is already Monday; Costa Rica remains Sunday until 06:00 UTC.
   await seedSchedule(page, '2026-10-19T05:59:30Z');
   await expect(page.getByText('Sunday strength', { exact: true })).toBeVisible();
-  await expect(page.getByLabel(`${SUNDAY}: workout pending`, { exact: true })).toBeVisible();
+  await expectCalendarDay(page, `${SUNDAY}: workout pending`);
   await page.clock.fastForward(60_000);
   await expect(page.getByText('Rest day', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('2026-10-19: rest day', { exact: true })).toBeVisible();
+  await expectCalendarDay(page, '2026-10-19: rest day');
   await expect(page.getByText('Pending', { exact: true })).toHaveCount(0);
 });
 
@@ -294,7 +299,7 @@ test('explicit Sunday scheduling is saved per day, including an empty schedule o
   expect(disabled.days![0].scheduled_weekdays).toEqual([5]);
   await page.goto('/dashboard');
   await expect(page.getByText('Rest day', { exact: true })).toBeVisible();
-  await expect(page.getByLabel(`${SUNDAY}: rest day`, { exact: true })).toBeVisible();
+  await expectCalendarDay(page, `${SUNDAY}: rest day`);
   await page.goto(`/routines/${PREFERRED_ID}?day=${SUNDAY_ID}`);
   await page.getByRole('button', { name: /^Training days/ }).click();
   await page.getByRole('button', { name: 'Monday', exact: true }).click();
@@ -303,7 +308,7 @@ test('explicit Sunday scheduling is saved per day, including an empty schedule o
   const reassigned = await page.evaluate(() => (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).routines[1]);
   expect(reassigned.days![1].scheduled_weekdays).toEqual([1]);
   await page.goto('/dashboard');
-  await expect(page.getByLabel(`${SUNDAY}: rest day`, { exact: true })).toBeVisible();
+  await expectCalendarDay(page, `${SUNDAY}: rest day`);
   await page.goto(`/routines/${PREFERRED_ID}?day=${SUNDAY_ID}`);
   await page.getByRole('button', { name: /^Training days/ }).click();
   await sunday.click();
@@ -317,7 +322,7 @@ test('explicit Sunday scheduling is saved per day, including an empty schedule o
   expect(enabled.days![1].scheduled_weekdays).toEqual([1, 0]);
   expect(enabled.days![0]).toEqual(disabled.days![0]);
   await page.goto('/dashboard');
-  await expect(page.getByLabel(`${SUNDAY}: workout pending`, { exact: true })).toBeVisible();
+  await expectCalendarDay(page, `${SUNDAY}: workout pending`);
 });
 
 test('choosing another workout already scheduled today preserves both assignments', async ({ page }) => {
@@ -330,12 +335,11 @@ test('choosing another workout already scheduled today preserves both assignment
   });
   await page.reload();
   const before = await page.evaluate(() => (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).routines[1]);
-  await page.getByRole('button', { name: 'Change workout', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Change workout', exact: true });
-  await dialog.getByRole('combobox', { name: /^Training day/ }).click();
-  await page.getByRole('option', { name: 'Sunday strength', exact: true }).click();
-  await expect(dialog.getByRole('button', { name: 'Swap and start', exact: true })).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Start Workout', exact: true }).click();
+  await page.getByRole('button', { name: 'Choose another workout', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Choose another workout', exact: true });
+  await dialog.getByRole('radio', { name: new RegExp('^' + 'Sunday strength') }).check();
+  await expect(dialog.getByRole('button', { name: 'Change my schedule and start', exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Do this workout today', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/routines/${PREFERRED_ID}/session/[^/?]+$`));
   await expect(page.getByText('Squat', { exact: true })).toBeVisible();
   const after = await page.evaluate(() => (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).routines[1]);
@@ -360,8 +364,8 @@ test('a draft older than paginated history is visible and quick start resumes it
   }, { routineId: PREFERRED_ID, dayId: SUNDAY_ID, date: SUNDAY });
   await page.reload();
   await expect(page.getByText('Workout for 2026-08-01', { exact: true })).toBeVisible();
-  await expect(page.getByLabel(`${SUNDAY}: workout pending`, { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /Sunday strength.*Pending/ }).click();
+  await expectCalendarDay(page, `${SUNDAY}: workout pending`);
+  await page.getByRole('button', { name: 'Continue workout', exact: true }).click();
   await expect(page).toHaveURL(`/routines/${PREFERRED_ID}/session/older-active`);
   const sessions = await page.evaluate(() => (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).sessions);
   expect(sessions).toHaveLength(121);

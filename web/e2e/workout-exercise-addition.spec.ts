@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { DemoDb } from '../src/demo/db';
-import { enterDemo, revealTrainingOptions } from './helpers';
+import { enterDemo, revealTrainingOptions, openWorkoutExercises, confirmWorkoutFinish } from './helpers';
 
 test.use({ timezoneId: 'America/Costa_Rica', locale: 'en-US', viewport: { width: 420, height: 850 } });
 
@@ -64,6 +64,7 @@ async function openSession(page: Page, status: 'active' | 'completed' = 'active'
     localStorage.setItem('tac_demo_db', JSON.stringify(db));
   }, { routineId: ROUTINE_ID, sessionId: SESSION_ID, status });
   await page.goto(SESSION_PATH);
+  await openWorkoutExercises(page);
   await expect(page.getByRole('region', { name: 'Bench Press', exact: true })).toBeVisible();
   return cloudRequests;
 }
@@ -145,6 +146,7 @@ test('a temporary same-name exercise stays in saved history without leaking into
   expectPastUnchanged(added, before);
 
   await page.reload();
+  await openWorkoutExercises(page);
   const benches = page.getByRole('region', { name: 'Bench Press', exact: true });
   await expect(benches).toHaveCount(2);
   await expect(benches.nth(0).getByRole('checkbox').first()).toBeChecked();
@@ -153,6 +155,7 @@ test('a temporary same-name exercise stays in saved history without leaking into
   await expect(benches.nth(1).getByLabel('kg', { exact: true })).toHaveValue('199');
   await benches.nth(1).getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
+  await confirmWorkoutFinish(page);
   await expect(page).toHaveURL(`/workout-history?session=${SESSION_ID}&saved=1`);
   const history = page.getByTestId(`session-${SESSION_ID}`);
   const tables = history.getByRole('table', { name: 'Completed sets for Bench Press', exact: true });
@@ -171,6 +174,7 @@ test('a temporary same-name exercise stays in saved history without leaking into
   await page.goto(`/routines/${ROUTINE_ID}?day=upper`);
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   await expect(page.getByRole('region', { name: 'Bench Press', exact: true })).toHaveCount(1);
   const future = (await readDb(page)).sessions.find(session => session.status === 'active')!;
   expect(future.exercises).toHaveLength(1);
@@ -223,6 +227,7 @@ test('a permanent library addition stays in its exact day through discard while 
   await page.goto(`/routines/${ROUTINE_ID}?day=upper`);
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   await expect(lateral.getByLabel('kg', { exact: true })).toHaveValue('12');
   await expect(lateral.getByLabel('Reps', { exact: true })).toHaveValue('12');
   const future = (await readDb(page)).sessions.find(session => session.status === 'active')!;
@@ -269,13 +274,16 @@ test('a recorded temporary addition can be saved in the routine later without re
   expect(promoted.logs).toEqual(before.logs);
   expectPastUnchanged(promoted, before);
   await page.reload();
+  await openWorkoutExercises(page);
   await expect(row.getByRole('checkbox')).toBeChecked();
   await expect(row.getByRole('button', { name: 'Save in routine', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
+  await confirmWorkoutFinish(page);
   await expect(page).toHaveURL(`/workout-history?session=${SESSION_ID}&saved=1`);
   await page.goto(`/routines/${ROUTINE_ID}?day=upper`);
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   await expect(row.getByLabel('kg', { exact: true })).toHaveValue('25');
   await expect(row.getByLabel('Reps', { exact: true })).toHaveValue('17');
   await expect(row.getByRole('checkbox')).not.toBeChecked();
@@ -325,12 +333,14 @@ test('AI substitution of a manual addition retains its completed sets and replac
   expectPastUnchanged(replaced, before);
 
   await page.reload();
+  await openWorkoutExercises(page);
   await expect(benches).toHaveCount(2);
   await expect(benches.nth(1).getByTestId('workout-set')).toHaveCount(1);
   await expect(benches.nth(1).getByRole('checkbox')).toBeChecked();
   await expect(alternative.getByTestId('workout-set')).toHaveCount(1);
   await expect(alternative.getByRole('checkbox')).not.toBeChecked();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
+  await confirmWorkoutFinish(page);
   await expect(page).toHaveURL(`/workout-history?session=${SESSION_ID}&saved=1`);
   await expect(page.getByTestId(`session-${SESSION_ID}`).getByRole('table', {
     name: 'Completed sets for Bench Press', exact: true,
@@ -404,6 +414,7 @@ test('an exercise added in the workout editor is temporary until explicitly save
   await expect(editor).toBeHidden();
   const benches = page.getByRole('region', { name: 'Bench Press', exact: true });
   await expect(benches).toHaveCount(2);
+  await benches.nth(1).getByRole('button', { name: 'Bench Press', exact: true }).click();
   await expect(benches.nth(1).getByText('Only this workout', { exact: true })).toBeVisible();
   const edited = await readDb(page);
   const newExercise = active(edited).exercises[1];

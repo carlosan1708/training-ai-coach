@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enterDemo, revealTrainingOptions } from './helpers';
+import { enterDemo, revealTrainingOptions, openWorkoutExercises } from './helpers';
 import type { DemoDb } from '../src/demo/db';
 import type { Routine, RoutineExercise, WorkoutSession } from '../src/types/routine';
 import { carrySessionDefaults, findRecordedExerciseReference, rememberSessionDefaults, resolveExerciseDefaults, rollbackSessionDefaults } from '../src/lib/exerciseDefaults';
@@ -125,6 +125,7 @@ test('recorded routine weights remain visible and survive a name/rest edit while
   expect(exercise(stillBlocked).set_defaults).toEqual(RAW_DEFAULTS);
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   const active = page.getByRole('region', { name: renamed, exact: true });
   for (const weight of await active.getByLabel('lb', { exact: true }).all()) await expect(weight).toHaveValue('0');
   expectHistoryPreserved(await readDb(page), before);
@@ -147,6 +148,7 @@ test('explicitly confirming another weight convention reuses exact recorded numb
   expectHistoryPreserved(confirmed, before);
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   const active = page.getByRole('region', { name: NAME, exact: true });
   await expect(active.getByLabel('lb', { exact: true }).nth(0)).toHaveValue('30');
   await expect(active.getByLabel('lb', { exact: true }).nth(1)).toHaveValue('25');
@@ -189,6 +191,7 @@ test('adopting a historical-only reference requires confirmation and preserves t
   expectHistoryPreserved(confirmed, before);
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   const active = page.getByRole('region', { name: NAME, exact: true });
   await expect(active.getByLabel('lb', { exact: true }).nth(0)).toHaveValue('40');
   await expect(active.getByLabel('lb', { exact: true }).nth(1)).toHaveValue('35');
@@ -219,6 +222,7 @@ test('entering a new working weight resolves review when no recorded reference e
   expectHistoryPreserved(after, before);
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   const active = page.getByRole('region', { name: unrecorded, exact: true });
   for (const weight of await active.getByLabel('lb', { exact: true }).all()) await expect(weight).toHaveValue('22');
   expectHistoryPreserved(await readDb(page), before);

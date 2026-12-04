@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { enterDemo, revealTrainingOptions } from './helpers';
+import { enterDemo, revealTrainingOptions, openWorkoutExercises, confirmWorkoutFinish } from './helpers';
 
 test.describe('workout routines', () => {
   test('routines list shows the seeded routines', async ({ page }) => {
@@ -64,6 +64,7 @@ test.describe('workout routines', () => {
     await page.getByRole('checkbox', { name: 'Adjust with AI', exact: true }).check();
     await page.getByRole('button', { name: /Start Workout/ }).click();
     await page.waitForURL('**/session/**', { timeout: 15_000 });
+    await openWorkoutExercises(page);
 
     // AI plan applied: insight banner + per-exercise adjustment note
     await expect(page.getByText(/progressive overload/)).toBeVisible();
@@ -71,9 +72,9 @@ test.describe('workout routines', () => {
     await expect(page.getByText(/Last time:/).first()).toBeVisible();
 
     // log the first three sets
-    const checks = page.locator('input[type="checkbox"]');
+    const checks = page.getByTestId('workout-set').getByRole('checkbox');
     for (let i = 0; i < 3; i++) await checks.nth(i).check();
-    await expect(page.getByText(/1[0-9]%/)).toBeVisible(); // progress moved off 0%
+    await expect(page.getByText(`3 of ${await checks.count()} sets completed`, { exact: true })).toBeVisible();
 
     // add a set to the first exercise
     const before = await checks.count();
@@ -82,6 +83,7 @@ test.describe('workout routines', () => {
 
     // Finish opens the exact saved workout, expanded in global history.
     await page.getByRole('button', { name: 'Finish workout' }).click();
+    await confirmWorkoutFinish(page);
     await page.waitForURL(/\/workout-history\?session=.+&saved=1$/, { timeout: 15_000 });
     await expect(page.getByText('Workout completed and saved. Your recorded sets are shown below.', { exact: true })).toBeVisible();
     const today = await page.evaluate(() => {
@@ -97,6 +99,7 @@ test.describe('workout routines', () => {
     await page.getByText('Lower Body Power').first().click();
     await page.getByRole('button', { name: /Start Workout/ }).click();
     await page.waitForURL('**/session/**', { timeout: 15_000 });
+    await openWorkoutExercises(page);
 
     // leave mid-session, come back → the button offers to resume
     await page.goto('/routines');

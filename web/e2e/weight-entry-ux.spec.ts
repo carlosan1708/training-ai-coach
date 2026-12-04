@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { enterDemo } from './helpers';
+import { enterDemo, openWorkoutExercises } from './helpers';
 
 test('routine weight unit overrides historical unit and converts machine entry once', async ({ page }) => {
   await enterDemo(page);
@@ -21,6 +21,7 @@ test('routine weight unit overrides historical unit and converts machine entry o
   await dialog.getByRole('button',{name:'Save',exact:true}).click();
   await page.getByRole('button',{name:/Start Workout/}).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   await expect(page.getByLabel('lb',{exact:true}).first()).toHaveValue('110');
   const exercise = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!).sessions[0].exercises[0]);
   expect(exercise.weight_unit).toBe('lb');

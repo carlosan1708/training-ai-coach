@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { enterDemo, revealTrainingOptions } from './helpers';
+import { enterDemo, revealTrainingOptions, openWorkoutExercises } from './helpers';
 import type { DemoDb } from '../src/demo/db';
 
 const readDb = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb);
@@ -101,6 +101,7 @@ test('active choices autosave without converting completed sets or rewriting the
   await seed(page, 'en');
   const before = await readDb(page);
   await page.goto('/routines/conventions/session/draft');
+  await openWorkoutExercises(page);
   const card = page.getByRole('region', { name: 'Dumbbell lateral raise', exact: true });
   await revealTrainingOptions(page);
   await card.getByRole('radio', { name: 'Total weight', exact: true }).check();

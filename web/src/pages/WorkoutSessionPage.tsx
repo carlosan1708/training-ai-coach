@@ -1,7 +1,7 @@
 import LoadBasisGuidance from '../components/workouts/LoadBasisGuidance';
 import LoadBasisControl from '../components/workouts/LoadBasisControl';
 import { classifyRecordedLoad } from '../lib/loadBasis';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -9,6 +9,7 @@ import {
   Box,
   Button,
   Card,
+  CardActionArea,
   CardContent,
   Checkbox,
   Chip,
@@ -18,6 +19,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   IconButton,
   LinearProgress,
   Snackbar,
@@ -30,6 +32,7 @@ import {
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import AddIcon from '@mui/icons-material/Add';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
@@ -54,6 +57,7 @@ import WorkoutSessionActions from '../components/workouts/WorkoutSessionActions'
 import WorkoutOptions from '../components/workouts/WorkoutOptions';
 import RestTimer from '../components/workouts/RestTimer';
 import ExerciseSubstitutionDialog from '../components/workouts/ExerciseSubstitutionDialog';
+import TodayExerciseReplacementDialog from '../components/workouts/TodayExerciseReplacementDialog';
 import WorkoutExerciseAdditionDialog from '../components/workouts/WorkoutExerciseAdditionDialog';
 import { doneSets } from '../lib/workout';
 import { toKilograms, formatWeight, formatWeightValue, getWorkoutWeightUnit, getExerciseWeightUnit, type WeightUnit } from '../lib/units';
@@ -76,6 +80,7 @@ export default function WorkoutSessionPage() {
   const [session, setSession] = useState<WorkoutSession | null>(null);
   const [loading, setLoading] = useState(true);
   const [finishing, setFinishing] = useState(false);
+  const [finishOpen, setFinishOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [saveError, setSaveError] = useState(false);
@@ -85,9 +90,10 @@ export default function WorkoutSessionPage() {
   const removedNoticeId = useRef(0);
   const [restEnabled, setRestEnabled] = useState(() => localStorage.getItem('tac_rest_timer_enabled') === 'true');
   const [rest, setRest] = useState({ trigger: 0, seconds: 90 });
-  const [substitutionIndex, setSubstitutionIndex] = useState<number | null>(null);
+  const [substitution, setSubstitution] = useState<{ index: number; todayOnly: boolean } | null>(null);
   const [additionRequest, setAdditionRequest] = useState<{ key: string; promotion?: SessionExercise } | null>(null);
   const [addingExercise, setAddingExercise] = useState(false);
+  const [newlyOpenedKey, setNewlyOpenedKey] = useState<string>();
 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSave = useRef<Promise<void>>(Promise.resolve());
@@ -196,10 +202,10 @@ export default function WorkoutSessionPage() {
     } finally { setLeaving(false); }
   };
 
-  const editedSession = (updated: WorkoutSession) => {
+  const editedSession = (updated: WorkoutSession, keys?: string[]) => {
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
     pendingData.current = null;
-    exerciseKeys.current = updated.exercises.map(() => crypto.randomUUID());
+    exerciseKeys.current = keys ?? updated.exercises.map(() => crypto.randomUUID());
     sessionRef.current = updated;
     setSession(updated);
     savedRevision.current = revision.current;
@@ -229,7 +235,13 @@ export default function WorkoutSessionPage() {
       // Finish the serial autosave queue before an atomic structural change.
       await flushSave();
       const updated = await addExerciseToWorkoutSession(currentUser.uid, sessionId, exercise, permanent);
-      editedSession(updated);
+      const keys = [...exerciseKeys.current];
+      if (updated.exercises.length === keys.length + 1) {
+        const key = crypto.randomUUID();
+        keys.push(key);
+        setNewlyOpenedKey(key);
+      }
+      editedSession(updated, keys.length === updated.exercises.length ? keys : undefined);
     } finally { structureBusy.current = false; setAddingExercise(false); }
   };
 
@@ -250,8 +262,8 @@ export default function WorkoutSessionPage() {
   };
 
   const applySubstitution = async (alternative: RoutineExercise, reason: string, permanent: boolean) => {
-    const index = substitutionIndex;
-    if (!currentUser || !sessionId || index === null || leaving || ending.current || structureBusy.current
+    const index = substitution?.index;
+    if (!currentUser || !sessionId || index == null || leaving || ending.current || structureBusy.current
       || sessionRef.current?.status !== 'active') throw new Error('Workout is not available for changes');
     structureBusy.current = true;
     setAddingExercise(true);
@@ -263,8 +275,14 @@ export default function WorkoutSessionPage() {
         ...alternative,
         notes: [t('workoutTools.alternativeFor', { exercise: original.name }), alternative.notes].filter(Boolean).join('\n'),
       }, reason, permanent);
-      editedSession(updated);
-      setSubstitutionIndex(null);
+      const keys = [...exerciseKeys.current];
+      if (updated.exercises.length === keys.length + 1) {
+        const key = crypto.randomUUID();
+        keys.splice(index + 1, 0, key);
+        setNewlyOpenedKey(key);
+      }
+      editedSession(updated, keys.length === updated.exercises.length ? keys : undefined);
+      setSubstitution(null);
     } finally { structureBusy.current = false; setAddingExercise(false); }
   };
 
@@ -309,7 +327,7 @@ export default function WorkoutSessionPage() {
     exerciseKeys.current = move(exerciseKeys.current);
     if (removedSet) setRemovedSet({ ...removedSet, exerciseIndex: removedSet.exerciseIndex === from ? to
       : removedSet.exerciseIndex === to ? from : removedSet.exerciseIndex });
-    setSubstitutionIndex(null);
+    setSubstitution(null);
     mutate(previous => ({ ...previous, exercises: move(previous.exercises) }));
   };
 
@@ -335,17 +353,14 @@ export default function WorkoutSessionPage() {
   const totalSets = session?.exercises.reduce((count, exercise) => count + exercise.sets.length, 0) ?? 0;
   const completedSets = session?.exercises.reduce((count, exercise) => count + doneSets(exercise.sets).length, 0) ?? 0;
 
-  const progress = useMemo(() => {
-    if (!session) return 0;
-    const total = session.exercises.reduce((n, e) => n + e.sets.length, 0);
-    const done = session.exercises.reduce((n, e) => n + doneSets(e.sets).length, 0);
-    return total ? Math.round((done / total) * 100) : 0;
-  }, [session]);
+  const pendingSets = totalSets - completedSets;
+  const progress = totalSets ? (completedSets / totalSets) * 100 : 0;
 
   // ── Finish ──────────────────────────────────────────────────────────────────
 
   const finish = async () => {
     if (!currentUser || !session || !sessionId || !routineId || ending.current || structureBusy.current || session.status !== 'active') return;
+    setFinishOpen(false);
     ending.current = true;
     const completedAtMs = Date.now();
     setFinishing(true);
@@ -409,6 +424,8 @@ export default function WorkoutSessionPage() {
       </Container>
     );
   }
+  const restTimer = <RestTimer key={session.id} sessionId={session.id} durationSeconds={rest.seconds} trigger={rest.trigger} enabled={restEnabled}
+    onEnabledChange={enabled => { setRestEnabled(enabled); localStorage.setItem('tac_rest_timer_enabled', String(enabled)); }} />;
 
   return (
     <Container maxWidth="sm" sx={{ py: 2, pb: 4, px: { xs: 2, sm: 3 } }}>
@@ -423,13 +440,11 @@ export default function WorkoutSessionPage() {
             {session.day_name && <Typography variant="body2">{session.day_name}</Typography>}
             {session.status !== 'active' && <Typography variant="caption" color="text.secondary">{session.date}</Typography>}
           </Box>
-          <Chip label={`${progress}%`} color={progress === 100 ? 'success' : 'default'} />
         </Stack>
         <LinearProgress variant="determinate" value={progress} sx={{ borderRadius: 2, height: 4 }} />
-        <WorkoutTiming session={session} compact={session.status === 'active'} />
-        {session.status === 'active' && <Box sx={{ position: 'sticky', top: 'max(8px, env(safe-area-inset-top))', zIndex: 10 }}>
-          <RestTimer key={session.id} sessionId={session.id} durationSeconds={rest.seconds} trigger={rest.trigger} enabled={restEnabled}
-            onEnabledChange={enabled => { setRestEnabled(enabled); localStorage.setItem('tac_rest_timer_enabled', String(enabled)); }} />
+        {session.status === 'completed' && <WorkoutTiming session={session} />}
+        {session.status === 'active' && restEnabled && <Box sx={{ position: 'sticky', top: 'max(8px, env(safe-area-inset-top))', zIndex: 10 }}>
+          {restTimer}
         </Box>}
         <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
           <Typography variant="body2">{t('workoutSessionUx.setProgress', { done: completedSets, total: totalSets })}</Typography>
@@ -441,38 +456,15 @@ export default function WorkoutSessionPage() {
           </Stack>}
         </Stack>
         {session.status === 'completed' && <Alert severity="success">{t('workoutSessionUx.readOnly')}</Alert>}
-        {session.status === 'active' && progress < 100 && <Button data-usage-action="finish_clicked" variant="text" onClick={finish}
-          sx={{ alignSelf: 'flex-end', minHeight: 44, color: 'text.secondary' }}
-          disabled={finishing || cancelling || leaving || addingExercise}
-          startIcon={finishing ? <CircularProgress size={16} /> : undefined}>{t('routines.finishSession')}</Button>}
-        <WorkoutOptions label={t('workoutSessionUx.workoutOptions')} testId="workout-options">
-        {session.status === 'active' && <Button variant="text" startIcon={<AddIcon />} sx={{ minHeight: 44 }}
-          disabled={finishing || cancelling || leaving || addingExercise} onClick={() => { void beginAddition(); }}>
-          {t('routines.addExercise')}
-        </Button>}
-        <WorkoutSessionActions session={session} preferredUnit={defaultUnit} beforeEdit={prepareEdit}
-          disabled={finishing || cancelling || leaving || addingExercise} allowDelete={session.status === 'completed'} onSaved={editedSession}
-          onDeleted={() => { ending.current = true; navigate('/workout-history?deleted=1'); }} />
-        {session.status === 'active' && <Button variant="text" color="error" sx={{ minHeight: 44 }}
-          disabled={finishing || cancelling || leaving || addingExercise} onClick={() => setCancelOpen(true)}>
-          {t('routines.cancelSession')}
-        </Button>}
-        </WorkoutOptions>
         {saveError && <Alert severity="error" action={saveState === 'error' && session.status === 'active' && !finishing && !cancelling
           ? <Button color="inherit" sx={{ minHeight: 44 }} onClick={() => { setSaveState('saving'); void flushSave().catch(() => {}); }}>
             {t('workoutSessionUx.retrySave')}</Button> : undefined}>{t('workoutSessionUx.saveError')}</Alert>}
-
-        {/* ── AI insight ── */}
-        {session.ai_insight && (
-          <Alert severity="info" icon={<AutoFixHighIcon />}>
-            <Typography variant="body2">{session.ai_insight}</Typography>
-          </Alert>
-        )}
 
         {/* ── Exercises ── */}
         {session.exercises.map((ex, exIdx) => (
           <ExerciseCard
             key={exerciseKeys.current[exIdx]}
+            initiallyExpanded={exerciseKeys.current[exIdx] === newlyOpenedKey}
             exercise={ex}
             unit={session.status === 'active' ? getExerciseWeightUnit(profile, ex)
               : profile?.workout_weight_unit ?? ex.weight_unit ?? defaultUnit}
@@ -485,7 +477,8 @@ export default function WorkoutSessionPage() {
             onRemoveSet={setIdx => removeSet(exIdx, setIdx)}
             onUnitChange={unit => changeUnit(exIdx, unit)}
             onBasisChange={basis => changeBasis(exIdx, basis)}
-            onSubstitute={() => setSubstitutionIndex(exIdx)}
+            onReplaceToday={() => setSubstitution({ index: exIdx, todayOnly: true })}
+            onSubstitute={() => setSubstitution({ index: exIdx, todayOnly: false })}
             onSaveInRoutine={() => { void beginAddition(exIdx); }}
             canMoveUp={exIdx > 0}
             canMoveDown={exIdx < session.exercises.length - 1}
@@ -493,8 +486,10 @@ export default function WorkoutSessionPage() {
           />
         ))}
 
-        {/* ── Finish ── */}
-        {session.status === 'active' && progress === 100 && <Box sx={{ display: 'flex', justifyContent: 'center' }}><Button
+        {session.status === 'active' && pendingSets > 0 && <Button data-usage-action="finish_clicked" variant="text" onClick={() => setFinishOpen(true)}
+          sx={{ alignSelf: 'flex-end', minHeight: 48, color: 'text.secondary' }}
+          disabled={finishing || cancelling || leaving || addingExercise}>{t('routines.finishSession')}</Button>}
+        {session.status === 'active' && pendingSets === 0 && <Box sx={{ display: 'flex', justifyContent: 'center' }}><Button
           variant="contained"
           color="primary"
           size="large"
@@ -506,12 +501,45 @@ export default function WorkoutSessionPage() {
         >
           {t('routines.finishSession')}
         </Button></Box>}
+        <WorkoutOptions label={t('workoutSessionUx.workoutOptions')} testId="workout-options">
+          {session.status === 'active' && <>
+            <WorkoutTiming session={session} compact />
+            {!restEnabled && restTimer}
+            <Button variant="text" startIcon={<AddIcon />} sx={{ minHeight: 44 }}
+              disabled={finishing || cancelling || leaving || addingExercise} onClick={() => { void beginAddition(); }}>
+              {t('routines.addExercise')}
+            </Button>
+          </>}
+          <WorkoutSessionActions session={session} preferredUnit={defaultUnit} beforeEdit={prepareEdit}
+            disabled={finishing || cancelling || leaving || addingExercise} allowDelete={session.status === 'completed'} onSaved={editedSession}
+            onDeleted={() => { ending.current = true; navigate('/workout-history?deleted=1'); }} />
+          {session.status === 'active' && <Button variant="text" color="error" sx={{ minHeight: 44 }}
+            disabled={finishing || cancelling || leaving || addingExercise} onClick={() => setCancelOpen(true)}>
+            {t('routines.cancelSession')}
+          </Button>}
+        </WorkoutOptions>
+        {session.ai_insight && <Alert severity="info" icon={<AutoFixHighIcon />}>
+          <Typography variant="body2">{session.ai_insight}</Typography>
+        </Alert>}
       </Stack>
       {additionRequest && session.status === 'active' && <WorkoutExerciseAdditionDialog key={additionRequest.key}
         promotion={additionRequest.promotion} dayName={session.day_name} onClose={() => setAdditionRequest(null)} onSave={saveAddition} />}
-      {substitutionIndex !== null && session.status === 'active' && session.exercises[substitutionIndex] && <ExerciseSubstitutionDialog
-        key={`${session.id}-${substitutionIndex}`}
-        exercise={session.exercises[substitutionIndex]} onClose={() => setSubstitutionIndex(null)} onApply={applySubstitution} />}
+      {substitution && session.status === 'active' && session.exercises[substitution.index] && (substitution.todayOnly
+        ? <TodayExerciseReplacementDialog exercise={session.exercises[substitution.index]}
+            onClose={() => setSubstitution(null)} onApply={alternative => applySubstitution(alternative, '', false)} />
+        : <ExerciseSubstitutionDialog exercise={session.exercises[substitution.index]}
+            onClose={() => setSubstitution(null)} onApply={applySubstitution} />)}
+      <Dialog open={finishOpen} onClose={() => setFinishOpen(false)} fullWidth maxWidth="xs"
+        aria-labelledby="finish-workout-title" aria-describedby="finish-workout-description">
+        <DialogTitle id="finish-workout-title">{t('workoutSessionUx.finishWithPending')}</DialogTitle>
+        <DialogContent>
+          <Typography id="finish-workout-description">{t('workoutSessionUx.pendingAtFinish', { count: pendingSets })}</Typography>
+        </DialogContent>
+        <DialogActions disableSpacing sx={{ p: 2, flexDirection: { xs: 'column', sm: 'row' }, gap: 1, alignItems: { xs: 'stretch', sm: 'center' } }}>
+          <Button autoFocus sx={{ minHeight: 48 }} onClick={() => setFinishOpen(false)}>{t('workoutSessionUx.backToWorkout')}</Button>
+          <Button variant="contained" sx={{ minHeight: 48 }} onClick={() => { void finish(); }}>{t('workoutSessionUx.finishAndSave')}</Button>
+        </DialogActions>
+      </Dialog>
       <Snackbar key={removedSet?.noticeId} open={removedSet !== null && session.status === 'active'}
         autoHideDuration={8000} resumeHideDuration={8000} onClose={(_, reason) => {
         if (reason !== 'clickaway') setRemovedSet(null);
@@ -551,6 +579,7 @@ export default function WorkoutSessionPage() {
 
 interface CardProps {
   exercise: SessionExercise;
+  initiallyExpanded: boolean;
   unit: WeightUnit;
   readOnly: boolean;
   disabled: boolean;
@@ -560,6 +589,7 @@ interface CardProps {
   onRemoveSet: (setIdx: number) => void;
   onUnitChange: (unit: WeightUnit) => void;
   onBasisChange: (basis: LoadBasis | undefined) => void;
+  onReplaceToday: () => void;
   onSubstitute: () => void;
   onSaveInRoutine: () => void;
   canMoveUp: boolean;
@@ -567,19 +597,38 @@ interface CardProps {
   onMove: (direction: -1 | 1) => void;
 }
 
-function ExerciseCard({ exercise: ex, unit, readOnly, disabled, onSetChange, onNotesChange, onAddSet, onRemoveSet, onUnitChange, onBasisChange, onSubstitute, onSaveInRoutine, canMoveUp, canMoveDown, onMove }: CardProps) {
+function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disabled, onSetChange, onNotesChange, onAddSet, onRemoveSet, onUnitChange, onBasisChange, onReplaceToday, onSubstitute, onSaveInRoutine, canMoveUp, canMoveDown, onMove }: CardProps) {
   const { t } = useTranslation();
-  const allDone = ex.sets.length > 0 && ex.sets.every((s) => s.done);
+  const [expanded, setExpanded] = useState(initiallyExpanded);
+  const detailsId = useId();
+  const statusId = `${detailsId}-status`;
+  const done = doneSets(ex.sets).length;
+  const allDone = ex.sets.length > 0 && done === ex.sets.length;
+  const expandedDetails = readOnly || expanded;
   const equivalentUnit: WeightUnit = unit === 'kg' ? 'lb' : 'kg';
 
   return (
     <Card component="section" aria-label={ex.name} variant="outlined" sx={{ borderColor: allDone ? '#77c6a7' : 'divider', borderTop: '3px solid', borderTopColor: allDone ? 'success.main' : '#d8c4fa' }}>
-      <CardContent sx={{ p: { xs: 1.75, sm: 2.5 }, '&:last-child': { pb: { xs: 1.75, sm: 2.5 } } }}>
+      {!readOnly && <Box component="h2" aria-label={ex.name} sx={{ m: 0 }}>
+        <CardActionArea type="button" aria-label={ex.name} aria-describedby={statusId} aria-expanded={expanded}
+          aria-controls={detailsId} data-testid="workout-exercise-toggle"
+          onClick={() => setExpanded(value => !value)} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', textAlign: 'left', gap: 2, px: 2, py: 1.5, minHeight: 64 }}>
+          <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+            <Typography component="span" display="block" fontSize="1.125rem" fontWeight={750}>{ex.name}</Typography>
+            <Typography id={statusId} component="span" display="block" variant="body2" color={allDone ? 'success.dark' : 'text.secondary'}>
+              {done ? t('workoutSessionUx.setProgress', { done, total: ex.sets.length })
+                : t('workoutSessionUx.exercisePending', { count: ex.sets.length })}
+            </Typography>
+          </Box>
+          <ExpandMoreRoundedIcon sx={{ flexShrink: 0, transform: expanded ? 'rotate(180deg)' : undefined }} />
+        </CardActionArea>
+      </Box>}
+      <CardContent id={detailsId} hidden={!expandedDetails} sx={{ p: { xs: 1.75, sm: 2.5 }, '&:last-child': { pb: { xs: 1.75, sm: 2.5 } } }}>
         <Stack spacing={1.5}>
           <Stack direction="row" spacing={1.5} alignItems="center">
-            <Box sx={{ flexShrink: 0 }}><ExerciseGif gifUrl={ex.gif_url} images={ex.images} size={48} /></Box>
+            {expandedDetails && <Box sx={{ flexShrink: 0 }}><ExerciseGif gifUrl={ex.gif_url} images={ex.images} size={48} /></Box>}
             <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography component="h2" fontWeight={750} sx={{ overflowWrap: 'anywhere', mb: 0.75 }}>{ex.name}</Typography>
+              {readOnly && <Typography component="h2" fontWeight={750} sx={{ overflowWrap: 'anywhere', mb: 0.75 }}>{ex.name}</Typography>}
               <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
                 <Chip
                   size="small"
@@ -612,16 +661,18 @@ function ExerciseCard({ exercise: ex, unit, readOnly, disabled, onSetChange, onN
           <LoadBasisGuidance exercise={ex} compact={!ex.load_basis_review_required && !!ex.load_basis} />
           {!readOnly && ex.routine_addition && <Chip size="small" variant="outlined" sx={{ alignSelf: 'flex-start' }}
             label={t(ex.routine_defaults_excluded ? 'sessionAdd.onlyThisWorkout' : 'sessionAdd.inRoutine')} />}
+          {!readOnly && !allDone && <Button variant="outlined" onClick={onReplaceToday} disabled={disabled}
+            sx={{ alignSelf: 'flex-start', minHeight: 48 }}>{t('workoutSessionUx.replaceToday')}</Button>}
 
           {/* Set rows */}
           {ex.sets.map((set, setIdx) => (
             <Box key={setIdx} data-testid="workout-set"
               sx={{ border: 1, borderColor: set.done ? '#b9dfcd' : 'divider', borderRadius: 2, px: 0.75, py: 1.25, display: 'grid', alignItems: 'start',
-                gridTemplateColumns: readOnly ? '24px minmax(0, 1fr) 44px' : '20px minmax(0, 1fr) minmax(0, 1fr) 44px', gap: 0.75,
+                gridTemplateColumns: readOnly ? '24px minmax(0, 1fr) 44px' : '24px minmax(0, 1fr) minmax(0, 1fr)', gap: 0.75,
                 bgcolor: set.done ? '#edf8f2' : '#faf9fd', transition: 'background-color 140ms' }}>
               <Typography variant="caption" aria-label={t('workoutSessionUx.setNumber', { number: setIdx + 1 })}
                 sx={{ pt: 1.5, textAlign: 'center' }}>{setIdx + 1}</Typography>
-                <Checkbox
+                {readOnly && <Checkbox
                   disabled={disabled}
                   checked={set.done}
                   onChange={(e) => onSetChange(setIdx, 'done', e.target.checked)}
@@ -629,7 +680,7 @@ function ExerciseCard({ exercise: ex, unit, readOnly, disabled, onSetChange, onN
                   sx={{ minWidth: 44, minHeight: 44, gridColumn: readOnly ? 3 : 4, gridRow: 1 }}
                   icon={<CheckCircleIcon color="disabled" />}
                   checkedIcon={<CheckCircleIcon color="success" />}
-                />
+                />}
               {readOnly ? <Stack direction="row" spacing={2} alignItems="baseline" flexWrap="wrap" useFlexGap sx={{ gridColumn: 2, gridRow: 1 }}>
                 <Typography fontWeight={600}>{formatWeight(set.weight_kg, unit)} × {set.reps}</Typography>
                 <Typography variant="caption" color="text.secondary">≈ {formatWeight(set.weight_kg, equivalentUnit)}</Typography>
@@ -652,6 +703,12 @@ function ExerciseCard({ exercise: ex, unit, readOnly, disabled, onSetChange, onN
               {!readOnly && <Typography variant="caption" color="text.secondary" sx={{ gridColumn: '2 / -1', lineHeight: 1.2 }}>
                 ≈ {formatWeight(set.weight_kg, equivalentUnit)}
               </Typography>}
+              {!readOnly && <FormControlLabel label={t(set.done ? 'workoutSessionUx.setSaved' : 'workoutSessionUx.saveSet')}
+                disabled={disabled} sx={{ gridColumn: '1 / -1', m: 0, minHeight: 48, px: 0.5, borderRadius: 1,
+                  bgcolor: set.done ? 'transparent' : 'background.paper', border: 1, borderColor: set.done ? 'transparent' : 'divider' }}
+                control={<Checkbox checked={set.done} onChange={event => onSetChange(setIdx, 'done', event.target.checked)}
+                  slotProps={{ input: { 'aria-label': t('workoutSessionUx.completeSet', { number: setIdx + 1, exercise: ex.name }), ...{ 'data-usage-action': 'set_completion_toggled' } } }}
+                  sx={{ minWidth: 48, minHeight: 48 }} checkedIcon={<CheckCircleIcon color="success" />} />} />}
             </Box>
           ))}
 

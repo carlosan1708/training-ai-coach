@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enterDemo, revealTrainingOptions } from './helpers';
+import { enterDemo, revealTrainingOptions, confirmWorkoutFinish, openWorkoutExercises } from './helpers';
 
 test.use({ hasTouch: true, viewport: { width: 320, height: 740 } });
 
@@ -130,6 +130,7 @@ test('flushes active autosaves before editing and keeps the corrected values thr
     localStorage.setItem('tac_demo_db', JSON.stringify(db));
   });
   await page.goto('/routines/editable-routine/session/edit-completed');
+  await openWorkoutExercises(page);
   await page.getByLabel('Reps', { exact: true }).first().fill('9');
   // Do not wait for the debounce: opening the editor must flush this change.
   await revealTrainingOptions(page);
@@ -141,6 +142,7 @@ test('flushes active autosaves before editing and keeps the corrected values thr
   await editor.getByLabel('Weight (kg)', { exact: true }).first().fill('60');
   await editor.getByRole('button', { name: 'Save changes', exact: true }).tap();
   await expect(editor).not.toBeVisible();
+  await openWorkoutExercises(page);
   await expect(page.getByLabel('Reps', { exact: true }).first()).toHaveValue('13');
   const edited = await readDb(page);
   expect(edited.sessions.find((session: { id: string }) => session.id === 'edit-completed').exercises[0].sets[0])
@@ -148,6 +150,7 @@ test('flushes active autosaves before editing and keeps the corrected values thr
   expect(edited.routines[0].exercises[0].set_defaults[0]).toMatchObject({ reps: 13, weight_kg: 60 });
   await page.getByLabel('Reps', { exact: true }).first().fill('14');
   await page.getByRole('button', { name: 'Finish workout', exact: true }).tap();
+  await confirmWorkoutFinish(page);
   await expect(page).toHaveURL(/\/workout-history\?session=edit-completed&saved=1$/);
   const db = await readDb(page);
   const finished = db.sessions.find((session: { id: string }) => session.id === 'edit-completed');

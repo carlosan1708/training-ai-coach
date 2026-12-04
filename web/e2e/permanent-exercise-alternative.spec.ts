@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enterDemo, revealTrainingOptions } from './helpers';
+import { enterDemo, revealTrainingOptions, openWorkoutExercises, confirmWorkoutFinish } from './helpers';
 import type { DemoDb } from '../src/demo/db';
 import type { Routine, RoutineExercise, WorkoutSession } from '../src/types/routine';
 import { assertWorkoutAdditionsPreserved, buildWorkoutExerciseSubstitutionChanges } from '../src/lib/workoutExerciseAddition';
@@ -95,6 +95,7 @@ async function openSession(page: Page) {
     localStorage.setItem('tac_demo_db', JSON.stringify(db));
   }, fixture());
   await page.goto(SESSION_PATH);
+  await openWorkoutExercises(page);
   await expect(page.getByRole('region', { name: 'Bench Press', exact: true })).toBeVisible();
   return cloudRequests;
 }
@@ -236,10 +237,12 @@ test('a permanent alternative replaces its exact day in place, preserves complet
   await expect(progress.getByText('19 total reps', { exact: true })).toBeVisible();
   await expect(progress.locator('.recharts-line-dots circle')).toHaveCount(4);
   await page.goto(SESSION_PATH);
+  await openWorkoutExercises(page);
   const alternative = page.getByRole('region', { name: ALT, exact: true });
   await expect(alternative.getByTestId('workout-set')).toHaveCount(2);
   for (const checkbox of await alternative.getByRole('checkbox').all()) await checkbox.check();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
+  await confirmWorkoutFinish(page);
   await expect(page).toHaveURL(`/workout-history?session=${SESSION_ID}&saved=1`);
   const completed = await readDb(page);
   expect(activeSession(completed).exercises[1].sets).toEqual(original.sets.filter(set => set.done));
@@ -264,6 +267,7 @@ test('a permanent alternative replaces its exact day in place, preserves complet
   await page.goto(`/routines/${ROUTINE_ID}?day=selected-day`);
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   await expect(alternative.getByTestId('workout-set')).toHaveCount(3);
   await expect(page.getByRole('region', { name: 'Bench Press', exact: true })).toHaveCount(0);
   const future = (await readDb(page)).sessions.find(session => session.status === 'active')!;
@@ -307,6 +311,7 @@ test('permanent replacement survives draft discard while later autosaved working
   await page.goto(`/routines/${ROUTINE_ID}?day=selected-day`);
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
+  await openWorkoutExercises(page);
   await expect(alternative.getByTestId('workout-set')).toHaveCount(3);
   for (const input of await alternative.getByLabel('kg', { exact: true }).all()) await expect(input).toHaveValue('0');
   for (const input of await alternative.getByLabel('Reps', { exact: true }).all()) await expect(input).toHaveValue('11');
