@@ -1,0 +1,6 @@
+.gcloudignore
+.env*
+.secret*
+tests/
+scripts/
+package-lock.json

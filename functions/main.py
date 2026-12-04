@@ -745,12 +745,12 @@ def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
         "Return ONLY a valid JSON object — no markdown — like:\n"
         '{"headline":"Your week in training",'
         '"summary":"2-3 concise sentences about useful recorded training progress and one next step.",'
-        '"workout_recap":"1-2 plain sentences about the exercises actually done or left unfinished during the week, based only on workout_exercises; omit if there were no recorded exercises.",'
+        '"workout_recap":"One short sentence about what happened in training and one short, warm sentence of encouragement. At most 30 words and 200 characters total.",'
         '"wins":["max 3 short bullets"],'
         '"focus_next_week":["max 3 short, actionable bullets"]}\n'
         "Rules:\n"
         "- Base every claim strictly on the provided data; never invent numbers.\n"
-        "- The workout_recap is only a recap of what happened. Do not give advice, mention missing data, assume an exercise was skipped if it is absent, or add any exercise names not in workout_exercises. A zero completed count with unfinished sets means unfinished work in that saved workout, never proof of inactivity.\n"
+        "- In workout_recap, talk directly to the user like a friendly coach. Stick to what is recorded in workout_exercises. Mention at most two exercises and end with genuine, simple encouragement such as '¡Cada entreno cuenta!'. No title, bullets, jargon, weights, percentages, advice, or mention of missing data. Never assume an exercise was skipped if absent or that an unfinished exercise means the user did not train. Omit the recap if no exercise work was recorded.\n"
         + LOAD_RULES + "\n- Compare top set weights only with the same confirmed basis.\n"
         "- Always give a useful summary and at least one feasible focus, even with sparse data. Use recorded sessions, completed sets or a source-compatible weight baseline. Never say 'nothing to report', 'sin novedades', or dismiss the week because data is sparse.\n"
         "- Zero recorded sessions or missing daily logs do not establish inactivity. Describe what is recorded; do not assume the user stopped training.\n"
@@ -769,13 +769,20 @@ def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
     output = _extract_json(_content_text(response))
     narrative = weekly_narrative(output, stats, language)
     recap = output.get("workout_recap") if isinstance(output, dict) else None
+    recap_words = recap.split() if isinstance(recap, str) else []
+    short_recap = " ".join(recap_words)
+    has_exercise_work = any(
+        exercise.get("completed_sets") or exercise.get("unfinished_sets")
+        for session in stats.get("session_details", [])
+        for exercise in session.get("workout_exercises", [])
+    )
 
     report = {
         "week_start": stats["week_start"],
         "week_end": stats["week_end"],
         **narrative,
-        **({"workout_recap": recap.strip()[:320]} if isinstance(recap, str) and recap.strip()
-           and any(session.get("workout_exercises") for session in stats.get("session_details", [])) else {}),
+        **({"workout_recap": short_recap, "workout_recap_language": language}
+           if has_exercise_work and 0 < len(recap_words) <= 30 and len(short_recap) <= 200 else {}),
         "stats": {k: v for k, v in stats.items() if k != "session_details"},
     }
     db.collection(f"users/{uid}/weekly_reports").add(

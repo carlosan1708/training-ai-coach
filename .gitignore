@@ -21,6 +21,7 @@ application_default_credentials.json
 /.firebaserc
 .firebase/
 /.qa/
+gha-creds-*.json
 /.codex-remote-attachments/
 /sample/
 *-debug.log

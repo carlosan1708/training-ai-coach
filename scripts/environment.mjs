@@ -17,7 +17,8 @@ export function validateEnvironment(config, { environment = 'qa', requireFederat
   if (!/^[a-z]+-[a-z]+\d+$/.test(config.region ?? '')) fail('invalid function region.');
   if (!config.runtimeServiceAccount?.endsWith(`@${config.projectId}.iam.gserviceaccount.com`)) fail('runtime identity belongs to another project.');
   if (config.openaiAudience !== 'https://api.openai.com/v1') fail('unexpected federation audience.');
-  if (requireFederation && (!/^proj_[\w-]+$/.test(config.openaiProjectId ?? '') || !config.openaiIdentityProviderId || !config.openaiServiceAccountId || Object.values(config).some(value => typeof value === 'string' && value.includes('REPLACE_')))) fail('complete the OpenAI federation IDs before deployment.');
+  if (requireFederation && (!config.openaiIdentityProviderId || !config.openaiServiceAccountId || Object.values(config).some(value => typeof value === 'string' && value.includes('REPLACE_')))) fail('complete the OpenAI federation IDs before deployment.');
+  if (requireFederation && config.openaiProjectId !== undefined && !/^proj_[\w-]+$/.test(config.openaiProjectId)) fail('invalid OpenAI project ID.');
   if (config.firebaseWebConfig && config.firebaseWebConfig.authDomain !== `${config.projectId}.firebaseapp.com`) fail('Auth domain belongs to another project.');
   if (config.googleSignIn !== undefined) {
     const google = config.googleSignIn;

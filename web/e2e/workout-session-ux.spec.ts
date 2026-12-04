@@ -4,9 +4,11 @@ import type { WorkoutSession } from '../src/types/routine';
 
 test.use({ hasTouch: true, viewport: { width: 320, height: 700 } });
 
+const exerciseGif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
 async function openSession(page: Page, status: 'active' | 'completed' = 'active', units: 'metric' | 'imperial' = 'metric', showDetails = true) {
   await enterDemo(page);
-  await page.evaluate(({ status, units }) => {
+  await page.evaluate(({ status, units, exerciseGif }) => {
     const db = JSON.parse(localStorage.getItem('tac_demo_db')!);
     db.profile.units = units;
     db.routines = [{ id: 'session-ux-plan', name: 'Mixed machine workout', exercises: [], session_count: 0 }];
@@ -14,7 +16,7 @@ async function openSession(page: Page, status: 'active' | 'completed' = 'active'
       id: 'session-ux', routine_id: 'session-ux-plan', routine_name: 'Mixed machine workout',
       day_name: 'Upper body', date: '2026-01-05', status,
       exercises: [{
-        name: 'Bench Press', target_sets: 3, target_reps: 10, target_weight_kg: 60, weight_unit: 'kg',
+        name: 'Bench Press', target_sets: 3, target_reps: 10, target_weight_kg: 60, weight_unit: 'kg', gif_url: exerciseGif,
         notes: 'Original prescription: 3 × 6–10 reps. Keep 1–2 RIR.', rest_sec: 180,
         sets: [
           { weight_kg: 60, reps: 10, done: true },
@@ -27,7 +29,7 @@ async function openSession(page: Page, status: 'active' | 'completed' = 'active'
       }],
     }];
     localStorage.setItem('tac_demo_db', JSON.stringify(db));
-  }, { status, units });
+  }, { status, units, exerciseGif });
   await page.goto('/routines/session-ux-plan/session/session-ux');
   await expect(page.getByRole('region', { name: 'Bench Press', exact: true })).toBeVisible();
   if (showDetails) await openWorkoutExercises(page);
@@ -45,6 +47,10 @@ test('switch machines freely, keep partial sets after reopening and replace only
   const curl = page.getByRole('region', { name: 'Cable Curl', exact: true });
   const benchToggle = bench.getByTestId('workout-exercise-toggle');
   const curlToggle = curl.getByTestId('workout-exercise-toggle');
+  const gif = benchToggle.locator('img');
+  await expect(benchToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(gif).toBeVisible();
+  await expect(gif).toHaveAttribute('src', exerciseGif);
   await expect(benchToggle).toContainText('1 of 3 sets completed');
   await expect(curlToggle).toContainText('Pending');
   await expect(benchToggle).toBeInViewport();
@@ -58,10 +64,15 @@ test('switch machines freely, keep partial sets after reopening and replace only
   await expect(curlToggle).toContainText('1 of 1 sets completed');
   await curlToggle.tap();
   await benchToggle.tap();
+  await expect(benchToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(gif).toBeVisible();
+  await expect(bench.locator('img')).toHaveCount(1);
   await bench.getByTestId('workout-set').nth(1).getByText('Save set', { exact: true }).tap();
   await expect(benchToggle).toContainText('2 of 3 sets completed');
   await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
   await page.reload();
+  await expect(benchToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(gif).toBeVisible();
   await expect(curlToggle).toContainText('1 of 1 sets completed');
   await benchToggle.tap();
   await bench.getByRole('button', { name: 'Replace for today', exact: true }).tap();

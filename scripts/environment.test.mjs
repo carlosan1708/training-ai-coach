@@ -13,7 +13,13 @@ test('rejects production project, bucket, runtime identity and Hosting targets i
 });
 test('requires completed federation config and matching Auth domain', () => {
   assert.throws(() => validateEnvironment({ ...qa, openaiIdentityProviderId: '' }));
+  assert.throws(() => validateEnvironment({ ...qa, openaiProjectId: 'invalid' }));
   assert.throws(() => validateEnvironment({ ...qa, firebaseWebConfig: { ...qa.firebaseWebConfig, authDomain: 'another.firebaseapp.com' } }));
+});
+
+test('accepts the runtime federation IDs without an OpenAI project ID', () => {
+  const { openaiProjectId, ...runtimeConfig } = qa;
+  assert.equal(validateEnvironment(runtimeConfig), runtimeConfig);
 });
 
 test('deployment marker describes the same isolated build without credentials', () => {

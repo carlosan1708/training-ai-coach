@@ -1,12 +1,14 @@
 {
   "progression": {
     "title": "Resumen semanal",
-    "noteDate": "Resumen del Coach al {{date}}",
+    "exercises": "Ver ejercicios",
     "done": "Lo que hiciste",
     "pending": "Lo que quedó pendiente",
-    "noWorkouts": "No se registraron entrenamientos esta semana.",
-    "seeMore_one": "Ver {{count}} ejercicio más",
-    "seeMore_other": "Ver {{count}} ejercicios más"
+    "noWorkouts": "Esta semana no quedó ningún entreno registrado. ¡Cada entreno cuenta!",
+    "trained_one": "Registraste un entreno esta semana. ¡Sigue así!",
+    "trained_other": "Registraste {{count}} entrenos esta semana. ¡Sigue así!",
+    "trainedPending_one": "Registraste un entreno y quedaron ejercicios pendientes. ¡Cada entreno cuenta!",
+    "trainedPending_other": "Registraste {{count}} entrenos y quedaron ejercicios pendientes. ¡Cada entreno cuenta!"
   },
   "trainingPlan": {
     "setupHint": "Elige tu objetivo y el tiempo disponible. Ai-Coach usa tus mediciones guardadas y las observaciones de informes y texto libre para preparar un plan que puedes revisar.",
