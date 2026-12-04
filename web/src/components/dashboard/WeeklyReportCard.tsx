@@ -34,7 +34,7 @@ const isoDaysAgo = (n: number) => {
   return d.toISOString().split('T')[0];
 };
 
-export default function WeeklyReportCard() {
+export default function WeeklyReportCard({ onReport }: { onReport?: (report: WeeklyReport | null) => void }) {
   const { t } = useTranslation();
   const { currentUser } = useAuthStore();
 
@@ -64,6 +64,8 @@ export default function WeeklyReportCard() {
   // instance on every token refresh, which re-ran this effect mid-flight and
   // cancelled a request that was about to succeed.
   const uid = currentUser?.uid;
+
+  useEffect(() => { onReport?.(report); }, [report, onReport]);
 
   useEffect(() => {
     if (!uid) return;

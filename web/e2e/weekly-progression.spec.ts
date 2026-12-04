@@ -5,7 +5,7 @@ import { enterDemo } from './helpers';
 
 test.use({ timezoneId: 'America/Costa_Rica' });
 
-test('weekly review unlocks after seven days and reads only the current, completed exercises', async ({ page }) => {
+test('weekly recap appears after seven days and lists the recorded and unfinished work', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-02T17:00:00Z') });
   await enterDemo(page);
   const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb);
@@ -30,21 +30,27 @@ test('weekly review unlocks after seven days and reads only the current, complet
       exercises: [exercise('squat', 'Old squat name', 40), exercise('pushups', 'Push-ups', 0),
         exercise('row', 'Row', 35, index !== 1), exercise('removed', 'Removed exercise', 30)],
     }));
+    data.weekly_reports = [{ week_start: '2026-11-27', week_end: '2026-12-03', headline: 'Workout report',
+      summary: 'Recorded workout', workout_recap: 'You logged squats and push-ups.', wins: [], focus_next_week: [],
+      stats: { week_start: '2026-11-27', week_end: '2026-12-03', sessions: 1, routines_done: [routine.name],
+        total_volume_kg: 0, prev_volume_kg: 0 } }];
     localStorage.setItem('tac_demo_db', JSON.stringify(data));
   });
   const before = await stored();
   await page.reload();
-  const review = page.getByRole('region', { name: 'Weekly progression' });
-  await expect(review.getByText(/Your first review appears seven days/)).toBeVisible();
-  await expect(review.getByText('Increase weight', { exact: true })).toHaveCount(0);
+  const review = page.getByRole('region', { name: 'Weekly recap' });
+  await expect(page.getByRole('heading', { name: 'Weekly sample' })).toBeVisible();
+  await expect(review).toHaveCount(0);
   await page.clock.setSystemTime(new Date('2026-12-03T17:00:00Z'));
   await page.reload();
-  await expect(review.getByText('New squat name', { exact: true })).toBeVisible();
-  await expect(review.getByText('Increase weight', { exact: true })).toBeVisible();
-  await expect(review.getByText('Increase reps', { exact: true })).toBeVisible();
-  await expect(review.getByText('Hold steady', { exact: true })).toBeVisible();
-  await expect(review.getByText('More data needed', { exact: true })).toBeVisible();
-  await expect(review.getByText('Removed exercise')).toHaveCount(0);
+  const done = review.getByRole('region', { name: 'What you did' });
+  const pending = review.getByRole('region', { name: 'What was left unfinished' });
+  await expect(review.getByText('You logged squats and push-ups.', { exact: true })).toBeVisible();
+  await expect(done.getByText('Old squat name', { exact: true })).toBeVisible();
+  await expect(done.getByText('Push-ups', { exact: true })).toBeVisible();
+  await expect(done.getByText('Removed exercise', { exact: true })).toBeVisible();
+  await expect(pending.getByText('Row', { exact: true })).toBeVisible();
+  await expect(review.getByText('Added exercise', { exact: true })).toHaveCount(0);
   const after = await stored();
   expect(after.routines).toEqual(before.routines);
   expect(after.sessions).toEqual(before.sessions);

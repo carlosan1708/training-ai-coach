@@ -13,5 +13,10 @@ service firebase.storage {
       allow read, delete: if approvedOwner(uid);
       allow create, update: if approvedOwner(uid) && request.resource.size <= 20 * 1024 * 1024;
     }
+    match /users/{uid}/{folder}/{filePath=**} {
+      allow get, list: if request.auth != null && request.auth.token.get('pin_login', false) != true
+        && firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid))
+        && folder in ['body_composition_reports', 'meal_plans', 'meal_photos'];
+    }
   }
 }

@@ -1,18 +1,12 @@
 {
   "progression": {
-    "title": "Progresión semanal",
-    "waiting": "La primera revisión aparece siete días después del primer entrenamiento que completes en {{routine}}.",
-    "noRecent": "No hay entrenamientos recientes completados de {{routine}} para revisar.",
-    "context": "Se basa en las series completadas que registraste esta semana en {{routine}}. Usa estas sugerencias si pudiste controlar bien las últimas series.",
-    "error": "No se pudieron cargar tus series para esta revisión.",
-    "weight": "Subir peso",
-    "weightHint": "Usa el incremento más pequeño disponible y mantén el objetivo de repeticiones.",
-    "reps": "Subir repeticiones",
-    "repsHint": "Prueba una repetición más por serie con la misma carga.",
-    "hold": "Mantener",
-    "holdHint": "Repite los objetivos actuales hasta que los cumplas con series y cargas consistentes.",
-    "insufficient": "Faltan datos",
-    "insufficientHint": "Completa este ejercicio para que el coach pueda revisar tus objetivos actuales."
+    "title": "Resumen semanal",
+    "noteDate": "Resumen del Coach al {{date}}",
+    "done": "Lo que hiciste",
+    "pending": "Lo que quedó pendiente",
+    "noWorkouts": "No se registraron entrenamientos esta semana.",
+    "seeMore_one": "Ver {{count}} ejercicio más",
+    "seeMore_other": "Ver {{count}} ejercicios más"
   },
   "trainingPlan": {
     "setupHint": "Elige tu objetivo y el tiempo disponible. Ai-Coach usa tus mediciones guardadas y las observaciones de informes y texto libre para preparar un plan que puedes revisar.",

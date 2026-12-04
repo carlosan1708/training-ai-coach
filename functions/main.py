@@ -710,6 +710,14 @@ def _week_stats(uid: str, db) -> dict:
                 "volume_kg": workout_rollup([s], 14, today)["total_volume_kg"],
                 "completed_sets": workout_rollup([s], 14, today)["completed_sets"],
                 "load_conventions": [{"name": e.get("name"), **load_facts(e)} for e in (s.get("exercises") or [])],
+                "workout_exercises": [
+                    {
+                        "name": e.get("name"),
+                        "completed_sets": sum(1 for entry in (e.get("sets") or []) if entry.get("done")),
+                        "unfinished_sets": sum(1 for entry in (e.get("sets") or []) if not entry.get("done")),
+                    }
+                    for e in (s.get("exercises") or []) if e.get("name")
+                ],
                 "top_sets": {
                     e.get("name"): _top_completed_set(e)
                     for e in (s.get("exercises") or [])
@@ -737,10 +745,12 @@ def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
         "Return ONLY a valid JSON object — no markdown — like:\n"
         '{"headline":"Your week in training",'
         '"summary":"2-3 concise sentences about useful recorded training progress and one next step.",'
+        '"workout_recap":"1-2 plain sentences about the exercises actually done or left unfinished during the week, based only on workout_exercises; omit if there were no recorded exercises.",'
         '"wins":["max 3 short bullets"],'
         '"focus_next_week":["max 3 short, actionable bullets"]}\n'
         "Rules:\n"
         "- Base every claim strictly on the provided data; never invent numbers.\n"
+        "- The workout_recap is only a recap of what happened. Do not give advice, mention missing data, assume an exercise was skipped if it is absent, or add any exercise names not in workout_exercises. A zero completed count with unfinished sets means unfinished work in that saved workout, never proof of inactivity.\n"
         + LOAD_RULES + "\n- Compare top set weights only with the same confirmed basis.\n"
         "- Always give a useful summary and at least one feasible focus, even with sparse data. Use recorded sessions, completed sets or a source-compatible weight baseline. Never say 'nothing to report', 'sin novedades', or dismiss the week because data is sparse.\n"
         "- Zero recorded sessions or missing daily logs do not establish inactivity. Describe what is recorded; do not assume the user stopped training.\n"
@@ -756,12 +766,16 @@ def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
     llm = make_llm("general")
     response = _invoke_llm(llm, [HumanMessage(content=prompt)])
     from lib.weekly_reporting import weekly_narrative
-    narrative = weekly_narrative(_extract_json(_content_text(response)), stats, language)
+    output = _extract_json(_content_text(response))
+    narrative = weekly_narrative(output, stats, language)
+    recap = output.get("workout_recap") if isinstance(output, dict) else None
 
     report = {
         "week_start": stats["week_start"],
         "week_end": stats["week_end"],
         **narrative,
+        **({"workout_recap": recap.strip()[:320]} if isinstance(recap, str) and recap.strip()
+           and any(session.get("workout_exercises") for session in stats.get("session_details", [])) else {}),
         "stats": {k: v for k, v in stats.items() if k != "session_details"},
     }
     db.collection(f"users/{uid}/weekly_reports").add(
@@ -988,6 +1002,7 @@ from measurement_api import (parse_measurement_import, save_measurement_entries,
     legacy_measurements_changed, legacy_body_report_changed)
 from access_api import (request_access, list_people, set_access_status, create_invitation,
     resend_invitation, revoke_invitation, accept_invitation)
+from pin_access_api import change_account_pin, set_up_pin_access, sign_in_with_pin
 from usage_api import (record_usage, usage_report, usage_workout_changed,
     usage_profile_changed, usage_routine_created, usage_checkin_changed)
 import usage_api as _usage_api

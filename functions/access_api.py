@@ -131,7 +131,10 @@ def request_access(req):
     def save(transaction):
         existing = ref.get(transaction=transaction)
         if existing.exists:
-            return (existing.to_dict() or {}).get("status", "pending")
+            status = existing.to_dict() or {}
+            if status.get("pin_username") and not status.get("email"):
+                transaction.update(ref, {"email": email, "updated_at": fs.SERVER_TIMESTAMP})
+            return status.get("status", "pending")
         transaction.create(ref, {"uid": uid, "email": email, "displayName": name, "status": "pending", "acquisition": "request", "created_at": fs.SERVER_TIMESTAMP, "updated_at": fs.SERVER_TIMESTAMP})
         return "pending"
 
@@ -154,7 +157,7 @@ def list_people(req):
     people = []
     for snap in snapshots[:page_size]:
         item = snap.to_dict() or {}
-        people.append({"uid": snap.id, **{key: value.isoformat() if isinstance(value, datetime) else value for key, value in item.items() if key in ("email", "displayName", "status", "created_at", "updated_at", "acquisition")}})
+        people.append({"uid": snap.id, **{key: value.isoformat() if isinstance(value, datetime) else value for key, value in item.items() if key in ("email", "displayName", "status", "created_at", "updated_at", "acquisition", "pin_username")}})
     invitations = [_public_invitation(snap.id, snap.to_dict() or {}) for snap in db.collection("invitations").order_by("created_at", direction=fs.Query.DESCENDING).limit(100).stream()]
     return {"people": people, "invitations": invitations, "nextCursor": snapshots[page_size - 1].id if len(snapshots) > page_size else None}
 

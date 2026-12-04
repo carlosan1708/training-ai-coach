@@ -1,18 +1,12 @@
 {
   "progression": {
-    "title": "Weekly progression",
-    "waiting": "Your first review appears seven days after your first completed workout in {{routine}}.",
-    "noRecent": "There are no recent completed workouts for {{routine}} to review.",
-    "context": "Based on the completed sets you recorded this week for {{routine}}. Use these suggestions when the last sets felt controlled.",
-    "error": "Your sets could not be loaded for this review.",
-    "weight": "Increase weight",
-    "weightHint": "Use the smallest available increase and keep the same rep target.",
-    "reps": "Increase reps",
-    "repsHint": "Try one more rep per set at the same load.",
-    "hold": "Hold steady",
-    "holdHint": "Repeat the current targets until the sets and loads consistently meet them.",
-    "insufficient": "More data needed",
-    "insufficientHint": "Complete this exercise so the coach can review your current targets."
+    "title": "Weekly recap",
+    "noteDate": "Coach recap as of {{date}}",
+    "done": "What you did",
+    "pending": "What was left unfinished",
+    "noWorkouts": "No workouts were recorded this week.",
+    "seeMore_one": "Show {{count}} more exercise",
+    "seeMore_other": "Show {{count}} more exercises"
   },
   "trainingPlan": {
     "setupHint": "Choose your goal and time. Ai-Coach uses your saved measurements and observations from reports and free text to draft a plan for you to review.",

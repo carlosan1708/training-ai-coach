@@ -15,7 +15,7 @@ def is_owner(uid: str, db=None) -> bool:
 
 def require_owner(req) -> str:
     uid = require_authenticated(req)
-    if not is_owner(uid):
+    if (getattr(req.auth, "token", None) or {}).get("pin_login") is True or not is_owner(uid):
         raise https_fn.HttpsError(https_fn.FunctionsErrorCode.PERMISSION_DENIED, "Owner access required.")
     return uid
 

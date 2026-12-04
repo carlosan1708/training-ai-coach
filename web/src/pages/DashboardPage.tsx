@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Alert, Box, Button, Card, CardContent, Container, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Radio, RadioGroup, Skeleton, Stack, Typography } from '@mui/material';
@@ -13,6 +13,7 @@ import { buildWorkoutDaySwap, getScheduledWorkouts, hasRoutineSchedule, selectTr
 import { startSavedWorkout } from '../lib/startWorkout';
 import type { Routine, RoutineDay, WorkoutSession } from '../types/routine';
 import WeeklyReportCard from '../components/dashboard/WeeklyReportCard';
+import type { WeeklyReport } from '../types/report';
 import WeeklyProgressionCard from '../components/dashboard/WeeklyProgressionCard';
 import GoalForecastCard from '../components/dashboard/GoalForecastCard';
 import NutritionCard from '../components/dashboard/NutritionCard';
@@ -29,6 +30,8 @@ export default function DashboardPage() {
   const [chooseDayOpen, setChooseDayOpen] = useState(false);
   const [chosenWorkoutKey, setChosenWorkoutKey] = useState('');
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [weeklyReport, setWeeklyReport] = useState<{ uid?: string; report: WeeklyReport | null }>();
+  const rememberWeeklyReport = useCallback((report: WeeklyReport | null) => setWeeklyReport({ uid, report }), [uid]);
   const { log } = useDailyLog(today);
   const [activity, setActivity] = useState<{ uid?: string; sessions: WorkoutSession[]; routines: Routine[]; failed: boolean }>({ sessions: [], routines: [], failed: false });
   const loading = activity.uid !== uid;
@@ -155,7 +158,8 @@ export default function DashboardPage() {
       {loadError && <Alert severity="warning">{t('redesign.today.activityError')}</Alert>}
       {startError && !chooseDayOpen && <Alert severity="error">{t('schedule.startError')}</Alert>}
 
-      {uid && nextRoutine && <WeeklyProgressionCard uid={uid} routine={nextRoutine} today={today} />}
+      {uid && nextRoutine && <WeeklyProgressionCard uid={uid} routine={nextRoutine} today={today}
+        report={weeklyReport && weeklyReport.uid === uid ? weeklyReport.report : null} />}
       <Button fullWidth variant="text" sx={{ minHeight: 48 }} onClick={() => navigate('/log')}>{t('dashboard.logToday')}</Button>
       <Box component="details" onToggle={event => setDetailsOpen(event.currentTarget.open)}>
         <Typography component="summary" sx={{ minHeight: 48, py: 1.5, cursor: 'pointer' }}>{t('redesign.today.moreOptions')}</Typography>
@@ -171,7 +175,7 @@ export default function DashboardPage() {
             {log.energy != null && <Typography color="text.secondary">{t('dailyLog.energy')} · {log.energy} / 5</Typography>}
           </CardContent></Card>}
           {detailsOpen && <><GoalForecastCard /><NutritionCard /></>}
-          <WeeklyReportCard />
+          <WeeklyReportCard key={uid} onReport={rememberWeeklyReport} />
         </Stack>
       </Box>
     </Stack>

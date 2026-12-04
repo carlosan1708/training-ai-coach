@@ -21,6 +21,7 @@ export interface WeeklyReport {
   week_end: string;
   headline: string;
   summary: string;
+  workout_recap?: string;
   wins: string[];
   focus_next_week: string[];
   stats: WeeklyReportStats;

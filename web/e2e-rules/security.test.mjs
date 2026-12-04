@@ -42,10 +42,13 @@ beforeEach(async () => {
       setDoc(doc(db, 'invitations/private'), { token_hash: 'not-a-token', email: 'approved@example.test' }),
       setDoc(doc(db, 'usage_events/private'), { event: 'screen_view', uid: 'approved' }),
       setDoc(doc(db, 'access_audit/private'), { action: 'access_approved' }),
+      setDoc(doc(db, 'pin_logins/private'), { pin_hash: 'synthetic' }),
       setDoc(doc(db, 'users/approved/chat_memory/state'), { personal_facts: ['Prefers morning workouts'], summary: 'Synthetic coach memory' }),
       ...privateCollections.map(name => setDoc(doc(db, `users/approved/${name}/private`), { version: 1 })),
     ]);
-    await uploadBytes(ref(context.storage(), 'users/approved/reports/private.txt'), new TextEncoder().encode('private fixture'), { contentType: 'text/plain' });
+    for (const folder of ['reports', 'body_composition_reports']) {
+      await uploadBytes(ref(context.storage(), `users/approved/${folder}/private.txt`), new TextEncoder().encode('private fixture'), { contentType: 'text/plain' });
+    }
   });
 });
 
@@ -101,16 +104,25 @@ describe('Firestore access boundaries', () => {
     assert.deepEqual((await assertSucceeds(getDocFromServer(coachMemory))).data(), original);
   });
 
-  it('gives the owner identity metadata without health-record access or role writes', async () => {
+  it('allows owner reads of participant records without allowing edits or access to login secrets', async () => {
     const db = dbFor('owner');
     await assertSucceeds(getDocs(collection(db, 'user_status')));
     await assertSucceeds(getDocFromServer(doc(db, 'access_audit/private')));
-    await assertFails(getDocFromServer(doc(db, 'users/approved/profile/data')));
-    await assertFails(getDocFromServer(doc(db, 'users/approved/measurement_memory/private')));
-    await assertFails(getDocFromServer(doc(db, 'users/approved/chat_memory/state')));
+    await assertSucceeds(getDocFromServer(doc(db, 'users/approved/profile/data')));
+    await assertSucceeds(getDocs(collection(db, 'users/approved/measurement_memory')));
+    await assertSucceeds(getDocFromServer(doc(db, 'users/approved/chat_memory/state')));
+    await assertFails(setDoc(doc(db, 'users/approved/profile/data'), { name: 'Unexpected change' }));
+    await assertFails(getDocFromServer(doc(db, 'pin_logins/private')));
     await assertFails(setDoc(doc(db, 'user_status/approved'), { status: 'rejected' }, { merge: true }));
     await assertFails(setDoc(doc(db, 'admins/approved'), {}));
     await assertSucceeds(setDoc(doc(db, 'users/owner/profile/data'), { name: 'Owner own profile' }));
+  });
+
+  it('does not grant the owner role to a PIN session', async () => {
+    const context = env.authenticatedContext('owner', { pin_login: true });
+    await assertFails(getDocFromServer(doc(context.firestore(), 'users/approved/profile/data')));
+    await assertFails(getDocFromServer(doc(context.firestore(), 'admins/owner')));
+    await assertFails(getBytes(ref(context.storage(), 'users/approved/body_composition_reports/private.txt')));
   });
 
   it('requires callables for invitations and usage even from the owner UI', async () => {
@@ -144,6 +156,12 @@ describe('Firestore access boundaries', () => {
 });
 
 describe('Storage approval and isolation', () => {
+  it('lets the administrator download participant app files without allowing changes', async () => {
+    const target = ref(storageFor('owner'), 'users/approved/body_composition_reports/private.txt');
+    await assertSucceeds(getBytes(target));
+    await assertFails(deleteObject(target));
+    await assertFails(getBytes(ref(storageFor('pending'), 'users/approved/body_composition_reports/private.txt')));
+  });
   it('allows approved users to read/write/delete only their own files', async () => {
     const storage = storageFor('approved');
     const target = ref(storage, 'users/approved/reports/new.txt');

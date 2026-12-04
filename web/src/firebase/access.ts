@@ -8,7 +8,7 @@ export type AccessStatus = 'pending' | 'approved' | 'rejected';
 export type InvitationStatus = 'pending' | 'accepted' | 'expired' | 'revoked';
 export interface Person {
   uid: string; email: string; displayName: string; status: AccessStatus;
-  created_at?: string; updated_at?: string; acquisition?: string;
+  created_at?: string; updated_at?: string; acquisition?: string; pin_username?: string;
 }
 export interface Invitation {
   id: string; email: string; status: InvitationStatus; created_at: string;
@@ -44,6 +44,11 @@ export async function requestAccess(): Promise<{ status: AccessStatus }> {
 export async function listPeople(cursor?: string): Promise<PeopleResult> {
   if (isDemoMode()) { const value = demoAccessData(); return { people: value.people, invitations: value.invitations, nextCursor: null }; }
   return invoke('list_people', { ...(cursor ? { cursor } : {}) });
+}
+
+export function setUpPinAccess(input: { uid?: string; displayName?: string; username: string; pin: string }) {
+  if (isDemoMode()) throw new Error('access.pin.demo');
+  return invoke<{ username: string; activation: string }>('set_up_pin_access', input);
 }
 export async function setAccessStatus(uid: string, status: 'approved' | 'rejected') {
   if (!isDemoMode()) return invoke<{ status: AccessStatus }>('set_access_status', { uid, status });

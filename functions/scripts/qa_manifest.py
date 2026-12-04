@@ -20,8 +20,8 @@ def discovery_manifest(project, storage_bucket=None):
 
 def validate_qa_manifest(spec):
     endpoints = spec.get("endpoints", {})
-    if len(endpoints) != 32 or "usage_cleanup" in endpoints:
-        raise ValueError("QA must expose exactly the 32 reviewed demand-only functions.")
+    if len(endpoints) != 35 or "usage_cleanup" in endpoints:
+        raise ValueError("QA must expose exactly the 35 reviewed demand-only functions.")
     for value in endpoints.values():
         if ({field: value.get(field) for field in ("minInstances", "maxInstances", "concurrency")}
                 != {"minInstances": 0, "maxInstances": 1, "concurrency": 1} or "scheduleTrigger" in value):
@@ -44,7 +44,7 @@ def main(argv=None):
         return 2
     try:
         validate_qa_manifest(discovery_manifest(args.project, args.storage_bucket))
-        print(json.dumps({"projectId": args.project, "endpoints": 32, "minInstances": 0,
+        print(json.dumps({"projectId": args.project, "endpoints": 35, "minInstances": 0,
                           "maxInstances": 1, "concurrency": 1, "scheduledFunctions": 0}))
         return 0
     except Exception:

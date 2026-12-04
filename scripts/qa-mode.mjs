@@ -69,7 +69,7 @@ export function preflightQaManifest(config, { spawnImpl = spawnSync, existsImpl 
     { cwd: root, env: childEnvironment(), shell: false, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000, maxBuffer: 128 * 1024 });
   let value;
   try { value = JSON.parse(result.stdout.trim()); } catch { throw new Error('Local QA SDK discovery preflight failed. No function deployment was started.'); }
-  if (result.status !== 0 || value.projectId !== config.projectId || value.endpoints !== 32 || value.minInstances !== 0
+  if (result.status !== 0 || value.projectId !== config.projectId || value.endpoints !== 35 || value.minInstances !== 0
     || value.maxInstances !== 1 || value.concurrency !== 1 || value.scheduledFunctions !== 0) throw new Error('Local QA SDK discovery does not match the reviewed demand-only configuration.');
   return value;
 }
