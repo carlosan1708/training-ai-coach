@@ -1,4 +1,5 @@
 name: Shipyard Firebase release
+run-name: "Firebase ${{ inputs.environment }} | ${{ inputs.firebase_project }} | ${{ inputs.commit_sha }}"
 
 on:
   workflow_dispatch:
@@ -12,6 +13,9 @@ on:
       firebase_project:
         type: string
         required: true
+      qa_run_id:
+        type: string
+        required: false
 
 concurrency:
   group: firebase-release-${{ inputs.environment }}
@@ -26,11 +30,13 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      actions: read
       id-token: write
     env:
       REVIEWED_COMMIT: ${{ inputs.commit_sha }}
       REVIEWED_ENVIRONMENT: ${{ inputs.environment }}
       REVIEWED_FIREBASE_PROJECT: ${{ inputs.firebase_project }}
+      REVIEWED_QA_RUN: ${{ inputs.qa_run_id }}
       FIREBASE_RELEASE_FUNCTIONS: ${{ vars.FIREBASE_RELEASE_FUNCTIONS }}
     steps:
       - uses: actions/checkout@v4
@@ -42,6 +48,10 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - name: Verify prior QA run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/shipyard-firebase-release.mjs verify-qa
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

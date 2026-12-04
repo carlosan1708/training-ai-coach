@@ -7,7 +7,7 @@ import { prepareEnvironment, root, validateEnvironment, webEnvironment, writeDep
 import { runTool } from './process.mjs';
 import { preflightQaManifest, qaDiscoveryEnvironment, runQaControl } from './qa-mode.mjs';
 
-export function releaseInputs(env) {
+function reviewedTarget(env) {
   const project = env.REVIEWED_FIREBASE_PROJECT;
   const environment = env.REVIEWED_ENVIRONMENT;
   const commit = env.REVIEWED_COMMIT;
@@ -16,6 +16,11 @@ export function releaseInputs(env) {
   if ((!qa && !production) || !/^[a-f0-9]{40}$/.test(commit ?? '')) {
     throw new Error('Review the exact commit and matching Firebase environment and project in Shipyard.');
   }
+  return { project, commit, qa };
+}
+
+export function releaseInputs(env) {
+  const { project, commit, qa } = reviewedTarget(env);
   const functions = (env.FIREBASE_RELEASE_FUNCTIONS ?? '').split(',').map((name) => name.trim());
   if (functions.some((name) => !/^[a-z][a-z0-9_]{0,62}$/.test(name)) || new Set(functions).size !== functions.length ||
       (qa && functions.includes('usage_cleanup'))) {
@@ -32,6 +37,34 @@ export function releaseInputs(env) {
   }
   validateEnvironment(config, { environment: qa ? 'qa' : 'production' });
   return { config, functions, commit };
+}
+
+function verifyQaWorkflow(env) {
+  const { qa, commit } = reviewedTarget(env);
+  verifyCheckout(commit);
+  if (qa) return;
+  const runId = env.REVIEWED_QA_RUN;
+  if (!/^[1-9]\d*$/.test(runId ?? '') || !/^[1-9]\d*$/.test(env.GITHUB_RUN_ID ?? '') ||
+      runId === env.GITHUB_RUN_ID || env.GITHUB_REPOSITORY !== 'carlosan1708/training-ai-coach') {
+    throw new Error('Production requires a prior QA workflow for this commit.');
+  }
+  const url = `repos/${env.GITHUB_REPOSITORY}/actions/runs`;
+  const get = (path) => JSON.parse(execFileSync('gh', ['api', path], { cwd: root, encoding: 'utf8' }));
+  const qaRun = get(`${url}/${runId}`);
+  const production = get(`${url}/${env.GITHUB_RUN_ID}`);
+  if (qaRun.conclusion !== 'success' || qaRun.event !== 'workflow_dispatch' || qaRun.head_sha !== commit ||
+      qaRun.head_branch !== production.head_branch || qaRun.workflow_id !== production.workflow_id ||
+      qaRun.display_title !== `Firebase firebase-qa | training-coach-qa-20261017 | ${commit}` ||
+      !Number.isSafeInteger(qaRun.run_attempt) || qaRun.run_attempt < 1) {
+    throw new Error('The prior run did not verify this Firebase commit in QA.');
+  }
+  const { jobs } = get(`${url}/${runId}/attempts/${qaRun.run_attempt}/jobs?per_page=100`);
+  const releases = jobs.filter(({ name }) => name === 'Firebase release');
+  const steps = ['Validate candidate', 'Publish Firebase', 'Verify Firebase'];
+  if (releases.length !== 1 || releases[0].conclusion !== 'success' ||
+      !steps.every((name) => releases[0].steps.some((step) => step.name === name && step.conclusion === 'success'))) {
+    throw new Error('The QA run did not complete validation, publication and verification.');
+  }
 }
 
 function verifyCheckout(commit) {
@@ -63,6 +96,7 @@ async function verifyHosting(config) {
 }
 
 async function main(mode) {
+  if (mode === 'verify-qa') return verifyQaWorkflow(process.env);
   const { config, functions, commit } = releaseInputs(process.env);
   verifyCheckout(commit);
   const cwd = root;
