@@ -1,11 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { enterDemo, revealTrainingOptions, openWorkoutExercises } from './helpers';
+import { enterDemo, revealTrainingOptions, openWorkoutExercises, waitForDemoWeeklyReport } from './helpers';
 import type { DemoDb } from '../src/demo/db';
 
 const readDb = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb);
 
 async function seed(page: Page, language: string) {
   await enterDemo(page);
+  await waitForDemoWeeklyReport(page);
   await page.evaluate(language => {
     const db = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
     db.profile.ui_language = language;

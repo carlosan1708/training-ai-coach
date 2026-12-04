@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { enterDemo, TINY_PNG } from './helpers';
+import { enterDemo, TINY_PNG, waitForDemoWeeklyReport } from './helpers';
 
 const fixture = { import_id: 'synthetic-recovered-fitdays', status: 'review', warnings: [], entries: [{
   measured_at: '2026-10-20', source_name: 'Fitdays', method: 'bia',
@@ -27,6 +27,7 @@ for (const [language, width] of [['en', 1280], ['es', 360]] as const) {
         });
       }` }));
     await enterDemo(page);
+    await waitForDemoWeeklyReport(page);
     await page.evaluate(language => { localStorage.setItem('ui_language',language); const db=JSON.parse(localStorage.getItem('tac_demo_db')!);db.profile.ui_language=language;localStorage.setItem('tac_demo_db',JSON.stringify(db)); }, language);
     const original = await page.evaluate(() => localStorage.getItem('tac_demo_db'));
     await page.goto('/progress');

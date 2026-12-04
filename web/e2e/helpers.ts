@@ -8,6 +8,14 @@ export async function enterDemo(page: Page) {
   await expect(page.getByText('Welcome, Alex!')).toBeVisible();
 }
 
+/** Wait for the dashboard's automatic write before taking a demo database snapshot. */
+export async function waitForDemoWeeklyReport(page: Page) {
+  await expect.poll(() => page.evaluate(() => {
+    const db = JSON.parse(localStorage.getItem('tac_demo_db') ?? '{}');
+    return db.weekly_reports?.length ?? 0;
+  })).toBeGreaterThan(0);
+}
+
 /** Existing recording/correction cases explicitly enter the secondary controls they exercise. */
 export async function revealTrainingOptions(page: Page) {
   if (await page.getByRole('dialog').count()) return;
