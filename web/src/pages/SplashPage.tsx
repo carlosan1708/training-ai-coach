@@ -21,20 +21,18 @@ export default function SplashPage() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [activation] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('pinSetup') ?? '');
-  const [username, setUsername] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('user') ?? '');
+  const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
-  const [showPin, setShowPin] = useState(!!activation);
+  const [showPin, setShowPin] = useState(false);
   const handlePin = async () => {
     if (loading || !username.trim() || !pin) return;
     setLoading(true); setError('');
     try {
-      await signInWithPin(username, pin, activation || undefined);
+      await signInWithPin(username, pin);
       setPin('');
       navigate('/dashboard', { replace: true });
-    } catch (failure) {
-      setError(t(failure instanceof Error && failure.message === 'access.pin.needsActivation'
-        ? 'access.pin.needsActivation' : 'access.pin.signInError'));
+    } catch {
+      setError(t('access.pin.signInError'));
     } finally { setLoading(false); }
   };
   const handleGoogle = async () => {
@@ -65,9 +63,8 @@ export default function SplashPage() {
           <Typography sx={{ mt: 3, color: 'text.secondary', fontSize: { xs: 16, sm: 18 }, maxWidth: 460, lineHeight: 1.7 }}>{t('redesign.welcome.description')}</Typography>
           <Stack spacing={1.5} sx={{ mt: 4, maxWidth: 360 }}>
             {showPin ? <Stack component="form" spacing={1.5} onSubmit={event => { event.preventDefault(); void handlePin(); }}>
-              {activation && <Typography>{t('access.pin.activateHint')}</Typography>}
               <TextField label={t('access.pin.username')} value={username} onChange={event => setUsername(event.target.value)}
-                autoComplete="username" disabled={loading} fullWidth />
+                autoFocus autoComplete="username" disabled={loading} fullWidth />
               <TextField label={t('access.pin.pin')} type="password" value={pin} onChange={event => setPin(event.target.value)}
                 autoComplete="current-password" disabled={loading} fullWidth slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 12 } }} />
               <Button type="submit" variant="contained" size="large" disabled={loading || !username.trim() || !pin} sx={{ minHeight: 54 }}>

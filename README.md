@@ -46,7 +46,7 @@ Nutrition remains available through meal logs, meal photo estimation, uploaded m
 
 ### Invitations and owner analytics
 
-Google sign-in leads to an invitation or an access request. Approval and owner roles are enforced by the server; frontend navigation is not authorization.
+Approved participants with PIN access can sign in on any device using their username and PIN. Five incorrect PIN attempts within 15 minutes block PIN verification for that username until the window expires. Google sign-in leads to an invitation or an access request. Approval and owner roles are enforced by the server; frontend navigation is not authorization.
 
 - Verified-email invitations expire after seven days, are single use and can be copied, resent or revoked. Resending replaces the old token.
 - The owner manages people, pending requests and invitation delivery from the owner space.

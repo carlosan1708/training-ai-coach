@@ -75,21 +75,23 @@ test('the administrator opens the selected person’s profile without switching 
   await expect(create.getByLabel('Email address')).toHaveCount(0);
 });
 
-test('the activation form accepts a four-digit username and matching PIN on a phone', async ({ page }) => {
+test('PIN sign-in submits from a phone without an invitation and reports rejected credentials', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
-  const activation = 'a'.repeat(43);
   const requests: unknown[] = [];
   await page.route('**/sign_in_with_pin', route => {
     requests.push(route.request().postDataJSON().data);
     return route.fulfill({ status: 401, json: { error: { status: 'UNAUTHENTICATED', message: 'Synthetic refusal' } } });
   });
-  await page.goto(`/#pinSetup=${activation}&user=7272`);
-  await expect(page.getByLabel('Username', { exact: true })).toHaveValue('7272');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign in with username and PIN' }).click();
+  const username = page.getByLabel('Username', { exact: true });
+  await expect(username).toBeFocused();
+  await username.fill('7272');
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
   await page.getByLabel('PIN', { exact: true }).fill('7272');
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByLabel('PIN', { exact: true }).press('Enter');
   await expect(page.getByRole('alert')).toContainText('Check your username and PIN');
-  expect(requests).toEqual([{ username: '7272', pin: '7272', activation, device: expect.stringMatching(/^[a-f0-9]{64}$/) }]);
+  expect(requests).toEqual([{ username: '7272', pin: '7272' }]);
 });
 
 test('a matching signed-in account can accept its invitation', async ({ page }) => {

@@ -148,13 +148,13 @@ export default function ProfilePage() {
       </Grid>
     </Stack>
     <Snackbar open={saved} autoHideDuration={3500} onClose={() => setSaved(false)} sx={{ bottom: { xs: 150, md: 24 } }}><Alert severity="success" onClose={() => setSaved(false)}>{t('redesign.profile.saved')}</Alert></Snackbar>
-    {changingPin && currentUser && username && <ChangePinDialog key={currentUser.uid} uid={currentUser.uid}
+    {changingPin && currentUser && username && <ChangePinDialog key={currentUser.uid}
       onClose={() => setChangingPin(false)} onSaved={() => { setChangingPin(false); setPinSaved(true); }} />}
     <Snackbar open={pinSaved} autoHideDuration={3500} onClose={() => setPinSaved(false)}><Alert severity="success">{t('access.pin.changed')}</Alert></Snackbar>
   </Container>;
 }
 
-function ChangePinDialog({ uid, onClose, onSaved }: { uid: string; onClose: () => void; onSaved: () => void }) {
+function ChangePinDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const { t } = useTranslation();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -166,7 +166,7 @@ function ChangePinDialog({ uid, onClose, onSaved }: { uid: string; onClose: () =
       event.preventDefault();
       if (!valid || busy) return;
       setBusy(true); setError(false);
-      void changeAccountPin(uid, current, next).then(onSaved).catch(() => { setBusy(false); setError(true); });
+      void changeAccountPin(current, next).then(onSaved).catch(() => { setBusy(false); setError(true); });
     }}>
       <DialogTitle id="change-pin-title">{t('access.pin.change')}</DialogTitle>
       <DialogContent>

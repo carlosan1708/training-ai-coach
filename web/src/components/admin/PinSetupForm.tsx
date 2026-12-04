@@ -8,20 +8,10 @@ export default function PinSetupForm({ person, onCreated }: { person?: Person; o
   const [name, setName] = useState('');
   const [username, setUsername] = useState(person?.pin_username ?? '');
   const [pin, setPin] = useState('');
-  const [link, setLink] = useState('');
+  const [savedUsername, setSavedUsername] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
-
-  if (link) return <Stack spacing={1.5}>
-    <Alert severity="success">{t('access.pin.shareLink')}</Alert>
-    <TextField value={link} label={t('access.pin.activationLink')} slotProps={{ input: { readOnly: true } }}
-      onFocus={event => event.target.select()} />
-    <Button variant="outlined" onClick={() => {
-      void navigator.clipboard.writeText(link).then(() => setCopied(true)).catch(() => setError('access.errors.copy'));
-    }}>{t(copied ? 'access.copied' : 'access.copy')}</Button>
-    {error && <Alert severity="error">{t(error)}</Alert>}
-  </Stack>;
+  if (savedUsername) return <Alert severity="success">{t('access.pin.ready', { username: savedUsername })}</Alert>;
 
   return <Stack component="form" spacing={1.5} onSubmit={event => {
     event.preventDefault();
@@ -30,8 +20,7 @@ export default function PinSetupForm({ person, onCreated }: { person?: Person; o
     void Promise.resolve().then(() => setUpPinAccess({
       ...(person ? { uid: person.uid } : { displayName: name.trim() }), username: username.trim(), pin,
     })).then(result => {
-      const params = new URLSearchParams({ pinSetup: result.activation, user: result.username });
-      setLink(`${window.location.origin}/#${params}`);
+      setSavedUsername(result.username);
       setPin('');
       onCreated?.();
     }).catch((failure: { message?: string; code?: string }) => setError(failure.message === 'access.pin.demo'
@@ -47,7 +36,7 @@ export default function PinSetupForm({ person, onCreated }: { person?: Person; o
     {error && <Alert severity="error">{t(error)}</Alert>}
     <Button type="submit" variant="contained" disabled={busy || (!person && !name.trim()) ||
       !/^[a-z0-9][a-z0-9_.-]{0,39}$/i.test(username.trim()) || !/^\d{4,12}$/.test(pin)} sx={{ minHeight: 48 }}>
-      {t('access.pin.createLink')}
+      {t('access.pin.saveAccess')}
     </Button>
   </Stack>;
 }

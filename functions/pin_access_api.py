@@ -1,4 +1,4 @@
-"""Device-bound PIN access for participants. Administrative access uses its existing identity."""
+"""Username and PIN access for approved participants."""
 import hashlib
 import hmac
 import re
@@ -26,8 +26,9 @@ def _error(code, message):
 
 def _credentials(data):
     data = data if isinstance(data, dict) else {}
-    username = str(data.get("username") or "").strip().casefold()
-    pin = str(data.get("pin") or "")
+    raw_username = data.get("username")
+    username = raw_username.strip().casefold() if isinstance(raw_username, str) else ""
+    pin = data.get("pin")
     if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,39}", username) or not _valid_pin(pin):
         _error(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "Check the username and PIN.")
     return username, pin
@@ -68,8 +69,6 @@ def set_up_pin_access(req):
     index_ref = db.document(f"pin_login_accounts/{uid}")
     status_ref = db.document(f"user_status/{uid}")
     salt = secrets.token_hex(16)
-    activation = secrets.token_urlsafe(32)
-    now = datetime.now(timezone.utc)
     pin_hash = _pin_hash(pin, salt)
 
     @fs.transactional
@@ -94,35 +93,25 @@ def set_up_pin_access(req):
             transaction.update(status_ref, {"pin_username": username})
         transaction.set(index_ref, {"handle": handle})
         transaction.set(login_ref, {
-            "uid": uid, "salt": salt, "pin_hash": pin_hash, "activation": _digest(activation),
-            "activation_expires": now + timedelta(days=7),
+            "uid": uid, "salt": salt, "pin_hash": pin_hash,
         })
 
     write(db.transaction())
-    return {"username": username, "activation": activation}
+    return {"username": username}
 
 
 @https_fn.on_call(**(qa_runtime_options() or {"max_instances": 10}))
 def sign_in_with_pin(req):
     username, pin = _credentials(req.data)
-    device = str(req.data.get("device") or "")
-    activation = str(req.data.get("activation") or "")
-    if not re.fullmatch(r"[a-f0-9]{64}", device) or (activation and not re.fullmatch(r"[-_a-zA-Z0-9]{43}", activation)):
-        _error(https_fn.FunctionsErrorCode.UNAUTHENTICATED, "Check the username, PIN and activated device.")
     db = fs.client()
     login_ref = db.document(f"pin_logins/{_digest(username)}")
     now = datetime.now(timezone.utc)
-    device_hash = _digest(device)
 
+    # Existing login records already contain the credential hash and original UID.
     @fs.transactional
     def authenticate(transaction):
         data = login_ref.get(transaction=transaction).to_dict() or {}
         if not data:
-            return None
-        enrolled = hmac.compare_digest(data.get("device") or "", device_hash)
-        activates = bool(activation and data.get("activation_expires") and now < data["activation_expires"]
-                         and hmac.compare_digest(data.get("activation") or "", _digest(activation)))
-        if not (enrolled or activates):
             return None
         uid = data["uid"]
         status = db.document(f"user_status/{uid}").get(transaction=transaction).to_dict() or {}
@@ -131,12 +120,12 @@ def sign_in_with_pin(req):
             return None
         if not _verify_pin(transaction, login_ref, data, pin, now):
             return None
-        transaction.update(login_ref, {"attempts": 0, "device": device_hash, "activation": fs.DELETE_FIELD})
+        transaction.update(login_ref, {"attempts": 0, "attempts_until": fs.DELETE_FIELD})
         return uid
 
     uid = authenticate(db.transaction())
     if not uid:
-        _error(https_fn.FunctionsErrorCode.UNAUTHENTICATED, "Check the username, PIN and activated device.")
+        _error(https_fn.FunctionsErrorCode.UNAUTHENTICATED, "Check the username and PIN.")
     return {"token": auth.create_custom_token(uid, {"pin_login": True}).decode("utf-8")}
 
 
@@ -145,12 +134,10 @@ def change_account_pin(req):
     uid = require_approved(req)
     payload = req.data if isinstance(req.data, dict) else {}
     old_pin, new_pin = payload.get("currentPin"), payload.get("newPin")
-    device = str(payload.get("device") or "")
-    if not _valid_pin(old_pin) or not _valid_pin(new_pin) or not re.fullmatch(r"[a-f0-9]{64}", device):
-        _error(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "Check the PIN and activated device.")
+    if not _valid_pin(old_pin) or not _valid_pin(new_pin):
+        _error(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "Check the PIN.")
     db = fs.client()
     now = datetime.now(timezone.utc)
-    device_hash = _digest(device)
 
     @fs.transactional
     def change(transaction):
@@ -159,14 +146,14 @@ def change_account_pin(req):
             return False
         login_ref = db.document(f"pin_logins/{account['handle']}")
         login = login_ref.get(transaction=transaction).to_dict() or {}
-        if login.get("uid") != uid or not hmac.compare_digest(login.get("device") or "", device_hash):
+        if login.get("uid") != uid:
             return False
         if not _verify_pin(transaction, login_ref, login, old_pin, now):
             return False
         salt = secrets.token_hex(16)
-        transaction.update(login_ref, {"salt": salt, "pin_hash": _pin_hash(new_pin, salt), "attempts": 0})
+        transaction.update(login_ref, {"salt": salt, "pin_hash": _pin_hash(new_pin, salt), "attempts": 0, "attempts_until": fs.DELETE_FIELD})
         return True
 
     if not change(db.transaction()):
-        _error(https_fn.FunctionsErrorCode.PERMISSION_DENIED, "Check the current PIN and activated device.")
+        _error(https_fn.FunctionsErrorCode.PERMISSION_DENIED, "Check the current PIN.")
     return {"ok": True}

@@ -48,7 +48,7 @@ export async function listPeople(cursor?: string): Promise<PeopleResult> {
 
 export function setUpPinAccess(input: { uid?: string; displayName?: string; username: string; pin: string }) {
   if (isDemoMode()) throw new Error('access.pin.demo');
-  return invoke<{ username: string; activation: string }>('set_up_pin_access', input);
+  return invoke<{ username: string }>('set_up_pin_access', input);
 }
 export async function setAccessStatus(uid: string, status: 'approved' | 'rejected') {
   if (!isDemoMode()) return invoke<{ status: AccessStatus }>('set_access_status', { uid, status });
