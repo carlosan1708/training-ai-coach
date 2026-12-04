@@ -55,11 +55,12 @@ function AdminRoute() {
 function ApprovalRoute({ children, expectedStatus }: { children: React.ReactNode; expectedStatus: 'approved' | 'pending' | 'rejected' }) {
   const { currentUser, loading } = useAuthStore();
   const access = useAccessStore();
-  const { approvalStatus, approvalLoading, approvalUid } = useProfileStore();
+  const { approvalStatus, approvalLoading, approvalUid, profileLoading, profileUid } = useProfileStore();
   if (loading || (currentUser && (access.loading || access.uid !== currentUser.uid || approvalLoading || approvalUid !== currentUser.uid))) return <FullPageSpinner />;
   if (!currentUser) return <Navigate to="/" replace />;
   const hasAccess = access.isOwner || approvalStatus === 'approved';
   if (hasAccess && expectedStatus !== 'approved') return <Navigate to="/dashboard" replace />;
+  if (hasAccess && (profileLoading || profileUid !== currentUser.uid)) return <FullPageSpinner />;
   if (!hasAccess) {
     const status = approvalStatus === 'rejected' ? 'rejected' : 'pending';
     if (expectedStatus !== status) return <Navigate to={status === 'rejected' ? '/rejected' : '/pending-approval'} replace />;

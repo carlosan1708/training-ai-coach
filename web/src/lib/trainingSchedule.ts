@@ -90,6 +90,12 @@ export function buildWorkoutDaySwap(
   return { overrides };
 }
 
+export function workoutSwapOverrides(routine: Routine, date: string, dayId?: string, displacedDayId?: string) {
+  if (!dayId || getScheduledWorkouts(routine, date).some(workout => workout.day?.id === dayId)) return;
+  const swap = buildWorkoutDaySwap(routine, date, dayId, displacedDayId);
+  return swap.fromDate ? swap.overrides : undefined;
+}
+
 /** A saved choice wins; legacy accounts default to the routine last trained. */
 export function selectTrainingRoutine(
   routines: Routine[], sessions: WorkoutSession[], preferredId?: string | null,
@@ -97,6 +103,7 @@ export function selectTrainingRoutine(
   const preferred = routines.find(routine => routine.id === preferredId);
   if (preferred) return preferred;
   for (const session of [...sessions].sort(compareWorkoutSessionsNewestFirst)) {
+    if (session.one_off) continue;
     const routine = routines.find(candidate => candidate.id === session.routine_id);
     if (routine) return routine;
   }

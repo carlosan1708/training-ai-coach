@@ -45,6 +45,7 @@ test.describe('workout routines', () => {
     await page.getByRole('button', { name: 'Generate with AI' }).click();
     await page.getByLabel('Focus').fill('legs, 45 minutes');
     await page.getByRole('button', { name: 'Generate', exact: true }).click();
+    await page.getByRole('button', { name: 'Approve and save', exact: true }).click();
     await page.waitForURL('**/routines/**', { timeout: 15_000 });
     await expect(page.getByText('AI Leg Day')).toBeVisible();
     await expect(page.getByText('Barbell Squat')).toBeVisible();

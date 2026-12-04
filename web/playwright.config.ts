@@ -13,6 +13,7 @@ export default defineConfig({
   reporter: process.env.CI ? 'github' : 'list',
   use: {
     baseURL: 'http://127.0.0.1:5199',
+    storageState: { cookies: [], origins: [{ origin: 'http://127.0.0.1:5199', localStorage: [{ name: 'ui_language', value: 'en' }] }] },
     viewport: { width: 420, height: 850 }, // the app is mobile-first
     trace: 'retain-on-failure',
   },

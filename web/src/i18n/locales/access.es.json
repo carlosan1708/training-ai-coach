@@ -26,6 +26,7 @@
       "revoked": "Revocada"
     },
     "invitationHint": "Envía una invitación privada para una sola dirección de correo. Vence en 7 días y se puede usar una vez.",
+    "invitationLanguage": "Idioma de la invitación",
     "expires": "Vence el {{date}}",
     "resend": "Reenviar y obtener enlace",
     "revoke": "Revocar",

@@ -8,7 +8,7 @@ import { functions } from './config';
 import { isDemoMode, demoDelay } from '../demo';
 import * as demoAi from '../demo/ai';
 import type { ExerciseLogEntry, BodyCompositionReport, MealAnalysis } from '../types/log';
-import type { GeneratedRoutine, LoadConvention, RoutineExercise, SessionPlan } from '../types/routine';
+import type { GeneratedRoutine, LoadConvention, RoutineExercise, SessionPlan, TrainingPlanMeasurement, TrainingPlanMeasurementSource, TrainingPlanPreferences } from '../types/routine';
 import type { WeeklyReport } from '../types/report';
 import type { ChatMemoryStatus } from '../types/coachMemory';
 
@@ -45,9 +45,9 @@ export const extractMealPlanContentFn = call<
 >('extract_meal_plan_content', () => demoAi.extractMealPlanContent());
 
 export const generateRoutineFn = call<
-  { focus: string; notes?: string },
-  { routine: GeneratedRoutine }
->('generate_routine', ({ focus }) => demoAi.generateRoutine(focus));
+  { focus: string; notes?: string; plan?: TrainingPlanPreferences },
+  { routine: GeneratedRoutine; measurements?: TrainingPlanMeasurement[]; measurement_sources?: TrainingPlanMeasurementSource[] }
+>('generate_routine', ({ focus, plan }) => plan ? demoAi.generateTrainingPlan(focus, plan) : demoAi.generateRoutine(focus));
 
 export interface PlanSessionRequest {
   routine: { name: string; exercises: RoutineExercise[] };

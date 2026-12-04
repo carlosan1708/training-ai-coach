@@ -17,6 +17,7 @@ export interface MeasurementEntry {
   metrics: MeasurementMetric[];
   notes?: string;
   import_id?: string;
+  source_import_kind?: 'pdf' | 'text' | 'image';
   revision?: number;
   legacy_ref?: { kind: 'manual' | 'report' | 'log_report'; id: string };
   summary?: string;

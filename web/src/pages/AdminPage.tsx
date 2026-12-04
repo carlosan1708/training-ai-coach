@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Avatar, Box, Button, Card, Chip, CircularProgress, Container, Dialog, DialogActions, DialogContent, DialogTitle, Divider, InputAdornment, LinearProgress, Stack, Tab, Tabs, TextField, Typography, useTheme } from '@mui/material';
+import { Alert, Avatar, Box, Button, Card, Chip, CircularProgress, Container, Dialog, DialogActions, DialogContent, DialogTitle, Divider, InputAdornment, LinearProgress, MenuItem, Stack, Tab, Tabs, TextField, Typography, useTheme } from '@mui/material';
 import PersonAddAltRoundedIcon from '@mui/icons-material/PersonAddAltRounded';
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
@@ -10,6 +10,7 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { accessErrorKey, createInvitation, listPeople, resendInvitation, revokeInvitation, setAccessStatus, type InvitationResult, type PeopleResult } from '../firebase/access';
 import { getUsageReport, type UsageReport } from '../firebase/usage';
 import { isDemoMode } from '../demo';
+import type { AppLanguage } from '../types/user';
 
 export default function AdminPage() {
   const { t, i18n } = useTranslation();
@@ -24,6 +25,7 @@ export default function AdminPage() {
   const [search, setSearch] = useState('');
   const [dialog, setDialog] = useState(false);
   const [email, setEmail] = useState('');
+  const [language, setLanguage] = useState<AppLanguage>('es');
   const [issued, setIssued] = useState<InvitationResult | null>(null);
   const [copied, setCopied] = useState(false);
   const refreshSequence = useRef(0);
@@ -47,10 +49,13 @@ export default function AdminPage() {
   const issue = async (id?: string) => {
     setBusy('invite'); setError(''); setCopied(false);
     try {
-      const result = id ? await resendInvitation(id) : await createInvitation(email);
+      const result = id ? await resendInvitation(id) : await createInvitation(email, language);
       setIssued(result); setDialog(true); await refresh();
     } catch (failure) { setError(accessErrorKey(failure)); }
     finally { setBusy(''); }
+  };
+  const openInvitation = () => {
+    setIssued(null); setEmail(''); setLanguage('es'); setCopied(false); setDialog(true);
   };
   const loadMore = async () => {
     if (!data?.nextCursor) return;
@@ -71,7 +76,7 @@ export default function AdminPage() {
     <Stack spacing={3}>
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={2}>
         <Box><Typography variant="overline" color="primary" fontWeight={800}>{t('access.ownerSpace')}</Typography><Typography variant="h4" fontWeight={800} sx={{ letterSpacing: '-0.04em' }}>{t('access.title')}</Typography><Typography color="text.secondary" sx={{ mt: 0.75 }}>{t('access.subtitle')}</Typography></Box>
-        <Button variant="contained" startIcon={<PersonAddAltRoundedIcon />} onClick={() => { setIssued(null); setEmail(''); setCopied(false); setDialog(true); }}>{t('access.inviteSomeone')}</Button>
+        <Button variant="contained" startIcon={<PersonAddAltRoundedIcon />} onClick={openInvitation}>{t('access.inviteSomeone')}</Button>
       </Stack>
       {isDemoMode() && <Alert severity="info">{t('access.demo')}</Alert>}
       {error && <Alert severity="error" onClose={() => setError('')} action={<Button color="inherit" onClick={() => void refresh()}>{t('access.retry')}</Button>}>{t(error)}</Alert>}
@@ -111,13 +116,20 @@ export default function AdminPage() {
         {tab === 'invitations' && <Stack spacing={2}>
           <Typography color="text.secondary">{t('access.invitationHint')}</Typography>
           {data?.invitations.map(invitation => <Card key={invitation.id} sx={{ p: 2.5, border: 1, borderColor: 'divider', borderRadius: 3 }}><Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}><Box sx={{ minWidth: 0 }}><Typography fontWeight={750} sx={{ overflowWrap: 'anywhere' }}>{invitation.email}</Typography><Typography variant="caption" color="text.secondary">{t('access.expires', { date: date(invitation.expires_at) })}</Typography></Box><Chip size="small" variant="outlined" color={invitation.status === 'accepted' ? 'success' : 'default'} label={t(`access.status.${invitation.status}`)} /></Stack>{invitation.status !== 'accepted' && <Stack direction="row" spacing={1} sx={{ mt: 2 }}><Button size="small" disabled={!!busy} startIcon={<RefreshRoundedIcon />} onClick={() => void issue(invitation.id)}>{t('access.resend')}</Button>{invitation.status !== 'revoked' && <Button size="small" disabled={!!busy} color="inherit" onClick={() => void action(invitation.id, () => revokeInvitation(invitation.id))}>{t('access.revoke')}</Button>}</Stack>}</Card>)}
-          {!data?.invitations.length && <Card sx={{ py: 6, px: 3, textAlign: 'center', bgcolor: 'action.hover', borderRadius: 3 }}><Typography variant="h6" fontWeight={750}>{t('access.noInvitations')}</Typography><Typography color="text.secondary" sx={{ mt: 1, mb: 2 }}>{t('access.noInvitationsHint')}</Typography><Button endIcon={<ArrowOutwardRoundedIcon />} onClick={() => { setIssued(null); setDialog(true); }}>{t('access.inviteSomeone')}</Button></Card>}
+          {!data?.invitations.length && <Card sx={{ py: 6, px: 3, textAlign: 'center', bgcolor: 'action.hover', borderRadius: 3 }}><Typography variant="h6" fontWeight={750}>{t('access.noInvitations')}</Typography><Typography color="text.secondary" sx={{ mt: 1, mb: 2 }}>{t('access.noInvitationsHint')}</Typography><Button endIcon={<ArrowOutwardRoundedIcon />} onClick={openInvitation}>{t('access.inviteSomeone')}</Button></Card>}
         </Stack>}
       </>}
     </Stack>
     <Dialog open={dialog} onClose={() => { if (!busy) setDialog(false); }} fullWidth maxWidth="sm"><DialogTitle sx={{ fontWeight: 800 }}>{issued ? t('access.ready') : t('access.inviteSomeone')}</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
       {error && <Alert severity="error">{t(error)}</Alert>}
-      {issued ? <><Typography>{t('access.sentTo', { email: issued.invitation.email })}</Typography><Alert severity={issued.delivery === 'sent' || issued.delivery === 'captured' ? 'success' : 'warning'}>{t(`access.delivery.${issued.delivery}`)}</Alert><TextField label={t('access.invitationLink')} value={issued.link} fullWidth slotProps={{ input: { readOnly: true } }} onFocus={event => event.target.select()} /><Button variant="contained" startIcon={<ContentCopyRoundedIcon />} onClick={() => { void navigator.clipboard.writeText(issued.link).then(() => setCopied(true)).catch(() => setError('access.errors.copy')); }}>{copied ? t('access.copied') : t('access.copy')}</Button><Typography variant="caption" color="text.secondary">{t('access.copyHint')}</Typography></> : <><Typography color="text.secondary">{t('access.invitationHint')}</Typography><TextField autoFocus label={t('access.email')} type="email" value={email} onChange={event => setEmail(event.target.value)} fullWidth onKeyDown={event => { if (event.key === 'Enter' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) void issue(); }} /><Typography variant="caption" color="text.secondary">{t('access.independent')}</Typography></>}
+      {issued ? <><Typography>{t('access.sentTo', { email: issued.invitation.email })}</Typography><Alert severity={issued.delivery === 'sent' || issued.delivery === 'captured' ? 'success' : 'warning'}>{t(`access.delivery.${issued.delivery}`)}</Alert><TextField label={t('access.invitationLink')} value={issued.link} fullWidth slotProps={{ input: { readOnly: true } }} onFocus={event => event.target.select()} /><Button variant="contained" startIcon={<ContentCopyRoundedIcon />} onClick={() => { void navigator.clipboard.writeText(issued.link).then(() => setCopied(true)).catch(() => setError('access.errors.copy')); }}>{copied ? t('access.copied') : t('access.copy')}</Button><Typography variant="caption" color="text.secondary">{t('access.copyHint')}</Typography></> : <>
+        <Typography color="text.secondary">{t('access.invitationHint')}</Typography>
+        <TextField autoFocus label={t('access.email')} type="email" value={email} onChange={event => setEmail(event.target.value)} fullWidth onKeyDown={event => { if (!busy && event.key === 'Enter' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) void issue(); }} />
+        <TextField select fullWidth label={t('access.invitationLanguage')} value={language} disabled={!!busy} onChange={event => setLanguage(event.target.value as AppLanguage)}>
+          <MenuItem value="es">Español</MenuItem><MenuItem value="en">English</MenuItem>
+        </TextField>
+        <Typography variant="caption" color="text.secondary">{t('access.independent')}</Typography>
+      </>}
     </Stack></DialogContent><DialogActions sx={{ px: 3, pb: 3 }}><Button color="inherit" disabled={!!busy} onClick={() => setDialog(false)}>{issued ? t('access.done') : t('access.cancel')}</Button>{!issued && <Button variant="contained" disabled={!!busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)} onClick={() => void issue()}>{busy === 'invite' ? <CircularProgress size={20} color="inherit" /> : t('access.sendInvitation')}</Button>}</DialogActions></Dialog>
   </Container>;
 }

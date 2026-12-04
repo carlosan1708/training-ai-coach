@@ -108,6 +108,7 @@ export async function startSavedWorkout(
   routine: Routine,
   day?: RoutineDay,
   profile?: UserProfile | null,
+  options?: { oneOff?: boolean; swap?: { displacedDayId?: string } },
 ): Promise<string> {
   const prepared = await prepareSavedWorkout(uid, routine, day);
   if (prepared.active) return prepared.active.id;
@@ -119,6 +120,7 @@ export async function startSavedWorkout(
     ...(savedDay ? { day_id: savedDay.id, day_name: savedDay.name } : {}),
     date: localDateKey(),
     status: 'active',
+    ...(options?.oneOff ? { one_off: true } : {}),
     exercises: buildWorkoutExercises(savedRoutine, sessions, savedDay, profile),
-  });
+  }, undefined, options?.swap);
 }

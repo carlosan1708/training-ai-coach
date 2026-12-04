@@ -1,3 +1,5 @@
+export type AppLanguage = 'es' | 'en';
+
 export interface UserProfile {
   // Identity
   name: string;
@@ -30,8 +32,8 @@ export interface UserProfile {
   units: 'metric' | 'imperial';
 
   // UX
-  ui_language: 'en' | 'es';
-  response_language: 'en' | 'es' | 'both';
+  ui_language: AppLanguage;
+  response_language: AppLanguage | 'both';
   coaching_tone: 'motivational' | 'clinical' | 'friendly';
 
   // Meta

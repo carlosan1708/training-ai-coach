@@ -26,6 +26,7 @@
       "revoked": "Revoked"
     },
     "invitationHint": "Send a private invitation tied to one email address. It expires in 7 days and can be used once.",
+    "invitationLanguage": "Invitation language",
     "expires": "Expires {{date}}",
     "resend": "Resend & get link",
     "revoke": "Revoke",

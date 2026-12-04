@@ -13,6 +13,7 @@ from firebase_admin import firestore as fs
 from firebase_functions import https_fn
 from firebase_functions.params import SecretParam, StringParam
 from lib.access import require_authenticated, require_owner
+from lib.smtp_delivery import log_smtp_failure, normalize_smtp_password, smtp_sender
 
 APP_ENV = StringParam("APP_ENV", default="production")
 APP_BASE_URL = StringParam("APP_BASE_URL", default="")
@@ -20,6 +21,7 @@ SMTP_USER = SecretParam("SMTP_USER")
 SMTP_PASSWORD = SecretParam("SMTP_PASSWORD")
 SMTP_HOST = StringParam("SMTP_HOST", default="smtp.gmail.com")
 SMTP_PORT = StringParam("SMTP_PORT", default="587")
+SMTP_FROM = StringParam("SMTP_FROM", default="")
 
 
 def _error(code, message):
@@ -59,14 +61,18 @@ def _invitation_id(value):
     return value
 
 
-def _link(token):
+def _invitation_language(value):
+    return value if value in ("es", "en") else "es"
+
+
+def _link(token, language):
     base = APP_BASE_URL.value.strip().rstrip("/")
     parsed = urlparse(base)
     local = APP_ENV.value in ("qa", "development") and parsed.hostname in ("localhost", "127.0.0.1")
     if not parsed.hostname or (parsed.scheme != "https" and not (local and parsed.scheme == "http")) or parsed.username or parsed.query or parsed.fragment:
         _error(https_fn.FunctionsErrorCode.FAILED_PRECONDITION, "Configure the app URL before creating invitations.")
     # The token stays out of server request URLs and referrers.
-    return f"{base}/invite#token={token}"
+    return f"{base}/invite#token={token}&lang={language}"
 
 
 def _public_invitation(invitation_id, data):
@@ -77,33 +83,40 @@ def _public_invitation(invitation_id, data):
             result[key] = value.isoformat()
     if result.get("status") == "pending" and data.get("expires_at") and data["expires_at"] <= _now():
         result["status"] = "expired"
-    return {"id": invitation_id, **result}
+    return {"id": invitation_id, "language": _invitation_language(data.get("language")), **result}
 
 
 def _audit(db, action, actor, target=""):
     db.collection("access_audit").add({"action": action, "actor_uid": actor, "target": target, "created_at": fs.SERVER_TIMESTAMP})
 
 
-def _deliver(db, invitation_id, email, link):
+def _deliver(db, invitation_id, email, link, language):
     """QA captures delivery metadata only. Never write the bearer link to a log/outbox."""
     if APP_ENV.value != "production":
         db.collection("qa_mail").add({"invitation_id": invitation_id, "recipient": email, "kind": "invitation", "created_at": fs.SERVER_TIMESTAMP})
         return "captured"
-    user, password = SMTP_USER.value, SMTP_PASSWORD.value
-    if not user or not password:
+    host = SMTP_HOST.value
+    user, password = SMTP_USER.value, normalize_smtp_password(host, SMTP_PASSWORD.value or "")
+    sender = smtp_sender(SMTP_FROM.value)
+    if not user or not password or not sender:
         return "not_configured"
     message = EmailMessage()
-    message["Subject"] = "You're invited to Training Coach"
-    message["From"], message["To"] = user, email
-    message.set_content(f"Your personal training space is ready.\n\nOpen your invitation and sign in with this email address:\n{link}\n\nThis private invitation expires in 7 days and can be used once.")
+    message["From"], message["To"] = sender, email
+    if language == "es":
+        message["Subject"] = "Te invitamos a Training Coach"
+        message.set_content(f"Tu espacio personal de entrenamiento está listo.\n\nAbre tu invitación e inicia sesión con esta dirección de correo:\n{link}\n\nEsta invitación privada vence en 7 días y se puede usar una vez.")
+    else:
+        message["Subject"] = "You're invited to Training Coach"
+        message.set_content(f"Your personal training space is ready.\n\nOpen your invitation and sign in with this email address:\n{link}\n\nThis private invitation expires in 7 days and can be used once.")
     try:
-        with smtplib.SMTP(SMTP_HOST.value, int(SMTP_PORT.value), timeout=15) as server:
+        with smtplib.SMTP(host, int(SMTP_PORT.value), timeout=15) as server:
             server.starttls()
             server.login(user, password)
             server.send_message(message)
         return "sent"
-    except Exception:
+    except Exception as error:
         # SMTP exceptions may include recipients or message content. Keep logs token-free.
+        log_smtp_failure("invitation", error)
         return "failed"
 
 
@@ -188,12 +201,14 @@ def _issue(req, invitation_id=None):
         if existing.get("status") == "accepted":
             _error(https_fn.FunctionsErrorCode.FAILED_PRECONDITION, "This invitation has already been accepted.")
         email = existing["email"]
+        language = _invitation_language(existing.get("language"))
     else:
         invitation_id, email = uuid4().hex, _email(data.get("email"))
+        language = _invitation_language(data.get("language"))
     token = _new_token(invitation_id)
-    link = _link(token)
+    link = _link(token, language)
     now = _now()
-    record = {"email": email, "token_hash": _digest(token), "status": "pending", "created_by": existing.get("created_by", owner) if existing else owner, "created_at": existing.get("created_at", now) if existing else now, "updated_at": now, "expires_at": now + timedelta(days=7), "delivery": "pending"}
+    record = {"email": email, "language": language, "token_hash": _digest(token), "status": "pending", "created_by": existing.get("created_by", owner) if existing else owner, "created_at": existing.get("created_at", now) if existing else now, "updated_at": now, "expires_at": now + timedelta(days=7), "delivery": "pending"}
     ref = db.document(f"invitations/{invitation_id}")
     # Resend token rotation checks status again under a transaction so acceptance
     # cannot race with a stale resend and resurrect a used invitation.
@@ -204,7 +219,7 @@ def _issue(req, invitation_id=None):
             _error(https_fn.FunctionsErrorCode.FAILED_PRECONDITION, "This invitation has already been accepted.")
         transaction.set(ref, record)
     save(db.transaction())
-    delivery = _deliver(db, invitation_id, email, link)
+    delivery = _deliver(db, invitation_id, email, link, language)
     # Delivery may finish after acceptance; update only the delivery metadata.
     ref.update({"delivery": delivery})
     _audit(db, "invitation_resent" if existing else "invitation_created", owner, invitation_id)
@@ -263,6 +278,7 @@ def accept_invitation(req):
     invitation_id = _invitation_id(token.split(".", 1)[0])
     db = fs.client()
     invite_ref, status_ref = db.document(f"invitations/{invitation_id}"), db.document(f"user_status/{uid}")
+    profile_ref = db.document(f"users/{uid}/profile/data")
     @fs.transactional
     def accept(transaction):
         invitation, status = invite_ref.get(transaction=transaction), status_ref.get(transaction=transaction)
@@ -275,6 +291,16 @@ def accept_invitation(req):
             if record.get("accepted_by") != uid:
                 _error(https_fn.FunctionsErrorCode.ALREADY_EXISTS, "This invitation has already been used.")
             return
+        snapshot = profile_ref.get(transaction=transaction)
+        profile = snapshot.to_dict() if snapshot.exists else {}
+        language = _invitation_language(record.get("language"))
+        if not profile.get("onboarding_complete"):
+            defaults = {key: profile.get("ui_language") or language for key in ("ui_language", "response_language") if not profile.get(key)}
+            if defaults:
+                if snapshot.exists:
+                    transaction.update(profile_ref, defaults)
+                else:
+                    transaction.set(profile_ref, defaults)
         transaction.update(invite_ref, {"status": "accepted", "accepted_by": uid, "accepted_at": fs.SERVER_TIMESTAMP, "updated_at": fs.SERVER_TIMESTAMP})
         transaction.set(status_ref, {**previous, "uid": uid, "email": email, "displayName": name, "status": "approved", "acquisition": previous.get("acquisition") or "invitation", "invitation_id": invitation_id, "access_granted_at": previous.get("access_granted_at") or fs.SERVER_TIMESTAMP, "created_at": previous.get("created_at") or fs.SERVER_TIMESTAMP, "updated_at": fs.SERVER_TIMESTAMP})
     accept(db.transaction())

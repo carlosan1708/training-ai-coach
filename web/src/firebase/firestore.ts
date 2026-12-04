@@ -36,6 +36,7 @@ import { carryExerciseNotes, carrySessionDefaults, rememberSessionDefaults, roll
 import { buildCompletionChanges, exerciseTargetsChanged } from '../lib/sessionCompletion';
 import type { WeightUnit } from '../lib/units';
 import { compareWorkoutSessionsNewestFirst } from '../lib/sessionOrder';
+import { workoutSwapOverrides } from '../lib/trainingSchedule';
 import { buildEditedSessionLog, buildEditedSessionRoutine, buildWorkoutSessionEdit, validateWorkoutSessionEdit } from '../lib/sessionHistoryChanges';
 import { assertWorkoutAdditionsPreserved, buildWorkoutExerciseAddition, buildWorkoutExerciseSubstitutionChanges, exercisesWithChangedDefaults, prepareWorkoutExerciseAddition } from '../lib/workoutExerciseAddition';
 
@@ -293,13 +294,17 @@ export const getRoutine = async (uid: string, routineId: string): Promise<Routin
 
 export const addRoutine = async (
   uid: string,
-  data: Omit<Routine, 'id' | 'created_at' | 'updated_at'>
+  data: Omit<Routine, 'id' | 'created_at' | 'updated_at'>,
+  draftId?: string,
 ): Promise<string> => {
-  if (isDemoMode()) return demoDb.addRoutine(data);
-  const ref = await addDoc(collection(db, 'users', uid, 'routines'), {
-    ...data,
-    created_at: serverTimestamp(),
-    updated_at: serverTimestamp(),
+  if (isDemoMode()) return demoDb.addRoutine(data, draftId);
+  const routines = collection(db, 'users', uid, 'routines');
+  const payload = { ...data, created_at: serverTimestamp(), updated_at: serverTimestamp() };
+  if (!draftId) return (await addDoc(routines, payload)).id;
+  const ref = doc(routines, draftId);
+  await runTransaction(db, async transaction => {
+    const current = await transaction.get(ref);
+    if (!current.exists()) transaction.set(ref, payload);
   });
   return ref.id;
 };
@@ -388,10 +393,12 @@ export const getRoutineSessionsPage = async (
   routineId: string,
   before?: RoutineSessionsCursor,
   max = 30,
+  dates?: { from?: string; through: string },
 ): Promise<{ sessions: WorkoutSession[]; cursor: RoutineSessionsCursor | null; hasMore: boolean }> => {
   let ordered: WorkoutSession[];
   if (isDemoMode()) {
     ordered = demoDb.getRoutineSessions(routineId, Number.MAX_SAFE_INTEGER)
+      .filter(session => !dates || (session.date <= dates.through && (!dates.from || session.date >= dates.from)))
       .sort((left, right) => left.date === right.date
         ? left.id === right.id ? 0 : left.id > right.id ? -1 : 1
         : left.date > right.date ? -1 : 1)
@@ -402,6 +409,8 @@ export const getRoutineSessionsPage = async (
     const snap = await getDocs(query(
       collection(db, 'users', uid, 'workout_sessions'),
       where('routine_id', '==', routineId),
+      ...(dates ? [where('date', '<=', dates.through)] : []),
+      ...(dates?.from ? [where('date', '>=', dates.from)] : []),
       orderBy('date', 'desc'),
       orderBy(documentId(), 'desc'),
       ...(before ? [startAfter(before.date, before.id)] : []),
@@ -456,22 +465,25 @@ export const addWorkoutSession = async (
   uid: string,
   data: Omit<WorkoutSession, 'id' | 'started_at'>,
   startedAtMs = Date.now(),
+  swap?: { displacedDayId?: string },
 ): Promise<string> => {
-  if (isDemoMode()) return demoDb.addWorkoutSession(data, startedAtMs);
+  if (isDemoMode()) return demoDb.addWorkoutSession(data, startedAtMs, swap);
   const startedAt = Timestamp.fromMillis(startedAtMs);
   const ref = doc(collection(db, 'users', uid, 'workout_sessions'));
   await runTransaction(db, async transaction => {
     const routineRef = doc(db, 'users', uid, 'routines', data.routine_id);
-    const routine = data.ai_insight != null ? await transaction.get(routineRef) : null;
-    const defaults = routine?.exists() ? carrySessionDefaults(
-      normalizeRoutine({ ...routine.data(), id: routine.id } as Routine), { ...data, id: ref.id },
-    ) : null;
+    const routine = data.ai_insight != null || swap ? await transaction.get(routineRef) : null;
+    const saved = routine?.exists() ? normalizeRoutine({ ...routine.data(), id: routine.id } as Routine) : null;
+    if (swap && !saved) throw new Error('Routine unavailable');
+    const defaults = saved && data.ai_insight != null ? carrySessionDefaults(saved, { ...data, id: ref.id }) : null;
+    const overrides = swap && saved ? workoutSwapOverrides(saved, data.date, data.day_id, swap.displacedDayId) : undefined;
     const timestamp = serverTimestamp();
     const backup = defaults && routine?.exists() ? rememberSessionDefaults(
       { ...routine.data(), id: routine.id } as Routine, { ...data, id: ref.id }, timestamp,
     ) : {};
     transaction.set(ref, { ...data, ...backup, started_at: startedAt });
-    if (defaults) transaction.update(routineRef, { ...defaults, updated_at: timestamp });
+    if (defaults || overrides) transaction.update(routineRef, { ...defaults,
+      ...(overrides ? { schedule_overrides: overrides } : {}), updated_at: timestamp });
   });
   return ref.id;
 };

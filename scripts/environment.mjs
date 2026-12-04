@@ -64,7 +64,7 @@ export async function prepareEnvironment(config) {
     OPENAI_GENERAL_MODEL: config.openaiGeneralModel ?? 'gpt-5.6-terra',
     OPENAI_ANALYSIS_MODEL: config.openaiAnalysisModel ?? 'gpt-5.6-terra',
     AI_MOCK_ENABLED: 'false', SMTP_HOST: config.smtpHost ?? 'smtp.gmail.com',
-    SMTP_PORT: String(config.smtpPort ?? '587'), ADMIN_EMAIL: config.adminEmail ?? '' };
+    SMTP_PORT: String(config.smtpPort ?? '587'), SMTP_FROM: config.smtpFrom ?? '', ADMIN_EMAIL: config.adminEmail ?? '' };
   const dotenv = Object.entries(params).map(([key, value]) => {
     if (/[\r\n]/.test(String(value ?? ''))) throw new Error('Environment values cannot contain newlines.');
     return `${key}=${JSON.stringify(value ?? '')}`;

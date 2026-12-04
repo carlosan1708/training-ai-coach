@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link as RouterLink } from 'react-router-dom';
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Card, CardContent, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, FormControl, IconButton, InputLabel, MenuItem, Select, Skeleton, Stack, Tab, Tabs, TextField, Typography, useMediaQuery } from '@mui/material';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import MarkdownMessage from '../chat/MarkdownMessage';
@@ -225,7 +226,7 @@ export default function MeasurementWorkspace({ initialDate, selectedSection, onS
   const polling = useMeasurementJobPolling(pendingJob ? `${uid}:${pendingJob.id}:${pendingJob.revision}` : null, pollPendingJob);
 
   const emptyDraft = (): DraftEntry => ({ measured_at: initialDate ?? localDateKey(), source_name: 'Manual', method: 'manual', metrics: MANUAL_METRIC_KEYS.map(key => ({ key, label: t(`${PREFIX}metrics.${key}`), unit: DEFAULT_METRICS.find(([candidate]) => candidate === key)![1], value: '' })) });
-  const begin = () => { requestId.current = measurementRequestId(); setReferences(null); setEditingId(undefined); setImportId(undefined); setUploadEditing(false); setDrafts([emptyDraft()]); setWarnings([]); setText(''); chooseFile(null); setMode('manual'); setFormError(''); setOpen(true); };
+  const begin = (input: typeof mode = 'manual') => { requestId.current = measurementRequestId(); setReferences(null); setEditingId(undefined); setImportId(undefined); setUploadEditing(false); setDrafts(input === 'manual' ? [emptyDraft()] : []); setWarnings([]); setText(''); chooseFile(null); setMode(input); setFormError(''); setOpen(true); };
   const edit = (entry: MeasurementEntry) => { requestId.current = measurementRequestId(); setReferences(null); setEditingId(entry.id); setImportId(entry.import_id); setDrafts([toDraft(entry)]); setWarnings([]); setMode('manual'); setFormError(''); setSelected(null); setOpen(true); };
   const close = () => {
     if (busy) return;
@@ -358,9 +359,16 @@ export default function MeasurementWorkspace({ initialDate, selectedSection, onS
   </Accordion>;
 
   return <Stack spacing={3} data-testid="measurement-workspace" data-entry-date={initialDate ?? ''}>
-    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="space-between" alignItems={{ sm: 'center' }}>
+    <Stack spacing={2}>
       <Box><Typography variant="h5" fontWeight={800}>{tk('title')}</Typography><Typography color="text.secondary" sx={{ mt: .75, maxWidth: 600 }}>{tk('subtitle')}</Typography></Box>
-      <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={begin} sx={{ flexShrink: 0 }}>{tk('add')}</Button>
+      <Stack direction="row" gap={1} flexWrap="wrap">
+        <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={() => begin()}>{tk('add')}</Button>
+        {selectionMode && <>
+          <Button variant="outlined" startIcon={<UploadFileRoundedIcon />} onClick={() => begin('upload')}>{tk('uploadPdf')}</Button>
+          <Button variant="outlined" onClick={() => begin('paste')}>{tk('freeText')}</Button>
+          <Button component={RouterLink} to="/routines?plan=new" startIcon={<AutoAwesomeRoundedIcon />}>{tk('planFromMeasurements')}</Button>
+        </>}
+      </Stack>
     </Stack>
     {isDemoMode() && <Alert severity="info" variant="outlined">{tk('demo')}</Alert>}
     {selectionMode && <Stack role="tablist" aria-label={tk('sectionsLabel')} direction={{ xs: 'column', sm: 'row' }} gap={1.5}>
@@ -413,7 +421,7 @@ export default function MeasurementWorkspace({ initialDate, selectedSection, onS
       </Stack></CardContent></Card>}
       {(section === 'history' || section === 'all') && <Stack spacing={1.5} data-testid="measurement-history"><Typography variant="h6" fontWeight={800}>{tk('history')}</Typography>
         {selectionMode && workspace?.legacy_record_order && <Typography variant="caption" color="text.secondary">{tk('legacyOrder')}</Typography>}
-        {entries.length === 0 && selectionMode && workspace?.has_more ? <Alert severity="info">{tk('historyScanning')}</Alert> : entries.length === 0 ? <Card variant="outlined"><CardContent sx={{ textAlign: 'center', py: 5 }}><Typography variant="h6" fontWeight={800}>{tk('empty')}</Typography><Typography color="text.secondary" sx={{ mt: 1, mb: 2 }}>{tk('emptyHint')}</Typography><Button variant="contained" onClick={begin} startIcon={<AddRoundedIcon />}>{tk('add')}</Button></CardContent></Card> : (selectionMode ? entries : entries.slice(0, visibleCount)).map((entry, index) => <Card data-testid={`measurement-entry-${entry.id ?? index}`} key={entry.id ?? index} variant="outlined"><CardContent sx={{ '&:last-child': { pb: 2 } }}>
+        {entries.length === 0 && selectionMode && workspace?.has_more ? <Alert severity="info">{tk('historyScanning')}</Alert> : entries.length === 0 ? <Card variant="outlined"><CardContent sx={{ textAlign: 'center', py: 5 }}><Typography variant="h6" fontWeight={800}>{tk('empty')}</Typography><Typography color="text.secondary" sx={{ mt: 1, mb: 2 }}>{tk('emptyHint')}</Typography><Button variant="contained" onClick={() => begin()} startIcon={<AddRoundedIcon />}>{tk('add')}</Button></CardContent></Card> : (selectionMode ? entries : entries.slice(0, visibleCount)).map((entry, index) => <Card data-testid={`measurement-entry-${entry.id ?? index}`} key={entry.id ?? index} variant="outlined"><CardContent sx={{ '&:last-child': { pb: 2 } }}>
           <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}><Box><Typography fontWeight={800}>{entry.measured_at ?? tk('unknownDate')}</Typography><Typography variant="body2" color="text.secondary">{entry.source_name} · {methodLabel(entry.method)}</Typography></Box><Button size="small" onClick={() => { setSelected(entry); setOriginalPreview(null); }}>{tk('view')}</Button></Stack>
           <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mt: 1.5 }}>{entry.metrics.slice(0, 5).map((metric, i) => <Chip key={`${metric.key}-${i}`} size="small" variant="outlined" label={`${label(metric)}: ${metric.value} ${metric.unit}`} />)}</Stack>
           {entry.summary && <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>{entry.summary}</Typography>}

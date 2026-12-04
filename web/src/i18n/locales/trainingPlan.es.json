@@ -1,0 +1,37 @@
+{
+  "progression": {
+    "title": "Progresión semanal",
+    "waiting": "La primera revisión aparece siete días después del primer entrenamiento que completes en {{routine}}.",
+    "noRecent": "No hay entrenamientos recientes completados de {{routine}} para revisar.",
+    "context": "Se basa en las series completadas que registraste esta semana en {{routine}}. Usa estas sugerencias si pudiste controlar bien las últimas series.",
+    "error": "No se pudieron cargar tus series para esta revisión.",
+    "weight": "Subir peso",
+    "weightHint": "Usa el incremento más pequeño disponible y mantén el objetivo de repeticiones.",
+    "reps": "Subir repeticiones",
+    "repsHint": "Prueba una repetición más por serie con la misma carga.",
+    "hold": "Mantener",
+    "holdHint": "Repite los objetivos actuales hasta que los cumplas con series y cargas consistentes.",
+    "insufficient": "Faltan datos",
+    "insufficientHint": "Completa este ejercicio para que el coach pueda revisar tus objetivos actuales."
+  },
+  "trainingPlan": {
+    "setupHint": "Elige tu objetivo y el tiempo disponible. Ai-Coach usa tus mediciones guardadas y las observaciones de informes y texto libre para preparar un plan que puedes revisar.",
+    "minutes": "Minutos por sesión",
+    "review": "Revisa tu plan de entrenamiento",
+    "name": "Nombre del plan",
+    "rhythm": "{{days}} días por semana · {{minutes}} min por sesión",
+    "approve": "Aprobar y guardar",
+    "replace": "Cambiar ejercicio",
+    "replaceNamed": "Cambiar {{exercise}}",
+    "measurementTitle": "Mediciones usadas",
+    "sources": { "pdf": "Informe PDF", "text": "Mediciones en texto libre", "image": "Informe en imagen" },
+    "unspecifiedSource": "Fuente sin especificar",
+    "historicalReference": "Solo como referencia",
+    "measurementEmpty": "No hay mediciones recientes válidas. El borrador usa tu objetivo, equipo y tiempo disponible.",
+    "overTime": "La duración estimada de este día supera el tiempo que seleccionaste por sesión.",
+    "metrics": {
+      "weight_kg": "Peso", "body_fat_pct": "Grasa corporal", "lean_mass_kg": "Masa libre de grasa",
+      "skeletal_muscle_kg": "Músculo esquelético", "waist_cm": "Cintura"
+    }
+  }
+}

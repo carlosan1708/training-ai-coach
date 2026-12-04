@@ -2,6 +2,7 @@
   "environment": "production",
   "smtpHost": "smtp.gmail.com",
   "smtpPort": "587",
+  "smtpFrom": "REPLACE_WITH_VERIFIED_APPLICATION_SENDER",
   "adminEmail": "REPLACE_WITH_EXISTING_NOTIFICATION_RECIPIENT",
   "projectId": "ai-training-coach-6880b",
   "region": "us-central1",

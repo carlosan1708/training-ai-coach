@@ -420,6 +420,10 @@ export default function RoutineDetailPage() {
           </Button>
         </Stack>
 
+        {!progressView && routine.training_plan && <Stack direction="row" gap={1} flexWrap="wrap">
+          <Chip label={t(`onboarding.exercise.goalOptions.${routine.training_plan.goal}`)} />
+          <Chip label={t('trainingPlan.rhythm', { days: routine.training_plan.days_per_week, minutes: routine.training_plan.minutes_per_session })} />
+        </Stack>}
         {!progressView && routine.description && <Box component="details">
           <Box component="summary" sx={{ cursor: 'pointer', minHeight: 44, py: 1.25 }}>{t('routines.description')}</Box>
           <Typography variant="body2" color="text.secondary" sx={{ pt: 1 }}>{routine.description}</Typography>

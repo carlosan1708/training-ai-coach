@@ -25,7 +25,7 @@ export default function OnboardingWizard() {
   const storageKey = 'tac:onboarding:' + (currentUser?.uid || 'anonymous') + ':v2';
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<Partial<UserProfile>>(() => {
-    const language = i18n.language.startsWith('es') ? 'es' : 'en';
+    const language = existingProfile?.ui_language ?? (i18n.resolvedLanguage === 'en' ? 'en' : 'es');
     const initial: Partial<UserProfile> = {
       name: existingProfile?.name || currentUser?.displayName || '',
       training_goal: 'general', equipment: 'gym', training_days_per_week: 3, session_length_min: 45,
@@ -37,6 +37,9 @@ export default function OnboardingWizard() {
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  useEffect(() => {
+    if (draft.ui_language && i18n.resolvedLanguage !== draft.ui_language) void i18n.changeLanguage(draft.ui_language);
+  }, [draft.ui_language, i18n]);
   useEffect(() => {
     if (!currentUser) return;
     try { localStorage.setItem(storageKey, JSON.stringify(draft)); } catch { /* private browsing can disable storage */ }
@@ -55,7 +58,6 @@ export default function OnboardingWizard() {
     const payload = {
       ...draft, name: draft.name.trim(), onboarding_complete: true,
       created_at: existingProfile?.created_at ?? serverTimestamp(), updated_at: serverTimestamp(),
-      ui_language: (i18n.language.startsWith('es') ? 'es' : 'en') as UserProfile['ui_language'],
     };
     try {
       await setProfile(currentUser.uid, payload);
@@ -69,7 +71,9 @@ export default function OnboardingWizard() {
   const labels = ['redesign.onboarding.you', 'redesign.onboarding.rhythm', 'redesign.onboarding.coach'];
   return <Box sx={{ minHeight: '100dvh', bgcolor: '#f7f6fc' }}>
     <Container maxWidth="sm" sx={{ py: { xs: 2, sm: 4 } }}>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 4 }}><Stack direction="row" alignItems="center" spacing={1}><FitnessCenterRoundedIcon color="primary" /><Typography fontWeight={800}>{t('app.name')}</Typography></Stack><LanguageSwitcher /></Stack>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 4 }}><Stack direction="row" alignItems="center" spacing={1}><FitnessCenterRoundedIcon color="primary" /><Typography fontWeight={800}>{t('app.name')}</Typography></Stack><LanguageSwitcher onChange={language => setDraft(previous => ({ ...previous, ui_language: language,
+        response_language: previous.response_language === previous.ui_language ? language : previous.response_language,
+      }))} /></Stack>
       <Stack direction="row" gap={1} alignItems="center" sx={{ mb: 2 }}><Chip size="small" color="primary" label={t('redesign.onboarding.quickSetup')} /><Typography variant="caption" color="text.secondary">{t('redesign.onboarding.time')}</Typography></Stack>
       <Typography component="h1" variant="h4" sx={{ fontSize: { xs: '1.85rem', sm: '2.1rem' } }}>{t(labels[step])}</Typography>
       <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>{t('redesign.onboarding.stepHint' + (step + 1))}</Typography>

@@ -119,8 +119,8 @@ test('changing today to Friday swaps dated assignments and starts directly witho
   });
   await page.reload();
   const before = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb);
-  await page.getByRole('button', { name: 'Change day', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Change day', exact: true });
+  await page.getByRole('button', { name: 'Change workout', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Change workout', exact: true });
   await dialog.getByRole('combobox', { name: /^Training day/ }).click();
   await page.getByRole('option', { name: 'Friday strength', exact: true }).click();
   await expect(dialog.getByText('Train your choice today. Sunday strength moves to 2026-10-23 for this swap.', { exact: true })).toBeVisible();
@@ -163,6 +163,23 @@ test('changing today to Friday swaps dated assignments and starts directly witho
   const resumed = await page.evaluate(() => (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).sessions);
   expect(resumed.filter(session => session.status === 'active').map(session => session.id)).toEqual([active[0].id]);
   expect(resumed.filter(session => session.status === 'completed')).toEqual(before.sessions);
+});
+
+test('choosing another routine for today leaves the existing schedule and completed workouts intact', async ({ page }) => {
+  await seedSchedule(page);
+  const getDb = () => page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb);
+  const before = await getDb();
+  await page.getByRole('button', { name: 'Change workout', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Change workout', exact: true });
+  await dialog.getByRole('combobox', { name: /^Training day/ }).click();
+  await page.getByRole('option', { name: 'Newest unused plan', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Train today only' }).click();
+  await expect(page).toHaveURL(/\/routines\/newer-plan\/session\//);
+  const after = await getDb();
+  expect(after.routines).toEqual(before.routines);
+  expect(after.sessions.filter(session => session.status === 'completed')).toEqual(before.sessions);
+  expect(after.logs).toEqual(before.logs);
+  expect(after.sessions.find(session => session.status === 'active')).toMatchObject({ routine_id: 'newer-plan', date: SUNDAY, one_off: true });
 });
 
 test('a matching Sunday completion fulfills the scheduled workout', async ({ page }) => {
@@ -313,8 +330,8 @@ test('choosing another workout already scheduled today preserves both assignment
   });
   await page.reload();
   const before = await page.evaluate(() => (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).routines[1]);
-  await page.getByRole('button', { name: 'Change day', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Change day', exact: true });
+  await page.getByRole('button', { name: 'Change workout', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Change workout', exact: true });
   await dialog.getByRole('combobox', { name: /^Training day/ }).click();
   await page.getByRole('option', { name: 'Sunday strength', exact: true }).click();
   await expect(dialog.getByRole('button', { name: 'Swap and start', exact: true })).toHaveCount(0);

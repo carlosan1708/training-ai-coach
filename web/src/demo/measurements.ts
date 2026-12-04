@@ -3,6 +3,7 @@ import { isDateKey, localDateKey, shiftDateKey } from '../lib/dates';
 import i18n from '../i18n';
 import { measurementSourceKey, metricTrendPoints } from '../lib/measurementTrends';
 import type { FactualProgressDigest, MeasurementDraft, MeasurementEntry, MeasurementJob, MeasurementMetric, MeasurementSaveResult, MeasurementSectionData, MeasurementWorkspaceData, MeasurementWorkspaceRequest, ProgressInsight } from '../types/measurement';
+import type { TrainingPlanMeasurement, TrainingPlanMeasurementSource } from '../types/routine';
 
 export const MEASUREMENT_DEMO_KEY = 'tac_demo_measurements_v1';
 interface DemoState {
@@ -69,6 +70,45 @@ function allEntries(state: DemoState, logLimit = 500): MeasurementEntry[] {
   return [...state.entries, ...legacyEntries(logLimit).filter(entry => !state.removed.includes(entry.id!) && !canonical.has(entry.id))]
     .map(entry => { const cached = state.summaries?.[entry.id!]; return cached?.hash === entryHash(entry) ? { ...entry, summary: cached.summary, summary_status: 'ready' } : entry; })
     .sort((a, b) => (b.measured_at ?? '').localeCompare(a.measured_at ?? '') || (b.id ?? '').localeCompare(a.id ?? ''));
+}
+
+export function getTrainingPlanMeasurements(): TrainingPlanMeasurement[] {
+  const today = localDateKey();
+  const cutoff = shiftDateKey(today, -90);
+  const units: Record<string, string> = { weight_kg: 'kg', body_fat_pct: '%', lean_mass_kg: 'kg', skeletal_muscle_kg: 'kg', waist_cm: 'cm' };
+  const latest = new Map<string, TrainingPlanMeasurement>();
+  for (const entry of allEntries(read())) {
+    const date = entry.measured_at;
+    if (!date || !isDateKey(date) || date < cutoff || date > today) continue;
+    for (const { key, unit, value } of entry.metrics) {
+      if (units[key] === unit && !latest.has(key) && Number.isFinite(value) && value > 0) {
+        latest.set(key, { key, unit, value, measured_at: date, method: entry.method });
+      }
+    }
+  }
+  return [...latest.values()];
+}
+
+export function getTrainingPlanMeasurementSources(): TrainingPlanMeasurementSource[] {
+  const today = localDateKey();
+  const cutoff = shiftDateKey(today, -90);
+  const units: Record<string, string> = { weight_kg: 'kg', body_fat_pct: '%', lean_mass_kg: 'kg', skeletal_muscle_kg: 'kg', waist_cm: 'cm',
+    body_fat_kg: 'kg', muscle_mass_kg: 'kg', muscle_mass_pct: '%', skeletal_muscle_pct: '%', height_cm: 'cm', hips_cm: 'cm', chest_cm: 'cm',
+    relaxed_arm_cm: 'cm', tensed_arm_cm: 'cm', arms_cm: 'cm', thighs_cm: 'cm', calf_cm: 'cm' };
+  const sources: TrainingPlanMeasurementSource[] = [];
+  for (const entry of allEntries(read())) {
+    const path = (entry.source_storage_path ?? entry.storage_path ?? entry.source_download_url ?? entry.original_url ?? '').split('?')[0];
+    const kind = entry.source_import_kind ?? (/\.pdf$/i.test(path) ? 'pdf' : /\.(jpe?g|png|webp)$/i.test(path) ? 'image'
+      : entry.import_id && !path ? 'text' : null);
+    const date = entry.measured_at && isDateKey(entry.measured_at) ? entry.measured_at : null;
+    if (!kind || (date && date > today) || sources.filter(source => source.kind === kind).length >= 3) continue;
+    const metrics = entry.metrics.filter(({ key, unit, value }) => units[key] === unit && Number.isFinite(value) && value > 0)
+      .map(({ key, unit, value }) => ({ key, unit, value }));
+    const notes = entry.notes?.trim().slice(0, 500) ?? '';
+    if (metrics.length || notes) sources.push({ kind, source_name: entry.source_name, method: entry.method, measured_at: date,
+      reference_only: !date || date < cutoff, metrics, notes });
+  }
+  return sources;
 }
 
 function trackingContext(entries: MeasurementEntry[]): NonNullable<ProgressInsight['tracking_context']> {
@@ -326,16 +366,25 @@ function normalizeTextMetric(label: string, value: number, unit: string): Measur
 export async function parseImport(input: { storagePath?: string; text?: string }): Promise<MeasurementDraft> {
   await new Promise(resolve => setTimeout(resolve, 400));
   const importId = id();
-  if (!input.text) return { import_id: importId, status: 'review', warnings: ['Demo extraction uses simulated values. Your original file stays in this browser.'], entries: [{ measured_at: null, source_name: 'Demo scale', method: 'bia', metrics: [metric('weight_kg', 'Weight', 78.2, 'kg'), metric('body_fat_pct', 'Body fat', 19.4, '%'), metric('skeletal_muscle_kg', 'Skeletal muscle', 34.8, 'kg')] }] };
+  if (!input.text) return { import_id: importId, status: 'review', warnings: ['Demo extraction uses simulated values. Your original file stays in this browser.'], entries: [{ measured_at: null, source_name: 'Demo scale', method: 'bia', source_import_kind: /\.pdf$/i.test(input.storagePath ?? '') ? 'pdf' : 'image', metrics: [metric('weight_kg', 'Weight', 78.2, 'kg'), metric('body_fat_pct', 'Body fat', 19.4, '%'), metric('skeletal_muscle_kg', 'Skeletal muscle', 34.8, 'kg')] }] };
   const text = input.text.trim();
   const entries: MeasurementEntry[] = [];
   let measuredAt: string | null = null;
   let metrics: MeasurementMetric[] = [];
-  const flush = () => { if (metrics.length) entries.push({ measured_at: measuredAt, source_name: 'Pasted report', method: 'unknown', metrics }); metrics = []; };
-  for (const line of text.split(/[\n;]/)) {
+  let notes: string[] = [];
+  const flush = () => {
+    if (metrics.length) entries.push({ measured_at: measuredAt, source_name: spanish() ? 'Mediciones escritas' : 'Written measurements',
+      method: 'unknown', source_import_kind: 'text', notes: notes.join('\n'), metrics });
+    metrics = []; notes = [];
+  };
+  for (const line of text.split(/[\n;]|,(?!\d)|\.(?=\s|$)/)) {
     const reportDate = line.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0];
-    if (reportDate) { flush(); measuredAt = reportDate; continue; }
-    const match = line.trim().match(/^([^\d:=]+?)\s*[:=]\s*(-?\d+(?:[.,]\d+)?)\s*([a-zA-Z%][a-zA-Z0-9/%²]*)?\s*$/i);
+    if (reportDate) { flush(); measuredAt = reportDate; }
+    const reading = (reportDate ? line.split(reportDate)[1] : line).trim().replace(/^[:–-]\s*/, '');
+    const note = reading.match(/^(?:notas?|notes?)\s*:\s*(.+)$/i);
+    if (note) { notes.push(note[1]); continue; }
+    const match = reading.match(/^([^\d:=]+?)\s*[:=]\s*(-?\d+(?:[.,]\d+)?)\s*([a-zA-Z%][a-zA-Z0-9/%²]*)?\s*$/i)
+      ?? reading.match(/^(?:(?:mi|my)\s+)?(peso|weight|cintura|waist|grasa corporal|body fat|masa muscular|muscle mass)\s*(?:(?:es(?: de)?|de|mide|is|of)\s*)?(-?\d+(?:[.,]\d+)?)\s*(kg|lb|lbs|cm|in|%)\s*$/i);
     if (match) metrics.push(normalizeTextMetric(match[1].trim(), Number(match[2].replace(',', '.')), match[3]?.toLowerCase() ?? ''));
   }
   flush();

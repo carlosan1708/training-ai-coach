@@ -13,6 +13,7 @@ import { normalizeRoutine } from '../lib/routine';
 import { carryExerciseNotes, carrySessionDefaults, rememberSessionDefaults, rollbackSessionDefaults } from '../lib/exerciseDefaults';
 import { buildCompletionChanges, exerciseTargetsChanged } from '../lib/sessionCompletion';
 import { compareWorkoutSessionsNewestFirst } from '../lib/sessionOrder';
+import { workoutSwapOverrides } from '../lib/trainingSchedule';
 import type { WeightUnit } from '../lib/units';
 import { buildEditedSessionLog, buildEditedSessionRoutine, buildWorkoutSessionEdit } from '../lib/sessionHistoryChanges';
 import { assertWorkoutAdditionsPreserved, buildWorkoutExerciseAddition, buildWorkoutExerciseSubstitutionChanges, exercisesWithChangedDefaults, prepareWorkoutExerciseAddition } from '../lib/workoutExerciseAddition';
@@ -96,9 +97,9 @@ export const getRoutines = (): Routine[] => read().routines ?? [];
 export const getRoutine = (id: string): Routine | null =>
   getRoutines().find((r) => r.id === id) ?? null;
 
-export const addRoutine = (data: Omit<Routine, 'id' | 'created_at' | 'updated_at'>): string => {
+export const addRoutine = (data: Omit<Routine, 'id' | 'created_at' | 'updated_at'>, id = newId()): string => {
   const db = read();
-  const id = newId();
+  if (db.routines?.some(routine => routine.id === id)) return id;
   db.routines = [{ ...data, id, created_at: Date.now(), updated_at: Date.now() }, ...(db.routines ?? [])];
   write(db);
   return id;
@@ -134,7 +135,7 @@ export const getRoutineSessions = (routineId: string, max = 30): WorkoutSession[
     .sort(compareWorkoutSessionsNewestFirst)
     .slice(0, max);
 
-export const addWorkoutSession = (data: Omit<WorkoutSession, 'id' | 'started_at'>, startedAtMs = Date.now()): string => {
+export const addWorkoutSession = (data: Omit<WorkoutSession, 'id' | 'started_at'>, startedAtMs = Date.now(), swap?: { displacedDayId?: string }): string => {
   const db = read();
   const id = newId();
   let session: WorkoutSession = { ...data, id, started_at: startedAtMs };
@@ -146,6 +147,13 @@ export const addWorkoutSession = (data: Omit<WorkoutSession, 'id' | 'started_at'
     session = { ...session, ...rememberSessionDefaults(routine, session, now) };
     return { ...routine, ...defaults, updated_at: now };
   });
+  if (swap) {
+    const routine = db.routines.find(candidate => candidate.id === data.routine_id);
+    if (!routine) throw new Error('Routine unavailable');
+    const overrides = workoutSwapOverrides(normalizeRoutine(routine), data.date, data.day_id, swap.displacedDayId);
+    if (overrides) db.routines = db.routines.map(candidate => candidate.id === routine.id
+      ? { ...candidate, schedule_overrides: overrides, updated_at: Date.now() } : candidate);
+  }
   db.sessions = [session, ...(db.sessions ?? [])];
   write(db);
   return id;

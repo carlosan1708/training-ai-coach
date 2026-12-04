@@ -7,10 +7,16 @@ async function openOwnerSpace(page: Page) {
   await page.goto('/admin');
   await expect(page.getByRole('heading', { name: 'A stronger community' })).toBeVisible();
 }
-async function invite(page: Page, email: string) {
+async function invite(page: Page, email: string, language = 'English') {
   await page.getByRole('button', { name: 'Invite someone', exact: true }).first().click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Email address', { exact: true }).fill(email);
+  const picker = dialog.getByRole('combobox', { name: 'Invitation language' });
+  await expect(picker).toHaveText('Español');
+  if (language === 'English') {
+    await picker.click();
+    await page.getByRole('option', { name: language }).click();
+  }
   await dialog.getByRole('button', { name: 'Create & send invitation' }).click();
   const field = dialog.getByLabel('Private invitation link');
   await expect(field).toBeVisible();
@@ -58,6 +64,15 @@ test('a matching signed-in account can accept its invitation', async ({ page }) 
   await expect(page).toHaveURL(/\/invite$/);
   await page.getByRole('button', { name: "Let's get started" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
+});
+
+test('a Spanish invitation opens its welcome in Spanish for an English browser', async ({ page }) => {
+  await openOwnerSpace(page);
+  const link = await invite(page, 'demo@training-ai-coach.app', 'Español');
+  expect(new URLSearchParams(new URL(link).hash.slice(1)).get('lang')).toBe('es');
+  await page.goto(link);
+  await expect(page.getByRole('heading', { name: 'Ya estás dentro. Vamos paso a paso.' })).toBeVisible();
+  await expect(page).toHaveURL(/\/invite$/);
 });
 
 test('wrong-email invitation explains how to switch accounts', async ({ page }) => {

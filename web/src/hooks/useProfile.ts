@@ -8,6 +8,7 @@ import type { UserProfile } from '../types/user';
 import { useAccessStore } from '../store/accessStore';
 import { isDemoMode, DEMO_UID } from '../demo';
 import * as demoDb from '../demo/db';
+import i18n from '../i18n';
 
 export const useProfileListener = () => {
   const { currentUser } = useAuthStore();
@@ -52,7 +53,10 @@ export const useProfileListener = () => {
       if (isOwner || status === 'approved') {
         setProfileLoading(true);
         unsubProfile = onSnapshot(doc(db, 'users', uid, 'profile', 'data'), profile => {
-          setProfile(profile.exists() ? profile.data() as UserProfile : null, uid);
+          const saved = profile.exists() ? profile.data() as UserProfile : null;
+          if (saved && (saved.ui_language === 'es' || saved.ui_language === 'en')
+            && i18n.resolvedLanguage !== saved.ui_language) void i18n.changeLanguage(saved.ui_language);
+          setProfile(saved, uid);
           setProfileLoading(false);
         }, () => { setProfile(null, uid); setProfileLoading(false); });
       } else {

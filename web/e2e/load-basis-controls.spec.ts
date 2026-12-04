@@ -140,6 +140,7 @@ test('generated exercises retain the AI recording convention when saved', async 
   await page.goto('/routines');
   await page.getByRole('button', { name: 'Generate with AI', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Generate', exact: true }).click();
+  await page.getByRole('button', { name: 'Approve and save', exact: true }).click();
   await page.waitForURL(/\/routines\/[^/]+$/);
   const db = await readDb(page);
   const generated = db.routines.find(routine => routine.name === 'AI Full Body Express')!;

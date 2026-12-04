@@ -2,6 +2,7 @@
 
 import copy
 import inspect
+import io
 import json
 import os
 import sys
@@ -496,6 +497,33 @@ class MeasurementJobTests(unittest.TestCase):
             second = api._mutation("u", self.db, {"entries": reparsed["entries"], "importId": reparsed["import_id"], "requestId": "import-save-second"})
         self.assertNotEqual(first["entry_ids"], second["entry_ids"])
         self.assertIn(f"users/u/measurement_entries/{second['entry_ids'][0]}", self.db.docs)
+
+    def test_pdf_and_free_text_keep_separate_source_types_after_confirmation(self):
+        from pypdf import PdfWriter
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=200)
+        file = io.BytesIO()
+        writer.write(file)
+        raw = file.getvalue()
+        blob = SimpleNamespace(size=len(raw), content_type="application/pdf", generation="1",
+                               reload=lambda: None, download_as_bytes=lambda **kwargs: raw)
+        path = "users/u/measurement_imports/synthetic.pdf"
+        text = "El 2026-10-17 pesé 79 kg, con la misma báscula después de entrenar."
+        with patch.object(api, "require_approved", return_value="u"), patch.object(api.fs, "client", return_value=self.db), \
+             patch.object(api.storage, "bucket", return_value=SimpleNamespace(blob=lambda _: blob)), \
+             patch.object(api, "mock_enabled", return_value=False), \
+             patch.object(api, "respond", side_effect=[{"entries": [observation(80)], "warnings": []},
+                 {"entries": [{**observation(79), "notes": "Medición después de entrenar."}], "warnings": []}]) as model:
+            pdf_draft = inspect.unwrap(api.parse_measurement_import)(SimpleNamespace(data={"storagePath": path}))
+            text_draft = inspect.unwrap(api.parse_measurement_import)(SimpleNamespace(data={"text": text}))
+        self.assertEqual(model.call_args_list[0].args[0][1]["content"][0]["type"], "input_file")
+        self.assertEqual(model.call_args_list[1].args[0][1]["content"][0]["text"], text)
+        for kind, draft, expected_path in (("pdf", pdf_draft, path), ("text", text_draft, None)):
+            saved = api._mutation("u", self.db, {"entries": draft["entries"], "importId": draft["import_id"], "requestId": f"tested-{kind}-source"})
+            entry = self.db.docs[f"users/u/measurement_entries/{saved['entry_ids'][0]}"]
+            self.assertEqual(entry["source_import_kind"], kind)
+            self.assertEqual(entry["storage_path"], expected_path)
+        self.assertEqual(len(api.load_measurement_entries("u", self.db)), 2)
 
     def test_old_contextual_entry_summaries_cannot_retain_deleted_other_facts(self):
         first = self.save(80, "summary-source-a")

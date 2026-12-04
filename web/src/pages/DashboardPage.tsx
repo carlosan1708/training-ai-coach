@@ -14,13 +14,14 @@ import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
 import { useProfileStore } from '../store/profileStore';
 import { useAuthStore } from '../store/authStore';
 import { useDailyLog } from '../hooks/useDailyLog';
-import { getActiveWorkoutSessions, getRoutines, getWorkoutSessions, updateRoutine } from '../firebase/firestore';
+import { getActiveWorkoutSessions, getRoutines, getWorkoutSessions } from '../firebase/firestore';
 import { localDateKey, shiftDateKey } from '../lib/dates';
 import { compareWorkoutSessionsNewestFirst } from '../lib/sessionOrder';
 import { buildWorkoutDaySwap, getScheduledWorkouts, hasRoutineSchedule, selectTrainingRoutine, workoutMatchesSession } from '../lib/trainingSchedule';
 import { startSavedWorkout } from '../lib/startWorkout';
 import type { Routine, RoutineDay, WorkoutSession } from '../types/routine';
 import WeeklyReportCard from '../components/dashboard/WeeklyReportCard';
+import WeeklyProgressionCard from '../components/dashboard/WeeklyProgressionCard';
 import GoalForecastCard from '../components/dashboard/GoalForecastCard';
 import NutritionCard from '../components/dashboard/NutritionCard';
 
@@ -34,7 +35,7 @@ export default function DashboardPage() {
   const startLock = useRef(false);
   const [startError, setStartError] = useState(false);
   const [chooseDayOpen, setChooseDayOpen] = useState(false);
-  const [chosenDayId, setChosenDayId] = useState('');
+  const [chosenWorkoutKey, setChosenWorkoutKey] = useState('');
   const { log } = useDailyLog(today);
   const [activity, setActivity] = useState<{ uid?: string; sessions: WorkoutSession[]; routines: Routine[]; failed: boolean }>({ sessions: [], routines: [], failed: false });
   const loading = activity.uid !== uid;
@@ -84,14 +85,22 @@ export default function DashboardPage() {
   const dateLabel = new Intl.DateTimeFormat(locale, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(today + 'T12:00:00'));
   const routinePath = (routine: Routine, dayId?: string) => '/routines/' + encodeURIComponent(routine.id)
     + (dayId ? '?day=' + encodeURIComponent(dayId) : '');
+  const workoutChoices = [nextRoutine, ...activity.routines.filter(routine => routine.id !== nextRoutine?.id)]
+    .flatMap<{ routine: Routine; day?: RoutineDay; key: string }>(routine => {
+      if (!routine) return [];
+      if (routine.days?.length) return routine.days.filter(day => day.exercises.length)
+        .map(day => ({ routine, day, key: `${routine.id}/${day.id}` }));
+      return routine.exercises.length ? [{ routine, day: undefined, key: `${routine.id}/` }] : [];
+    });
   const chooseDay = () => {
-    setChosenDayId(todayWorkout?.day?.id ?? nextRoutine?.days?.find(day => day.exercises.length)?.id ?? '');
+    setChosenWorkoutKey(workoutChoices.find(choice => choice.routine.id === nextRoutine?.id
+      && choice.day?.id === todayWorkout?.day?.id)?.key ?? workoutChoices[0]?.key ?? '');
     setStartError(false);
     setChooseDayOpen(true);
   };
-  const beginWorkout = async (routine: Routine, day?: RoutineDay) => {
+  const beginWorkout = async (routine: Routine, day?: RoutineDay, options?: Parameters<typeof startSavedWorkout>[4]) => {
     if (!uid) return;
-    const sessionId = await startSavedWorkout(uid, routine, day, profile);
+    const sessionId = await startSavedWorkout(uid, routine, day, profile, options);
     navigate('/routines/' + encodeURIComponent(routine.id) + '/session/' + encodeURIComponent(sessionId));
   };
   const quickStart = async (routine: Routine, day?: RoutineDay) => {
@@ -103,33 +112,33 @@ export default function DashboardPage() {
   };
   const openTraining = () => {
     if (active) { navigate('/routines/' + active.routine_id + '/session/' + active.id); return; }
-    if (!nextRoutine) { navigate('/routines'); return; }
+    if (!nextRoutine || !workoutChoices.length) { navigate('/routines'); return; }
     if (scheduled.length && !pending.length) { navigate(routinePath(nextRoutine, todayWorkout?.day?.id)); return; }
-    if (!todayWorkout && nextRoutine.days?.length) { chooseDay(); return; }
+    if ((!todayWorkout && nextRoutine.days?.length) || !workoutChoices.some(choice => choice.routine.id === nextRoutine.id)) { chooseDay(); return; }
     void quickStart(nextRoutine, todayWorkout?.day);
   };
-  const chosenDay = nextRoutine?.days?.find(day => day.id === chosenDayId);
-  const swap = nextRoutine && chosenDay?.exercises.length && !scheduled.some(workout => workout.day?.id === chosenDay.id)
-    ? buildWorkoutDaySwap(nextRoutine, today, chosenDay.id, pending[0]?.day?.id) : undefined;
-  const confirmDay = async () => {
-    if (!uid || !nextRoutine || !chosenDay || startLock.current) return;
+  const chosenWorkout = workoutChoices.find(choice => choice.key === chosenWorkoutKey);
+  const chosenDay = chosenWorkout?.day;
+  const displacedDay = pending[0]?.day;
+  const swap = nextRoutine && chosenWorkout?.routine.id === nextRoutine.id && chosenDay
+    && !scheduled.some(workout => workout.day?.id === chosenDay.id)
+    && !sessions.some(session => session.status === 'active' && workoutMatchesSession(chosenWorkout, session))
+    ? buildWorkoutDaySwap(nextRoutine, today, chosenDay.id, displacedDay?.id) : undefined;
+  const confirmDay = async (updateSchedule: boolean) => {
+    if (!uid || !chosenWorkout || startLock.current) return;
     startLock.current = true; setStarting(true); setStartError(false);
     try {
-      let routine = nextRoutine;
-      if (swap) {
-        await updateRoutine(uid, routine.id, { schedule_overrides: swap.overrides });
-        routine = { ...routine, schedule_overrides: swap.overrides };
-        const updated = routine;
-        setActivity(previous => previous.uid === uid ? { ...previous, routines: previous.routines.map(item => item.id === updated.id ? updated : item) } : previous);
-      }
-      await beginWorkout(routine, chosenDay);
+      await beginWorkout(chosenWorkout.routine, chosenDay, {
+        oneOff: chosenWorkout.routine.id !== nextRoutine?.id,
+        swap: updateSchedule && swap?.fromDate ? { displacedDayId: displacedDay?.id } : undefined,
+      });
       setChooseDayOpen(false);
     } catch { setStartError(true); }
     finally { startLock.current = false; setStarting(false); }
   };
-  const actionKey = active ? 'routines.resumeSession' : !nextRoutine ? 'schedule.chooseRoutine'
+  const actionKey = active ? 'routines.resumeSession' : !workoutChoices.length ? 'schedule.chooseRoutine'
     : scheduled.length && !pending.length ? 'schedule.viewRoutine'
-    : !todayWorkout && nextRoutine.days?.length ? 'schedule.chooseDay' : 'dashboard.startWorkout';
+    : !todayWorkout && nextRoutine?.days?.length ? 'schedule.chooseDay' : 'dashboard.startWorkout';
 
   return <Container maxWidth="lg" sx={{ py: { xs: 3, md: 4 }, px: { xs: 2, sm: 3, md: 4 } }}>
     <Stack spacing={{ xs: 3, md: 3.5 }}>
@@ -160,7 +169,7 @@ export default function DashboardPage() {
               <Typography variant="body2" sx={{ color: '#eee3ff', maxWidth: 380, mb: 2.5 }}>{t(hintKey)}</Typography>
               <Stack direction="row" gap={1} flexWrap="wrap">
                 <Button onClick={openTraining} variant="contained" color="inherit" disabled={loading || starting} startIcon={<PlayArrowRoundedIcon />} sx={{ bgcolor: '#fff', color: 'primary.dark', '&:hover': { bgcolor: '#f0e7ff' } }}>{t(starting ? 'routines.startingSession' : actionKey)}</Button>
-                {!!nextRoutine?.days?.length && <Button color="inherit" variant="outlined" onClick={chooseDay} disabled={starting} sx={{ bgcolor: 'transparent', color: '#fff', borderColor: '#ffffff80', '&:hover': { bgcolor: '#ffffff10', borderColor: '#fff' }, '&.Mui-focusVisible': { outline: '2px solid #fff', outlineOffset: 3 } }}>{t('schedule.changeDay')}</Button>}
+                {!!workoutChoices.length && (!!active || workoutChoices.length > 1 || !!scheduled.length) && <Button color="inherit" variant="outlined" onClick={chooseDay} disabled={starting} sx={{ bgcolor: 'transparent', color: '#fff', borderColor: '#ffffff80', '&:hover': { bgcolor: '#ffffff10', borderColor: '#fff' }, '&.Mui-focusVisible': { outline: '2px solid #fff', outlineOffset: 3 } }}>{t('schedule.changeDay')}</Button>}
               </Stack>
             </CardContent>
           </Card>
@@ -237,24 +246,31 @@ export default function DashboardPage() {
         </Grid>
       </Box>
       <Box><Typography component="h2" variant="h6" sx={{ mb: 1.5 }}>{t('redesign.today.insights')}</Typography>
-        <Grid container spacing={2.5}><Grid size={{ xs: 12, md: 6 }}><Stack spacing={2.5}><GoalForecastCard /><NutritionCard /></Stack></Grid><Grid size={{ xs: 12, md: 6 }}><WeeklyReportCard /></Grid></Grid>
+        <Grid container spacing={2.5}><Grid size={{ xs: 12, md: 6 }}><Stack spacing={2.5}><GoalForecastCard /><NutritionCard /></Stack></Grid><Grid size={{ xs: 12, md: 6 }}><Stack spacing={2.5}>
+          {uid && nextRoutine && <WeeklyProgressionCard uid={uid} routine={nextRoutine} today={today} />}
+          <WeeklyReportCard />
+        </Stack></Grid></Grid>
       </Box>
     </Stack>
     <Dialog open={chooseDayOpen} onClose={() => !starting && setChooseDayOpen(false)} fullWidth maxWidth="xs" aria-labelledby="choose-training-day-title">
       <DialogTitle id="choose-training-day-title">{t('schedule.changeDay')}</DialogTitle>
       <DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
-        <TextField select fullWidth label={t('routines.trainingDay')} value={chosenDayId} disabled={starting}
-          onChange={event => setChosenDayId(event.target.value)}>
-          {nextRoutine?.days?.map(day => <MenuItem key={day.id} value={day.id} disabled={!day.exercises.length}>{day.name}</MenuItem>)}
+        <TextField select fullWidth label={t('routines.trainingDay')} value={chosenWorkout?.key ?? ''} disabled={starting}
+          onChange={event => setChosenWorkoutKey(event.target.value)}>
+          {workoutChoices.map(({ routine, day, key }) => <MenuItem key={key} value={key} sx={{ whiteSpace: 'normal' }}>
+            {day ? routine.id === nextRoutine?.id ? day.name : `${routine.name} · ${day.name}` : routine.name}
+          </MenuItem>)}
         </TextField>
-        <Typography variant="body2" color="text.secondary">{t(swap && pending[0]?.day ? swap.fromDate ? 'schedule.swapHint' : 'schedule.extraDayHint' : 'schedule.chooseDayHint', {
-          day: pending[0]?.day?.name, date: swap?.fromDate,
-        })}</Typography>
+        {swap?.fromDate && <Typography variant="body2" color="text.secondary">{t(displacedDay ? 'schedule.swapHint' : 'schedule.moveHint', {
+          day: displacedDay?.name, date: swap.fromDate,
+        })}</Typography>}
         {startError && <Alert severity="error">{t('schedule.startError')}</Alert>}
       </Stack></DialogContent>
       <DialogActions><Button disabled={starting} onClick={() => setChooseDayOpen(false)}>{t('common.cancel')}</Button>
-        <Button variant="contained" disabled={starting || !chosenDay?.exercises.length} onClick={() => { void confirmDay(); }}>
-          {t(starting ? 'routines.startingSession' : swap?.fromDate ? 'schedule.swapAndStart' : 'dashboard.startWorkout')}
+        {swap?.fromDate && <Button disabled={starting} onClick={() => { void confirmDay(true); }}>{t('schedule.swapAndStart')}</Button>}
+        <Button variant="contained" disabled={starting || !chosenWorkout} onClick={() => { void confirmDay(false); }}>
+          {t(starting ? 'routines.startingSession' : swap?.fromDate || chosenWorkout?.routine.id !== nextRoutine?.id
+            ? 'schedule.startTodayOnly' : 'dashboard.startWorkout')}
         </Button></DialogActions>
     </Dialog>
   </Container>;

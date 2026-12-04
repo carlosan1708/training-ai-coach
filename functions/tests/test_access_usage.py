@@ -1,12 +1,14 @@
 """Offline authorization, token lifecycle, and telemetry transaction tests."""
 import copy
 import inspect
+import smtplib
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import access_api
@@ -115,6 +117,7 @@ class AccessTests(unittest.TestCase):
         self.db.data["user_status/alice"] = {"status": "pending"}
         self.assertEqual(self.invoke(access_api.accept_invitation, request(data={"token": token}))["status"], "approved")
         self.assertEqual(self.db.data[f"invitations/{invite_id}"]["accepted_by"], "alice")
+        self.assertEqual(self.db.data["users/alice/profile/data"], {"ui_language": "es", "response_language": "es"})
         self.assertEqual(self.invoke(access_api.accept_invitation, request(data={"token": token}))["status"], "approved")
         with self.assertRaises(https_fn.HttpsError): self.invoke(access_api.accept_invitation, request(uid="other-alice", data={"token": token}))
 
@@ -122,31 +125,94 @@ class AccessTests(unittest.TestCase):
         self.db.data["admins/alice"] = {}
         with patch.object(access_api, "APP_BASE_URL", SimpleNamespace(value="https://qa.example.test")), patch.object(access_api, "APP_ENV", SimpleNamespace(value="qa")), patch.object(access_api.smtplib, "SMTP") as smtp:
             result = access_api._issue(request(data={"email": "FRIEND@example.test"}))
-        token = result["link"].split("#token=")[1]
+        fragment = parse_qs(urlparse(result["link"]).fragment)
+        token = fragment["token"][0]
         stored = self.db.data[f"invitations/{result['invitation']['id']}"]
         self.assertEqual(stored["token_hash"], access_api._digest(token))
         self.assertNotIn(token, repr(self.db.data))
         self.assertEqual(result["delivery"], "captured")
+        self.assertEqual(fragment["lang"], ["es"])
+        self.assertEqual(stored["language"], "es")
         smtp.assert_not_called()
 
     def test_resend_rotates_token_and_revoke_prevents_acceptance(self):
         self.db.data["admins/alice"] = {}
         with patch.object(access_api, "APP_BASE_URL", SimpleNamespace(value="https://qa.example.test")), patch.object(access_api, "APP_ENV", SimpleNamespace(value="qa")):
-            first = access_api._issue(request(data={"email": "alice@example.test"}))
+            first = access_api._issue(request(data={"email": "alice@example.test", "language": "en"}))
             second = access_api._issue(request(), first["invitation"]["id"])
         self.assertNotEqual(first["link"], second["link"])
-        with self.assertRaises(https_fn.HttpsError): self.invoke(access_api.accept_invitation, request(data={"token": first["link"].split("#token=")[1]}))
+        first_fragment, second_fragment = [parse_qs(urlparse(result["link"]).fragment) for result in (first, second)]
+        self.assertEqual(second_fragment["lang"], ["en"])
+        with self.assertRaises(https_fn.HttpsError): self.invoke(access_api.accept_invitation, request(data={"token": first_fragment["token"][0]}))
         self.invoke(access_api.revoke_invitation, request(data={"invitationId": first["invitation"]["id"]}))
-        with self.assertRaises(https_fn.HttpsError): self.invoke(access_api.accept_invitation, request(data={"token": second["link"].split("#token=")[1]}))
+        with self.assertRaises(https_fn.HttpsError): self.invoke(access_api.accept_invitation, request(data={"token": second_fragment["token"][0]}))
 
     def test_delivery_uses_the_exact_copy_link_without_real_smtp(self):
         link = "https://app.example.test/invite#token=synthetic-token"
-        with patch.object(access_api, "APP_ENV", SimpleNamespace(value="production")), patch.object(access_api, "SMTP_USER", SimpleNamespace(value="sender@example.test")), patch.object(access_api, "SMTP_PASSWORD", SimpleNamespace(value="synthetic-password")), patch.object(access_api.smtplib, "SMTP") as smtp:
-            result = access_api._deliver(self.db, "invite-id", "alice@example.test", link)
+        with patch.object(access_api, "APP_ENV", SimpleNamespace(value="production")), patch.object(access_api, "SMTP_USER", SimpleNamespace(value="sender@example.test")), patch.object(access_api, "SMTP_FROM", SimpleNamespace(value="sender@example.test")), patch.object(access_api, "SMTP_PASSWORD", SimpleNamespace(value="synthetic-password")), patch.object(access_api.smtplib, "SMTP") as smtp:
+            result = access_api._deliver(self.db, "invite-id", "alice@example.test", link, "es")
             message = smtp.return_value.__enter__.return_value.send_message.call_args.args[0]
         self.assertEqual(result, "sent")
         self.assertIn(link, message.get_content())
         self.assertEqual(message["To"], "alice@example.test")
+        self.assertIn("Te invitamos", message["Subject"])
+
+    def test_gmail_password_formatting_and_auth_rejection_do_not_leak_private_data(self):
+        url = "https://app.example.test/invite#token=synthetic-private-token"
+        recipient = "invitee@example.test"
+        password = "fake\u00a0test\u202fonly\u00a0pass"
+        for host, expected in (("smtp.gmail.com", "faketestonlypass"), ("smtp.example.test", password)):
+            with self.subTest(host=host), patch.object(access_api, "APP_ENV", SimpleNamespace(value="production")), \
+                 patch.object(access_api, "SMTP_HOST", SimpleNamespace(value=host)), \
+                 patch.object(access_api, "SMTP_USER", SimpleNamespace(value="sender@example.test")), \
+                 patch.object(access_api, "SMTP_FROM", SimpleNamespace(value="sender@example.test")), \
+                 patch.object(access_api, "SMTP_PASSWORD", SimpleNamespace(value=password)), \
+                 patch.object(access_api.smtplib, "SMTP") as smtp, self.assertLogs("lib.smtp_delivery", "WARNING") as logs:
+                server = smtp.return_value.__enter__.return_value
+                server.login.side_effect = smtplib.SMTPAuthenticationError(535, f"{recipient} {url}".encode())
+                self.assertEqual(access_api._deliver(self.db, "invite-id", recipient, url, "es"), "failed")
+                server.login.assert_called_once_with("sender@example.test", expected)
+                server.send_message.assert_not_called()
+            logged = "\n".join(logs.output)
+            self.assertIn("smtp_code=535", logged)
+            self.assertNotIn(recipient, logged)
+            self.assertNotIn(url, logged)
+            self.assertNotIn(password, logged)
+
+    def test_invitation_uses_the_dedicated_sender_when_the_smtp_login_is_not_an_email(self):
+        with patch.object(access_api, "APP_ENV", SimpleNamespace(value="production")), \
+             patch.object(access_api, "SMTP_HOST", SimpleNamespace(value="smtp.example.test")), \
+             patch.object(access_api, "SMTP_USER", SimpleNamespace(value="service-login")), \
+             patch.object(access_api, "SMTP_FROM", SimpleNamespace(value="invitations@coach.example.test")), \
+             patch.object(access_api, "SMTP_PASSWORD", SimpleNamespace(value="synthetic-provider-credential")), \
+             patch.object(access_api.smtplib, "SMTP") as smtp:
+            result = access_api._deliver(self.db, "invite-id", "invitee@example.test", "https://app.example.test/invite", "es")
+        self.assertEqual(result, "sent")
+        server = smtp.return_value.__enter__.return_value
+        server.login.assert_called_once_with("service-login", "synthetic-provider-credential")
+        self.assertEqual(server.send_message.call_args.args[0]["From"], "invitations@coach.example.test")
+
+    def test_unconfigured_sender_skips_the_connection(self):
+        with patch.object(access_api, "APP_ENV", SimpleNamespace(value="production")), \
+             patch.object(access_api, "SMTP_USER", SimpleNamespace(value="login@example.test")), \
+             patch.object(access_api, "SMTP_FROM", SimpleNamespace(value="")), \
+             patch.object(access_api, "SMTP_PASSWORD", SimpleNamespace(value="synthetic-provider-credential")), \
+             patch.object(access_api.smtplib, "SMTP") as smtp:
+            result = access_api._deliver(self.db, "invite-id", "invitee@example.test", "https://app.example.test/invite", "es")
+        self.assertEqual(result, "not_configured")
+        smtp.assert_not_called()
+
+    def test_accept_language_seeds_new_profile_and_preserves_existing_choices(self):
+        profile_path = "users/alice/profile/data"
+        for profile in (None, {"ui_language": "es", "response_language": "both", "onboarding_complete": True}):
+            self.db.data = {"admins/alice": {}}
+            if profile:
+                self.db.data[profile_path] = copy.deepcopy(profile)
+            with patch.object(access_api, "APP_BASE_URL", SimpleNamespace(value="https://qa.example.test")), patch.object(access_api, "APP_ENV", SimpleNamespace(value="qa")):
+                issued = access_api._issue(request(data={"email": "alice@example.test", "language": "en"}))
+            token = parse_qs(urlparse(issued["link"]).fragment)["token"][0]
+            self.invoke(access_api.accept_invitation, request(data={"token": token}))
+            self.assertEqual(self.db.data[profile_path], profile or {"ui_language": "en", "response_language": "en"})
 
     def test_resend_cannot_resurrect_an_invitation_accepted_concurrently(self):
         invite_id = "a" * 32

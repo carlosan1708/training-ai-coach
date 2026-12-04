@@ -76,12 +76,12 @@ async function assertReadableAction(button: Locator) {
 for (const language of ['en', 'es'] as const) {
   for (const width of [360, 1280]) {
     for (const completed of [false, true]) {
-      test(`the ${completed ? 'completed' : 'pending'} workout card keeps Change day readable and non-mutating in ${language} at ${width}px`, async ({ page }, testInfo) => {
+      test(`the ${completed ? 'completed' : 'pending'} workout card keeps Change workout readable and non-mutating in ${language} at ${width}px`, async ({ page }, testInfo) => {
         const es = language === 'es';
         await page.setViewportSize({ width, height: 900 });
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await seedScheduledCard(page, language, completed);
-        const actionName = es ? 'Cambiar día' : 'Change day';
+        const actionName = es ? 'Cambiar entrenamiento' : 'Change workout';
         const changeDay = page.getByRole('button', { name: actionName, exact: true });
         const card = page.locator('.MuiCard-root').filter({ has: changeDay });
         await expect(card.getByRole('heading', { name: 'Synthetic current routine', exact: true })).toBeVisible();

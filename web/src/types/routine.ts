@@ -1,4 +1,5 @@
 import type { WeightUnit } from '../lib/units';
+import type { UserProfile } from './user';
 
 /** JavaScript calendar convention: Sunday is 0 and Saturday is 6. */
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -68,6 +69,7 @@ export interface Routine {
   /** Date-specific assignments for multi-day routines; an empty list is a rest day. */
   schedule_overrides?: Record<string, string[]>;
   description?: string;
+  training_plan?: TrainingPlanPreferences;
   exercises: RoutineExercise[];
   days?: RoutineDay[];
   session_count?: number;
@@ -151,6 +153,8 @@ export interface WorkoutSession {
   day_name?: string;
   date: string; // YYYY-MM-DD
   status: 'active' | 'completed';
+  /** Starting an alternate routine for one day does not make it the usual routine. */
+  one_off?: true;
   ai_insight?: string;
   exercises: SessionExercise[];
   /** Applied manual addition IDs; true records a permanent save even after removal. */
@@ -206,4 +210,31 @@ export interface GeneratedRoutine {
     rest_sec?: number;
     notes?: string;
   })[];
+  days?: { name: string; exercises: GeneratedRoutine['exercises'] }[];
+}
+
+export const trainingGoals = ['fat_loss', 'muscle_gain', 'endurance', 'general'] as const;
+
+export interface TrainingPlanPreferences {
+  goal: UserProfile['training_goal'];
+  days_per_week: number;
+  minutes_per_session: number;
+}
+
+export interface TrainingPlanMeasurement {
+  key: string;
+  unit: string;
+  value: number;
+  measured_at: string;
+  method: string;
+}
+
+export interface TrainingPlanMeasurementSource {
+  kind: 'pdf' | 'text' | 'image';
+  source_name: string;
+  method: string;
+  measured_at: string | null;
+  reference_only: boolean;
+  metrics: Pick<TrainingPlanMeasurement, 'key' | 'value' | 'unit'>[];
+  notes: string;
 }
