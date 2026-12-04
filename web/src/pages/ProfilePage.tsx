@@ -36,7 +36,7 @@ export default function ProfilePage() {
   const [linking, setLinking] = useState(false);
   const [linkError, setLinkError] = useState('');
   const username = currentUser && pinUsername(currentUser.uid);
-  const hasGoogle = currentUser?.providerData.some(provider => provider.providerId === 'google.com');
+  const hasGoogle = currentUser?.providerData?.some(provider => provider.providerId === 'google.com');
   const linkGoogle = async () => {
     if (!currentUser || linking) return;
     setLinking(true); setLinkError('');
