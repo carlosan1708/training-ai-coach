@@ -2,9 +2,10 @@ import { test, expect } from '@playwright/test';
 import { enterDemo } from './helpers';
 
 test.describe('landing & dashboard', () => {
-  test('landing page offers Google sign-in and the demo', async ({ page }) => {
+  test('landing page offers PIN sign-in, Google sign-in and the demo', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('button', { name: /Continue with Google|Sign in/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in with username and PIN', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue with Google', exact: true })).toBeVisible();
     await expect(page.getByText('Try the demo')).toBeVisible();
     await expect(page.getByText('No account needed', { exact: false })).toBeVisible();
   });
