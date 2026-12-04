@@ -27,6 +27,7 @@ import { db } from './config';
 import { isDemoMode } from '../demo';
 import * as demoDb from '../demo/db';
 import type { UserProfile } from '../types/user';
+import { isAvatarId, type AvatarPreference } from '../lib/trainingAvatar';
 import type { DailyLog } from '../types/log';
 import type { ChatSession, Message } from '../types/chat';
 import type { Routine, RoutineExercise, SessionExercise, WorkoutSession, WorkoutSessionEdit } from '../types/routine';
@@ -53,6 +54,27 @@ export const setProfile = async (uid: string, data: Partial<UserProfile>) => {
   if (isDemoMode()) return demoDb.setProfile(data);
   const fields = Object.fromEntries(Object.entries(data).map(([key, value]) => [key, value === undefined ? deleteField() : value]));
   return setDoc(doc(db, 'users', uid, 'profile', 'data'), fields, { merge: true });
+};
+
+export const saveTrainingAvatar = async (uid: string, preference: AvatarPreference) => {
+  const checkSuggestion = (current?: AvatarPreference) => {
+    if (!preference.accepted_through) return;
+    if ((isAvatarId(current?.avatar_id) && current.avatar_id !== preference.avatar_id)
+        || (current?.accepted_through && current.accepted_through > preference.accepted_through)) {
+      throw new Error('Avatar preference changed.');
+    }
+  };
+  if (isDemoMode()) {
+    checkSuggestion(demoDb.getProfile()?.training_avatar);
+    return demoDb.setProfile({ training_avatar: preference });
+  }
+  const ref = doc(db, 'users', uid, 'profile', 'data');
+  if (!preference.accepted_through) return updateDoc(ref, { training_avatar: preference });
+  await runTransaction(db, async transaction => {
+    const snapshot = await transaction.get(ref);
+    checkSuggestion((snapshot.data() as UserProfile | undefined)?.training_avatar);
+    transaction.update(ref, { training_avatar: preference });
+  });
 };
 
 export const subscribeToProfile = (

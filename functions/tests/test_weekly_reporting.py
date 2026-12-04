@@ -150,6 +150,32 @@ class WeeklyReportIntegrationTests(unittest.TestCase):
         import main
         cls.main = main
 
+    def test_weekly_avatar_uses_compact_signals_in_the_existing_call_and_only_saves_report(self):
+        from test_training_avatar import reading
+
+        db = FakeDB()
+        db.docs["users/synthetic/profile/data"].update(
+            age=60, training_avatar={"avatar_id": "mujer-20-34", "level": 4})
+        before = copy.deepcopy(db.docs)
+        observations = [reading("2026-10-20"), reading("2026-10-23", 31, 24)]
+        suggestion = {"avatar_id": "mujer-20-34", "level": 5}
+        model = SimpleNamespace(invoke=lambda _: SimpleNamespace(content=json.dumps(narrative(avatar_suggestion=suggestion))))
+        with patch.object(self.main, "local_today", return_value=date(2026, 10, 23)), \
+                patch("measurement_api.load_measurement_entries", return_value=observations), \
+                patch.object(self.main, "make_llm", return_value=model), \
+                patch.object(model, "invoke", wraps=model.invoke) as invoke:
+            report = self.main._generate_weekly_report("synthetic", db)
+        invoke.assert_called_once()
+        prompt = invoke.call_args.args[0][0].content
+        self.assertIn('"muscle": "up"', prompt)
+        self.assertIn('"fat": "down"', prompt)
+        self.assertNotIn('"avatar_signals"', prompt)
+        self.assertNotIn('"muscle_mass_kg"', prompt)
+        self.assertEqual(report["avatar_suggestion"], suggestion)
+        self.assertNotIn("avatar_signals", report["stats"])
+        self.assertEqual(db.writes[0][1]["avatar_suggestion"], suggestion)
+        self.assertEqual(db.docs, before)
+
     def test_mocked_provider_receives_source_policy_and_writes_only_disposable_report(self):
         db = FakeDB()
         value = stats(sessions=2, completed_sets=6, total_volume_kg=500,
@@ -182,6 +208,7 @@ class WeeklyReportIntegrationTests(unittest.TestCase):
                 result = self.main._generate_weekly_report("synthetic", db, stats())
             self.assertIn("propia báscula", result["summary"])
             self.assertEqual(len(result["focus_next_week"]), 1)
+            self.assertEqual(result["avatar_suggestion"], {"avatar_id": "hombre-20-34", "level": 1})
             self.assertEqual(db.writes[0][1]["summary"], result["summary"])
 
     def test_short_workout_recap_has_language_and_long_copy_is_omitted(self):

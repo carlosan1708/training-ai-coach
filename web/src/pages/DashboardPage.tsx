@@ -6,7 +6,7 @@ import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import { useProfileStore } from '../store/profileStore';
 import { useAuthStore } from '../store/authStore';
 import { useDailyLog } from '../hooks/useDailyLog';
-import { getActiveWorkoutSessions, getRoutines, getWorkoutSessionsPage } from '../firebase/firestore';
+import { getActiveWorkoutSessions, getRoutines, getWorkoutSessionsPage, saveTrainingAvatar } from '../firebase/firestore';
 import { localDateKey } from '../lib/dates';
 import { compareWorkoutSessionsNewestFirst } from '../lib/sessionOrder';
 import { buildWorkoutDaySwap, getScheduledWorkouts, hasRoutineSchedule, selectTrainingRoutine, workoutMatchesSession } from '../lib/trainingSchedule';
@@ -20,12 +20,36 @@ import WeeklyProgressionCard from '../components/dashboard/WeeklyProgressionCard
 import WorkoutPointsCard from '../components/dashboard/WorkoutPointsCard';
 import GoalForecastCard from '../components/dashboard/GoalForecastCard';
 import NutritionCard from '../components/dashboard/NutritionCard';
+import { defaultAvatarId, type AvatarPreference } from '../lib/trainingAvatar';
 
 export default function DashboardPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const profile = useProfileStore(state => state.profile);
   const uid = useAuthStore(state => state.currentUser?.uid);
+  const profile = useProfileStore(state => state.profileUid === uid ? state.profile : null);
+  const [avatarSavingUid, setAvatarSavingUid] = useState<string>();
+  const avatarSaves = useRef(new Set<string>());
+  const avatarControls = {
+    preference: profile?.training_avatar,
+    busy: !profile || avatarSavingUid === uid,
+    save: async (preference: AvatarPreference) => {
+      if (!uid || avatarSaves.current.has(uid) || useAuthStore.getState().currentUser?.uid !== uid) {
+        throw new Error('Avatar preference is unavailable.');
+      }
+      avatarSaves.current.add(uid);
+      setAvatarSavingUid(uid);
+      try {
+        await saveTrainingAvatar(uid, preference);
+        const latest = useProfileStore.getState();
+        if (latest.profileUid === uid && latest.profile) {
+          latest.setProfile({ ...latest.profile, training_avatar: preference }, uid);
+        }
+      } finally {
+        avatarSaves.current.delete(uid);
+        setAvatarSavingUid(current => current === uid ? undefined : current);
+      }
+    },
+  };
   const [today, setToday] = useState(localDateKey);
   const [starting, setStarting] = useState(false);
   const startLock = useRef(false);
@@ -193,7 +217,8 @@ export default function DashboardPage() {
 
       {uid && nextRoutine && <WeeklyProgressionCard uid={uid} routine={nextRoutine} today={today}
         report={weeklyReport && weeklyReport.uid === uid ? weeklyReport.report : null} />}
-      {uid && <WorkoutPointsCard total={points?.uid === uid ? points.total : undefined} />}
+      {uid && <WorkoutPointsCard key={uid} total={points?.uid === uid ? points.total : undefined}
+        defaultId={defaultAvatarId(profile?.age)} avatarControls={avatarControls} />}
       <Button fullWidth variant="text" sx={{ minHeight: 48 }} onClick={() => navigate('/log')}>{t('dashboard.logToday')}</Button>
       <Box component="details" onToggle={event => setDetailsOpen(event.currentTarget.open)}>
         <Typography component="summary" sx={{ minHeight: 48, py: 1.5, cursor: 'pointer' }}>{t('redesign.today.moreOptions')}</Typography>
@@ -209,7 +234,7 @@ export default function DashboardPage() {
             {log.energy != null && <Typography color="text.secondary">{t('dailyLog.energy')} · {log.energy} / 5</Typography>}
           </CardContent></Card>}
           {detailsOpen && <><GoalForecastCard /><NutritionCard /></>}
-          <WeeklyReportCard key={uid} onReport={rememberWeeklyReport} />
+          <WeeklyReportCard key={uid} onReport={rememberWeeklyReport} avatarControls={avatarControls} />
         </Stack>
       </Box>
     </Stack>

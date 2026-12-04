@@ -9,11 +9,12 @@ import { compatibleLoadBasis } from '../lib/loadBasis';
 import type { WeeklyReport } from '../types/report';
 import i18n from '../i18n';
 import { topSetWeight, doneSets } from '../lib/workout';
-import { DB_KEY, getRecentLogs, getSessionsSince, saveWeeklyReport } from './db';
+import { DB_KEY, getProfile, getRecentLogs, getSessionsSince, saveWeeklyReport } from './db';
 import { LIB } from './seed';
 import { consumeDemoChatMessage } from './chatLimit';
 import { getDemoMemory, rememberDemoMessage } from './coachMemory';
-import { getTrainingPlanMeasurements, getTrainingPlanMeasurementSources } from './measurements';
+import { getAvatarComparison, getTrainingPlanMeasurements, getTrainingPlanMeasurementSources } from './measurements';
+import { defaultAvatarId, isAvatarId, isAvatarSuggestion } from '../lib/trainingAvatar';
 import type { ChatMemoryStatus } from '../types/coachMemory';
 
 /** Demo AI copy follows the UI language so a Spanish user never sees English. */
@@ -278,6 +279,13 @@ export const generateWeeklyReport = (): { report: WeeklyReport } => {
   const weekStart = isoDaysAgo(6);
   const prevStart = isoDaysAgo(13);
   const weekEnd = isoDaysAgo(0);
+  const profile = getProfile();
+  const preference = profile?.training_avatar;
+  const avatarId = isAvatarId(preference?.avatar_id) ? preference.avatar_id : defaultAvatarId(profile?.age);
+  const currentLevel = isAvatarSuggestion(preference) ? preference.level : 1;
+  const comparison = getAvatarComparison(weekStart, weekEnd, preference?.accepted_through);
+  const young = avatarId.endsWith('20-34');
+  const step = comparison && comparison.muscle > 0 && (young || comparison.fat <= 0) ? 1 : 0;
 
   const thisWeek = getSessionsSince(weekStart).filter((s) => s.date <= weekEnd);
   const prevWeek = getSessionsSince(prevStart).filter((s) => s.date < weekStart);
@@ -301,6 +309,7 @@ export const generateWeeklyReport = (): { report: WeeklyReport } => {
   const report: WeeklyReport = {
     week_start: weekStart,
     week_end: weekEnd,
+    avatar_suggestion: { avatar_id: avatarId, level: Math.min(10, currentLevel + step) },
     headline:
       thisWeek.length > 0
         ? L(

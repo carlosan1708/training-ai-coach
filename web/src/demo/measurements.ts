@@ -72,6 +72,31 @@ function allEntries(state: DemoState, logLimit = 500): MeasurementEntry[] {
     .sort((a, b) => (b.measured_at ?? '').localeCompare(a.measured_at ?? '') || (b.id ?? '').localeCompare(a.id ?? ''));
 }
 
+/** The offline report uses paired kg muscle and percent fat readings. */
+export function getAvatarComparison(start: string, end: string, acceptedThrough?: string) {
+  const cutoff = shiftDateKey(end, -89);
+  const paired = allEntries(read()).flatMap(entry => {
+    const day = entry.measured_at;
+    if (!day || !isDateKey(day) || day < cutoff || day > end) return [];
+    const source = entry.source_name.trim().toLowerCase();
+    const method = entry.method.trim().toLowerCase();
+    if (!source || !method || ['unknown', 'none', 'report', 'legacy report'].includes(source)
+      || ['unknown', 'none'].includes(method)) return [];
+    const muscle = ['muscle_mass_kg', 'skeletal_muscle_kg'].map(key => entry.metrics.find(metric =>
+      metric.key === key && metric.unit === 'kg' && Number.isFinite(metric.value) && metric.value > 0)).find(Boolean);
+    const fat = entry.metrics.find(metric => metric.key === 'body_fat_pct' && metric.unit === '%'
+      && Number.isFinite(metric.value) && metric.value > 0 && metric.value <= 100);
+    return muscle && fat ? [{ day, series: JSON.stringify([source, method, muscle.key]), muscle: muscle.value, fat: fat.value }] : [];
+  });
+  const latest = paired[0];
+  if (!latest || latest.day < start || (acceptedThrough && latest.day <= acceptedThrough)) return null;
+  const series = paired.filter(reading => reading.series === latest.series);
+  const previous = series.find(reading => reading.day < latest.day);
+  if (!previous || series.filter(reading => reading.day === latest.day).length !== 1
+    || series.filter(reading => reading.day === previous.day).length !== 1) return null;
+  return { muscle: Math.sign(latest.muscle - previous.muscle), fat: Math.sign(latest.fat - previous.fat) };
+}
+
 export function getTrainingPlanMeasurements(): TrainingPlanMeasurement[] {
   const today = localDateKey();
   const cutoff = shiftDateKey(today, -90);

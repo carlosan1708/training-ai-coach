@@ -666,6 +666,7 @@ def _week_stats(uid: str, db) -> dict:
     from measurement_api import load_measurement_entries
     from lib.progress_reporting import measurement_tracking_context
     from lib.weekly_reporting import current_weekly_weight_entries
+    from lib.training_avatar import composition_directions
     observed = load_measurement_entries(uid, db)
     weights, weight_source = comparable_weight_series(
         current_weekly_weight_entries(observed), week_start.isoformat(), today.isoformat())
@@ -703,6 +704,7 @@ def _week_stats(uid: str, db) -> dict:
         "weight_source": weight_source,
         "historical_measurement_sources": measurement_tracking_context(observed, today=today)["historical_sources"],
         "avg_energy": round(sum(energies) / len(energies), 1) if energies else None,
+        "avatar_signals": composition_directions(observed, week_start.isoformat(), today.isoformat()),
         "session_details": [
             {
                 "date": s.get("date"),
@@ -737,11 +739,23 @@ def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
     if stats is None:
         stats = _week_stats(uid, db)
 
+    from lib.training_avatar import avatar_options, avatar_suggestion
+    fallback_avatar, avatar_levels, avatar_signals = avatar_options(profile, stats.get("avatar_signals"))
+    report_stats = {key: value for key, value in stats.items() if key != "avatar_signals"}
+    avatar_prompt = (
+        "\nInclude avatar_suggestion as an object with exactly avatar_id and integer level. "
+        "It represents an optional illustration only. Keep the supplied avatar_id and choose from allowed_levels "
+        "using only the paired measurement directions. Hold the current level when unsure. "
+        "Keep the avatar and directions out of the narrative. Never infer style from biological sex, "
+        "assign health meaning, or invent measurements or targets. "
+        + json.dumps({"current": fallback_avatar, "allowed_levels": avatar_levels, "directions": avatar_signals})
+    ) if avatar_signals else ""
+
     prompt = (
         "You are the user's strength & health coach writing their weekly report.\n\n"
         f"User profile:\n{_profile_summary(profile)}\n\n"
         f"This week's data (locally computed — treat as accurate):\n"
-        f"{json.dumps(stats, ensure_ascii=False)}\n\n"
+        f"{json.dumps(report_stats, ensure_ascii=False)}\n\n"
         "Return ONLY a valid JSON object — no markdown — like:\n"
         '{"headline":"Your week in training",'
         '"summary":"2-3 concise sentences about useful recorded training progress and one next step.",'
@@ -761,6 +775,7 @@ def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
         "- One measurement day is only a baseline. Weight change alone never establishes fat loss, muscle gain, recomposition, fitness or goal attainment.\n"
         "- Do not mention aggregate training volume, total kilograms lifted or their percentage changes in the headline, summary, wins or focus. More tonnage across different exercises is not evidence of hypertrophy or progress. Prioritize consistency and comparable exercise-level load/repetition progress only when supported by the supplied data; otherwise give a practical next-session focus without inventing improvement. Do not list missing energy data. Recorded energy is a self-rating and does not establish recovery.\n"
         f"- Write everything in language: {language}.\n"
+        + avatar_prompt
     )
 
     llm = make_llm("general")
@@ -783,12 +798,14 @@ def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
         **narrative,
         **({"workout_recap": short_recap, "workout_recap_language": language}
            if has_exercise_work and 0 < len(recap_words) <= 30 and len(short_recap) <= 200 else {}),
-        "stats": {k: v for k, v in stats.items() if k != "session_details"},
+        "avatar_suggestion": avatar_suggestion(
+            output.get("avatar_suggestion") if isinstance(output, dict) else None, fallback_avatar, avatar_levels),
+        "stats": {k: v for k, v in report_stats.items() if k != "session_details"},
     }
-    db.collection(f"users/{uid}/weekly_reports").add(
+    saved = db.collection(f"users/{uid}/weekly_reports").add(
         {**report, "created_at": fs.SERVER_TIMESTAMP}
     )
-    return report
+    return {**report, "id": saved[1].id} if saved else report
 
 
 @https_fn.on_call(memory=AI_MEMORY, service_account=AI_RUNTIME_SERVICE_ACCOUNT, timeout_sec=300)

@@ -27,6 +27,8 @@ import exerciseSearchEn from './locales/exerciseSearch.en.json';
 import exerciseSearchEs from './locales/exerciseSearch.es.json';
 import trainingPlanEn from './locales/trainingPlan.en.json';
 import trainingPlanEs from './locales/trainingPlan.es.json';
+import trainingAvatarEn from './locales/trainingAvatar.en.json';
+import trainingAvatarEs from './locales/trainingAvatar.es.json';
 
 if (typeof document !== 'undefined') {
   i18n.on('languageChanged', language => {
@@ -39,8 +41,8 @@ i18n
   .use(initReactI18next)
   .init({
     resources: {
-      en: { translation: { ...en, ...loadBasisEn, ...redesignEn, ...accessEn, ...measurementsEn, ...memoryEn, ...scheduleEn, ...workoutToolsEn, ...routineHistoryEn, ...sessionAddEn, ...chunksRecoveryEn, ...exerciseSearchEn, ...trainingPlanEn } },
-      es: { translation: { ...es, ...loadBasisEs, ...redesignEs, ...accessEs, ...measurementsEs, ...memoryEs, ...scheduleEs, ...workoutToolsEs, ...routineHistoryEs, ...sessionAddEs, ...chunksRecoveryEs, ...exerciseSearchEs, ...trainingPlanEs } },
+      en: { translation: { ...en, ...loadBasisEn, ...redesignEn, ...accessEn, ...measurementsEn, ...memoryEn, ...scheduleEn, ...workoutToolsEn, ...routineHistoryEn, ...sessionAddEn, ...chunksRecoveryEn, ...exerciseSearchEn, ...trainingPlanEn, ...trainingAvatarEn } },
+      es: { translation: { ...es, ...loadBasisEs, ...redesignEs, ...accessEs, ...measurementsEs, ...memoryEs, ...scheduleEs, ...workoutToolsEs, ...routineHistoryEs, ...sessionAddEs, ...chunksRecoveryEs, ...exerciseSearchEs, ...trainingPlanEs, ...trainingAvatarEs } },
     },
     fallbackLng: ['es', 'en'],
     supportedLngs: ['es', 'en'],

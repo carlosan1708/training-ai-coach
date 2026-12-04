@@ -1,3 +1,5 @@
+import type { AvatarPreference } from '../lib/trainingAvatar';
+
 export type AppLanguage = 'es' | 'en';
 
 export interface UserProfile {
@@ -26,6 +28,7 @@ export interface UserProfile {
   preferred_routine_id?: string | null;
   /** Unit for exercise loads, independent of body-weight measurements. */
   workout_weight_unit?: 'kg' | 'lb';
+  training_avatar?: AvatarPreference;
 
   // Health
   health_notes: string;

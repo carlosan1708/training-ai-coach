@@ -1,0 +1,17 @@
+{
+  "trainingAvatar": {
+    "select": "Avatar de entrenamiento",
+    "choose": "Elige un avatar",
+    "hombre": "Hombre, {{range}}",
+    "mujer": "Mujer, {{range}}",
+    "image": "{{character}}, nivel {{level}}",
+    "level": "Nivel de avatar {{level}}",
+    "suggestion": "Sugerencia semanal de avatar",
+    "cosmetic": "Esta sugerencia es solo para la ilustración.",
+    "apply": "Aplicar",
+    "keep": "Mantener",
+    "applied": "Avatar aplicado.",
+    "kept": "Avatar actual conservado.",
+    "saveError": "No se pudo guardar tu avatar. Inténtalo de nuevo."
+  }
+}

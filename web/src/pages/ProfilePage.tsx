@@ -63,6 +63,7 @@ export default function ProfilePage() {
       intolerances: cleanList(draft.intolerances), disliked_foods: cleanList(draft.disliked_foods), preferred_cuisines: cleanList(draft.preferred_cuisines),
       updated_at: serverTimestamp(),
     };
+    delete patch.training_avatar;
     setSaving(true); setError('');
     try {
       await setProfile(currentUser.uid, patch);

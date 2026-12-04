@@ -1,3 +1,5 @@
+import type { AvatarSuggestion } from '../lib/trainingAvatar';
+
 export interface WeeklyReportStats {
   week_start: string;
   week_end: string;
@@ -23,6 +25,7 @@ export interface WeeklyReport {
   summary: string;
   workout_recap?: string;
   workout_recap_language?: string;
+  avatar_suggestion?: AvatarSuggestion;
   wins: string[];
   focus_next_week: string[];
   stats: WeeklyReportStats;
