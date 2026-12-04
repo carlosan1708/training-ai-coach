@@ -1,0 +1,85 @@
+name: Shipyard Firebase release
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        type: string
+        required: true
+      environment:
+        type: environment
+        required: true
+      firebase_project:
+        type: string
+        required: true
+
+concurrency:
+  group: firebase-release-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Firebase release
+    if: ${{ github.sha == inputs.commit_sha }}
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REVIEWED_COMMIT: ${{ inputs.commit_sha }}
+      REVIEWED_ENVIRONMENT: ${{ inputs.environment }}
+      REVIEWED_FIREBASE_PROJECT: ${{ inputs.firebase_project }}
+      FIREBASE_RELEASE_FUNCTIONS: ${{ vars.FIREBASE_RELEASE_FUNCTIONS }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: functions/requirements.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies
+        run: |
+          npm ci --prefix web
+          python -m venv functions/venv
+          functions/venv/bin/python -m pip install -r functions/requirements.txt
+          npm install --global firebase-tools@15.13.0
+          npx --prefix web playwright install --with-deps chromium
+      - name: Validate candidate
+        env:
+          CI: 'true'
+          APP_ENV: test
+          GCLOUD_PROJECT: demo-training-coach
+          VITE_APP_ENV: test
+        run: npm run check
+      - name: Prepare Firebase build
+        env:
+          FIREBASE_RELEASE_CONFIG: ${{ secrets.FIREBASE_RELEASE_CONFIG }}
+        run: node scripts/shipyard-firebase-release.mjs prepare
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ inputs.firebase_project }}
+          workload_identity_provider: ${{ vars.FIREBASE_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Publish Firebase
+        env:
+          FIREBASE_RELEASE_CONFIG: ${{ secrets.FIREBASE_RELEASE_CONFIG }}
+        run: node scripts/shipyard-firebase-release.mjs publish
+      - name: Verify Firebase
+        env:
+          FIREBASE_RELEASE_CONFIG: ${{ secrets.FIREBASE_RELEASE_CONFIG }}
+        run: node scripts/shipyard-firebase-release.mjs verify
