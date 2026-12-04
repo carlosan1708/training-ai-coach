@@ -52,6 +52,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/shipyard-firebase-release.mjs verify-qa
+      - name: Authenticate for QA preflight
+        if: inputs.environment == 'firebase-qa'
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ inputs.firebase_project }}
+          workload_identity_provider: ${{ vars.FIREBASE_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+        if: inputs.environment == 'firebase-qa'
+      - name: Check QA AI lease
+        if: inputs.environment == 'firebase-qa'
+        env:
+          FIREBASE_RELEASE_CONFIG: ${{ secrets.FIREBASE_RELEASE_CONFIG }}
+        run: node scripts/shipyard-firebase-release.mjs check-qa-lease
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -74,7 +88,12 @@ jobs:
           APP_ENV: test
           GCLOUD_PROJECT: demo-training-coach
           VITE_APP_ENV: test
-        run: npm run check
+        run: |
+          if [ "$REVIEWED_ENVIRONMENT" = firebase-qa ]; then
+            npm run check
+          else
+            echo 'The QA workflow verified this exact commit and passed npm run check.'
+          fi
       - name: Prepare Firebase build
         env:
           FIREBASE_RELEASE_CONFIG: ${{ secrets.FIREBASE_RELEASE_CONFIG }}
