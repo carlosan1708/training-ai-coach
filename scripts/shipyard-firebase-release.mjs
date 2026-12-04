@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { readFile, readdir } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { prepareEnvironment, root, validateEnvironment, webEnvironment, writeDeploymentMarker } from './environment.mjs';
 import { runTool } from './process.mjs';
-import { preflightQaManifest, qaDiscoveryEnvironment, runQaControl } from './qa-mode.mjs';
+import { preflightQaManifest, runQaControl } from './qa-mode.mjs';
 
 function reviewedTarget(env) {
   const project = env.REVIEWED_FIREBASE_PROJECT;
@@ -79,6 +80,32 @@ function checkQaIsIdle(config) {
   }
 }
 
+function functionTarget(config, name) {
+  return [name, '--gen2', '--project', config.projectId, '--region', config.region];
+}
+
+async function publishFunctions(config, functions, commit) {
+  for (const name of functions) {
+    const remote = JSON.parse(runTool('gcloud', ['functions', 'describe', ...functionTarget(config, name), '--format=json'], { cwd: root, capture: true }));
+    if (remote.state !== 'ACTIVE' || remote.buildConfig.entryPoint !== name || remote.buildConfig.runtime !== 'python312' ||
+        remote.serviceConfig.serviceAccountEmail !== config.runtimeServiceAccount) {
+      throw new Error(`Firebase function ${name} must already be active with the reviewed Python runtime and identity.`);
+    }
+  }
+  const source = await mkdtemp(resolve(tmpdir(), 'shipyard-firebase-functions-'));
+  try {
+    const archive = execFileSync('git', ['archive', '--format=tar', `${commit}:functions`], { cwd: root, maxBuffer: 16 * 1024 * 1024 });
+    execFileSync('tar', ['-xf', '-', '-C', source], { input: archive });
+    for (const name of functions) {
+      // Update source only. Cloud Functions retains the existing runtime settings, trigger and IAM.
+      runTool('gcloud', ['functions', 'deploy', ...functionTarget(config, name), '--source', source, '--quiet',
+        '--format=value(state)'], { cwd: root, timeout: 1_200_000 });
+    }
+  } finally {
+    await rm(source, { recursive: true, force: true });
+  }
+}
+
 async function verifyHosting(config) {
   const build = resolve(root, 'web/dist');
   const assets = (await readdir(resolve(build, 'assets'))).filter((name) => /\.(css|js)$/.test(name));
@@ -109,12 +136,9 @@ async function main(mode) {
   }
   if (mode === 'publish') {
     checkQaIsIdle(config);
-    const env = config.environment === 'qa' ? qaDiscoveryEnvironment(config) : {
-      APP_ENV: 'production', GCLOUD_PROJECT: config.projectId, GOOGLE_CLOUD_PROJECT: config.projectId, QA_FIREBASE_PROJECT_ID: '',
-    };
-    const scope = ['hosting', ...functions.map((name) => `functions:${name}`)].join(',');
+    await publishFunctions(config, functions, commit);
     runTool('firebase', ['deploy', '--project', config.projectId, '--config', `firebase.${config.environment}.local.json`,
-      '--non-interactive', '--only', scope], { cwd, env, timeout: 1_200_000 });
+      '--non-interactive', '--only', 'hosting'], { cwd, timeout: 1_200_000 });
     return;
   }
   if (mode !== 'verify') throw new Error('Choose prepare, publish, or verify.');
@@ -128,8 +152,7 @@ async function main(mode) {
     }
   }
   for (const name of functions) {
-    const state = runTool('gcloud', ['--quiet', 'functions', 'describe', name, '--gen2', '--project', config.projectId,
-      '--region', config.region, '--format=value(state)'], { cwd, capture: true }).trim();
+    const state = runTool('gcloud', ['functions', 'describe', ...functionTarget(config, name), '--format=value(state)'], { cwd, capture: true }).trim();
     if (state !== 'ACTIVE') throw new Error(`Firebase function ${name} is not active in the reviewed project.`);
   }
   checkQaIsIdle(config);
