@@ -6,15 +6,18 @@ import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import { useProfileStore } from '../store/profileStore';
 import { useAuthStore } from '../store/authStore';
 import { useDailyLog } from '../hooks/useDailyLog';
-import { getActiveWorkoutSessions, getRoutines, getWorkoutSessions } from '../firebase/firestore';
+import { getActiveWorkoutSessions, getRoutines, getWorkoutSessionsPage } from '../firebase/firestore';
 import { localDateKey } from '../lib/dates';
 import { compareWorkoutSessionsNewestFirst } from '../lib/sessionOrder';
 import { buildWorkoutDaySwap, getScheduledWorkouts, hasRoutineSchedule, selectTrainingRoutine, workoutMatchesSession } from '../lib/trainingSchedule';
 import { startSavedWorkout } from '../lib/startWorkout';
+import { waitForWorkoutAutosaves } from '../lib/workoutAutosaves';
+import { workoutPoints } from '../lib/workoutPoints';
 import type { Routine, RoutineDay, WorkoutSession } from '../types/routine';
 import WeeklyReportCard from '../components/dashboard/WeeklyReportCard';
 import type { WeeklyReport } from '../types/report';
 import WeeklyProgressionCard from '../components/dashboard/WeeklyProgressionCard';
+import WorkoutPointsCard from '../components/dashboard/WorkoutPointsCard';
 import GoalForecastCard from '../components/dashboard/GoalForecastCard';
 import NutritionCard from '../components/dashboard/NutritionCard';
 
@@ -34,6 +37,7 @@ export default function DashboardPage() {
   const rememberWeeklyReport = useCallback((report: WeeklyReport | null) => setWeeklyReport({ uid, report }), [uid]);
   const { log } = useDailyLog(today);
   const [activity, setActivity] = useState<{ uid?: string; sessions: WorkoutSession[]; routines: Routine[]; failed: boolean }>({ sessions: [], routines: [], failed: false });
+  const [points, setPoints] = useState<{ uid: string; total: number | null }>();
   const loading = activity.uid !== uid;
   const loadError = !loading && activity.failed;
   useEffect(() => {
@@ -43,12 +47,41 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!uid) return;
     let cancelled = false;
-    Promise.allSettled([getWorkoutSessions(uid, 100), getRoutines(uid), getActiveWorkoutSessions(uid)]).then(([sessions, routines, activeSessions]) => {
+    const load = async () => {
+      await waitForWorkoutAutosaves(uid);
       if (cancelled) return;
-      const recent = sessions.status === 'fulfilled' ? sessions.value : [];
+      const [history, routines, activeSessions] = await Promise.allSettled([
+        getWorkoutSessionsPage(uid, undefined, 100), getRoutines(uid), getActiveWorkoutSessions(uid),
+      ]);
+      if (cancelled) return;
+      const recent = history.status === 'fulfilled' ? history.value.sessions : [];
       const active = activeSessions.status === 'fulfilled' ? activeSessions.value : [];
-      setActivity({ uid, sessions: [...new Map([...recent, ...active].map(session => [session.id, session])).values()], routines: routines.status === 'fulfilled' ? routines.value : [], failed: sessions.status === 'rejected' || routines.status === 'rejected' || activeSessions.status === 'rejected' });
-    });
+      const sessions = new Map([...recent, ...active].map(session => [session.id, session]));
+      setActivity({ uid, sessions: [...sessions.values()], routines: routines.status === 'fulfilled' ? routines.value : [],
+        failed: history.status === 'rejected' || routines.status === 'rejected' || activeSessions.status === 'rejected' });
+
+      if (history.status === 'rejected' || activeSessions.status === 'rejected') {
+        setPoints({ uid, total: null });
+        return;
+      }
+
+      let total = [...sessions.values()].reduce((sum, session) => sum + workoutPoints(session.exercises), 0);
+      let cursor = history.value.hasMore ? history.value.cursor : null;
+      const seenIds = new Set(sessions.keys());
+      // Read the rest without keeping old sessions in the dashboard's workout picker.
+      while (cursor) {
+        const page = await getWorkoutSessionsPage(uid, cursor, 100);
+        if (cancelled) return;
+        for (const session of page.sessions) {
+          if (seenIds.has(session.id)) continue;
+          seenIds.add(session.id);
+          total += workoutPoints(session.exercises);
+        }
+        cursor = page.hasMore ? page.cursor : null;
+      }
+      setPoints({ uid, total });
+    };
+    void load().catch(() => { if (!cancelled) setPoints({ uid, total: null }); });
     return () => { cancelled = true; };
   }, [uid]);
   const sessions = [...(loading ? [] : activity.sessions)].sort(compareWorkoutSessionsNewestFirst);
@@ -160,6 +193,7 @@ export default function DashboardPage() {
 
       {uid && nextRoutine && <WeeklyProgressionCard uid={uid} routine={nextRoutine} today={today}
         report={weeklyReport && weeklyReport.uid === uid ? weeklyReport.report : null} />}
+      {uid && <WorkoutPointsCard total={points?.uid === uid ? points.total : undefined} />}
       <Button fullWidth variant="text" sx={{ minHeight: 48 }} onClick={() => navigate('/log')}>{t('dashboard.logToday')}</Button>
       <Box component="details" onToggle={event => setDetailsOpen(event.currentTarget.open)}>
         <Typography component="summary" sx={{ minHeight: 48, py: 1.5, cursor: 'pointer' }}>{t('redesign.today.moreOptions')}</Typography>

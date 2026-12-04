@@ -184,6 +184,20 @@ class WeeklyReportIntegrationTests(unittest.TestCase):
             self.assertEqual(len(result["focus_next_week"]), 1)
             self.assertEqual(db.writes[0][1]["summary"], result["summary"])
 
+    def test_short_workout_recap_has_language_and_long_copy_is_omitted(self):
+        recap = "Hiciste sentadillas esta semana. ¡Cada entreno cuenta!"
+        session = {"workout_exercises": [{"name": "Sentadillas", "completed_sets": 2}]}
+        for copy_text, details, expected in ((recap, [session], recap), ("word " * 31, [session], None), (recap, [], None)):
+            with self.subTest(expected=expected, details=bool(details)):
+                db = FakeDB("es")
+                value = stats(sessions=1, session_details=details)
+                model = SimpleNamespace(invoke=lambda _: SimpleNamespace(content=json.dumps(narrative(workout_recap=copy_text))))
+                with patch.object(self.main, "make_llm", return_value=model):
+                    result = self.main._generate_weekly_report("synthetic", db, value)
+                self.assertEqual(result.get("workout_recap"), expected)
+                self.assertEqual(result.get("workout_recap_language"), "es" if expected else None)
+                self.assertEqual(db.writes[0][1].get("workout_recap"), expected)
+
     def test_current_manual_reading_starts_own_baseline_and_real_completed_sets_override_cached_totals(self):
         db = FakeDB()
         db.docs["users/synthetic/workout_sessions/current"] = {"date": "2026-10-23", "status": "completed", "total_volume_kg": 999999,

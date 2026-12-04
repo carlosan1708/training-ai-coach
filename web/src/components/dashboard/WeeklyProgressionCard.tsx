@@ -9,7 +9,6 @@ import type { Routine, WorkoutSession } from '../../types/routine';
 
 interface Props { uid: string; routine: Routine; today: string; report?: WeeklyReport | null }
 
-const previewLimit = 3;
 type Movement = { name: string; day?: string; done: number; pending: number };
 
 function summarizeWeek(routine: Routine, sessions: WorkoutSession[], start: string, today: string) {
@@ -88,44 +87,40 @@ export default function WeeklyProgressionCard({ uid, routine, today, report }: P
 
   if (review?.key !== key) return null;
   const movements = summarizeWeek(routine, review.sessions, start, today);
+  const count = review.sessions.length;
   const groups = [
     { key: 'done', movements: movements.filter(row => row.done > 0) },
     { key: 'pending', movements: movements.filter(row => row.pending > 0) },
-  ];
+  ].filter(group => group.movements.length > 0);
   const renderMovement = (row: Movement) => <Box component="li" key={JSON.stringify([row.day, row.name])}
     sx={{ overflowWrap: 'anywhere' }}>
     {row.name}{row.day && movements.some(other => other !== row && other.name === row.name) ? ` · ${row.day}` : ''}
   </Box>;
-  // The general report is account-wide. Show its workout narrative only when
-  // it overlaps this review and refers to the same routine alone.
-  const note = report && report.week_end >= start && report.week_end <= today
+  // Keep the saved recap while it still covers exactly the workouts shown here.
+  const note = report && report.week_end >= start && report.week_end <= today && report.stats?.sessions === count
+    && review.sessions.every(({ date }) => date >= report.week_start && date <= report.week_end)
     && report.stats?.routines_done?.length === 1 && report.stats.routines_done[0] === routine.name
+    && typeof report.workout_recap_language === 'string' && report.workout_recap_language.split('-')[0] === i18n.resolvedLanguage
     && typeof report.workout_recap === 'string' ? report.workout_recap.trim() : '';
-  const noteDate = note && report && report.week_end !== today ? new Intl.DateTimeFormat(i18n.resolvedLanguage,
-    { day: 'numeric', month: 'long' }).format(new Date(`${report.week_end}T12:00:00`)) : null;
+  const hasPending = groups.some(group => group.key === 'pending');
+  const summary = note || t(!count ? 'progression.noWorkouts' : hasPending ? 'progression.trainedPending' : 'progression.trained', { count });
 
   return <Card component="section" aria-labelledby={titleId} variant="outlined"><CardContent>
-    <Stack spacing={1.5}>
+    <Stack spacing={1}>
       <Typography id={titleId} component="h2" variant="h6">{t('progression.title')}</Typography>
-      {note && <Box sx={{ overflowWrap: 'anywhere' }}>
-        {noteDate && <Typography variant="body2" color="text.secondary">{t('progression.noteDate', { date: noteDate })}</Typography>}
-        <Typography>{note}</Typography>
+      <Typography sx={{ overflowWrap: 'anywhere' }}>{summary}</Typography>
+      {groups.length > 0 && <Box component="details">
+        <Box component="summary" sx={{ minHeight: 44, py: 1.25, cursor: 'pointer', color: 'primary.dark',
+          '&:focus-visible': { outline: '2px solid currentColor', outlineOffset: 2 } }}>
+          {t('progression.exercises')}
+        </Box>
+        <Stack spacing={1.5}>
+          {groups.map(group => <Box key={group.key} component="section" aria-label={t(`progression.${group.key}`)}>
+            <Typography component="h3" variant="subtitle1" fontWeight={700}>{t(`progression.${group.key}`)}</Typography>
+            <Stack component="ul" spacing={0.5} sx={{ pl: 2.5, my: 0.5 }}>{group.movements.map(renderMovement)}</Stack>
+          </Box>)}
+        </Stack>
       </Box>}
-      {movements.length === 0 && <Typography>{t('progression.noWorkouts')}</Typography>}
-      {groups.map(group => {
-        if (!group.movements.length) return null;
-        return <Box key={group.key} component="section" aria-label={t(`progression.${group.key}`)}>
-          <Typography component="h3" variant="subtitle1" fontWeight={700}>{t(`progression.${group.key}`)}</Typography>
-          <Stack component="ul" spacing={0.5} sx={{ pl: 2.5, my: 0.5 }}>{group.movements.slice(0, previewLimit).map(renderMovement)}</Stack>
-          {group.movements.length > previewLimit && <Box component="details">
-            <Box component="summary" sx={{ minHeight: 44, py: 1.25, cursor: 'pointer', color: 'primary.dark',
-              '&:focus-visible': { outline: '2px solid currentColor', outlineOffset: 2 } }}>
-              {t('progression.seeMore', { count: group.movements.length - previewLimit })}
-            </Box>
-            <Stack component="ul" spacing={0.5} sx={{ pl: 2.5, my: 0.5 }}>{group.movements.slice(previewLimit).map(renderMovement)}</Stack>
-          </Box>}
-        </Box>;
-      })}
     </Stack>
   </CardContent></Card>;
 }

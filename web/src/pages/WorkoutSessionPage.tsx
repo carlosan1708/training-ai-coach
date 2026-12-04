@@ -60,6 +60,8 @@ import ExerciseSubstitutionDialog from '../components/workouts/ExerciseSubstitut
 import TodayExerciseReplacementDialog from '../components/workouts/TodayExerciseReplacementDialog';
 import WorkoutExerciseAdditionDialog from '../components/workouts/WorkoutExerciseAdditionDialog';
 import { doneSets } from '../lib/workout';
+import { trackWorkoutAutosave } from '../lib/workoutAutosaves';
+import { earnsExercisePoints, hasCompletedExercise, POINTS_PER_EXERCISE } from '../lib/workoutPoints';
 import { toKilograms, formatWeight, formatWeightValue, getWorkoutWeightUnit, getExerciseWeightUnit, type WeightUnit } from '../lib/units';
 import type { LoadBasis, RoutineExercise, SessionChange, SessionExercise, SessionSet, WorkoutSession } from '../types/routine';
 
@@ -87,6 +89,7 @@ export default function WorkoutSessionPage() {
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
   const [leaving, setLeaving] = useState(false);
   const [removedSet, setRemovedSet] = useState<{ noticeId: number; exerciseIndex: number; setIndex: number; set: SessionSet } | null>(null);
+  const [pointsNotice, setPointsNotice] = useState<{ id: string; sessionId: string }>();
   const removedNoticeId = useRef(0);
   const [restEnabled, setRestEnabled] = useState(() => localStorage.getItem('tac_rest_timer_enabled') === 'true');
   const [rest, setRest] = useState({ trigger: 0, seconds: 90 });
@@ -134,6 +137,7 @@ export default function WorkoutSessionPage() {
       }
     });
     pendingSave.current = write;
+    trackWorkoutAutosave(currentUser.uid, write);
     try {
       await write;
     } catch (error) {
@@ -177,6 +181,7 @@ export default function WorkoutSessionPage() {
     sessionRef.current = next;
     setSession(next);
     persist(next);
+    return next;
   };
 
   const leaveWorkout = async () => {
@@ -247,10 +252,9 @@ export default function WorkoutSessionPage() {
 
   const updateSet = (exIdx: number, setIdx: number, field: 'reps' | 'weight_kg' | 'done', value: number | boolean) => {
     const exercise = sessionRef.current?.exercises[exIdx];
-    if (field === 'done' && value === true && !exercise?.sets[setIdx]?.done && !ending.current && !leaving) {
-      setRest(previous => ({ trigger: previous.trigger + 1, seconds: exercise?.rest_sec || 90 }));
-    }
-    mutate((prev) => ({
+    const set = exercise?.sets[setIdx];
+    if (!exercise || !set) return;
+    const updated = mutate((prev) => ({
       ...prev,
       exercises: prev.exercises.map((ex, i) =>
         i !== exIdx ? ex : {
@@ -259,6 +263,12 @@ export default function WorkoutSessionPage() {
         }
       ),
     }));
+    if (updated && field === 'done' && value === true && !set.done) {
+      setRest(previous => ({ trigger: previous.trigger + 1, seconds: exercise.rest_sec || 90 }));
+      if (earnsExercisePoints(updated.exercises[exIdx])) {
+        setPointsNotice({ id: crypto.randomUUID(), sessionId: updated.id });
+      }
+    }
   };
 
   const applySubstitution = async (alternative: RoutineExercise, reason: string, permanent: boolean) => {
@@ -540,6 +550,14 @@ export default function WorkoutSessionPage() {
           <Button variant="contained" sx={{ minHeight: 48 }} onClick={() => { void finish(); }}>{t('workoutSessionUx.finishAndSave')}</Button>
         </DialogActions>
       </Dialog>
+      <Snackbar key={pointsNotice?.id} open={pointsNotice?.sessionId === session.id && session.status === 'active'}
+        autoHideDuration={1600} disableWindowBlurListener anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        onClose={(_, reason) => { if (reason !== 'clickaway') setPointsNotice(undefined); }} sx={{ pointerEvents: 'none' }}>
+        <Typography role="status" variant="h5" fontWeight={750}
+          sx={{ px: 2.5, py: 1, borderRadius: 4, bgcolor: 'success.dark', color: 'success.contrastText', boxShadow: 3 }}>
+          {t('workoutPoints.earned', { count: POINTS_PER_EXERCISE })}
+        </Typography>
+      </Snackbar>
       <Snackbar key={removedSet?.noticeId} open={removedSet !== null && session.status === 'active'}
         autoHideDuration={8000} resumeHideDuration={8000} onClose={(_, reason) => {
         if (reason !== 'clickaway') setRemovedSet(null);
@@ -603,7 +621,7 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
   const detailsId = useId();
   const statusId = `${detailsId}-status`;
   const done = doneSets(ex.sets).length;
-  const allDone = ex.sets.length > 0 && done === ex.sets.length;
+  const allDone = hasCompletedExercise(ex);
   const expandedDetails = readOnly || expanded;
   const equivalentUnit: WeightUnit = unit === 'kg' ? 'lb' : 'kg';
 
@@ -612,8 +630,9 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
       {!readOnly && <Box component="h2" aria-label={ex.name} sx={{ m: 0 }}>
         <CardActionArea type="button" aria-label={ex.name} aria-describedby={statusId} aria-expanded={expanded}
           aria-controls={detailsId} data-testid="workout-exercise-toggle"
-          onClick={() => setExpanded(value => !value)} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', textAlign: 'left', gap: 2, px: 2, py: 1.5, minHeight: 64 }}>
-          <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+          onClick={() => setExpanded(value => !value)} sx={{ display: 'flex', alignItems: 'center', textAlign: 'left', gap: 1.25, px: 2, py: 1, minHeight: 64 }}>
+          <ExerciseGif gifUrl={ex.gif_url} images={ex.images} size={48} alt="" />
+          <Box component="span" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
             <Typography component="span" display="block" fontSize="1.125rem" fontWeight={750}>{ex.name}</Typography>
             <Typography id={statusId} component="span" display="block" variant="body2" color={allDone ? 'success.dark' : 'text.secondary'}>
               {done ? t('workoutSessionUx.setProgress', { done, total: ex.sets.length })
@@ -626,7 +645,7 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
       <CardContent id={detailsId} hidden={!expandedDetails} sx={{ p: { xs: 1.75, sm: 2.5 }, '&:last-child': { pb: { xs: 1.75, sm: 2.5 } } }}>
         <Stack spacing={1.5}>
           <Stack direction="row" spacing={1.5} alignItems="center">
-            {expandedDetails && <Box sx={{ flexShrink: 0 }}><ExerciseGif gifUrl={ex.gif_url} images={ex.images} size={48} /></Box>}
+            {readOnly && <ExerciseGif gifUrl={ex.gif_url} images={ex.images} size={48} />}
             <Box sx={{ flex: 1, minWidth: 0 }}>
               {readOnly && <Typography component="h2" fontWeight={750} sx={{ overflowWrap: 'anywhere', mb: 0.75 }}>{ex.name}</Typography>}
               <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>

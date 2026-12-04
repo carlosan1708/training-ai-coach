@@ -1,4 +1,15 @@
 {
+  "workoutPoints": {
+    "title": "Your points",
+    "earned_one": "+{{count}} point",
+    "earned_other": "+{{count}} points",
+    "total_one": "{{count, number}} point",
+    "total_other": "{{count, number}} points",
+    "level": "Level {{level}}",
+    "progress": "Progress to the next level",
+    "nextLevel": "{{progress}} of {{goal}} points to level {{level}}",
+    "unavailable": "We couldn't load your points."
+  },
   "workoutTools": {
     "moveUp": "Move up",
     "moveDown": "Move down",

@@ -42,6 +42,7 @@ function ExerciseGifSource({ gifUrl, images, size = 72, rounded = 2, animate = t
   if (!src || failed) {
     return (
       <Box
+        component="span"
         role={alt ? 'img' : undefined}
         aria-label={alt || undefined}
         aria-hidden={!alt || undefined}
