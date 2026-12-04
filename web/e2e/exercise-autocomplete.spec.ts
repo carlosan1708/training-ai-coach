@@ -169,8 +169,11 @@ test('the active workout editor keeps completed and entered sets while attaching
   expect(after.logs).toEqual(before.logs);
   await page.reload();
   const exercise = page.getByRole('region', { name: LIBRARY_NAME, exact: true });
-  await exercise.getByRole('button', { name: LIBRARY_NAME, exact: true }).click();
-  await expect(exercise.getByRole('img', { name: 'exercise demo', exact: true })).toBeVisible();
+  const toggle = exercise.getByRole('button', { name: LIBRARY_NAME, exact: true });
+  const preview = toggle.locator('img');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(preview).toBeVisible();
+  await expect(preview).toHaveAttribute('src', /\/Synthetic_Lateral_Raise\/[01]\.jpg$/);
   expect(cloud).toEqual([]);
 });
 
