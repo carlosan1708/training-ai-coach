@@ -39,10 +39,11 @@ const isoDaysAgo = (n: number) => {
   return d.toISOString().split('T')[0];
 };
 
-export default function WeeklyReportCard({ onReport, avatarControls, avatarPoints }: {
+export default function WeeklyReportCard({ onReport, avatarControls, avatarPoints, refreshAvatarPoints }: {
   onReport?: (report: WeeklyReport | null) => void;
   avatarControls?: AvatarControls;
   avatarPoints?: number | null;
+  refreshAvatarPoints?: () => Promise<void>;
 }) {
   const { t } = useTranslation();
   const { currentUser } = useAuthStore();
@@ -65,6 +66,7 @@ export default function WeeklyReportCard({ onReport, avatarControls, avatarPoint
       if (hasAvatarControls) await waitForWorkoutAutosaves(uid);
       if (!isActiveAccount()) return;
       const result = await generateWeeklyReportFn({});
+      if (hasAvatarControls && isActiveAccount()) await refreshAvatarPoints?.();
       if (isActiveAccount()) setReport(result.data.report);
     } catch (failure) {
       if (isActiveAccount()) setError(t(isQaAiPaused(failure) ? 'redesign.qa.aiPaused' : 'report.error'));
@@ -114,6 +116,7 @@ export default function WeeklyReportCard({ onReport, avatarControls, avatarPoint
         if (hasAvatarControls) await waitForWorkoutAutosaves(uid);
         if (!active()) return;
         const result = await generateWeeklyReportFn({});
+        if (hasAvatarControls && active()) await refreshAvatarPoints?.();
         if (active()) setReport(result.data.report);
       } catch (failure) {
         if (active()) setError(t(isQaAiPaused(failure) ? 'redesign.qa.aiPaused' : 'report.error'));
@@ -122,7 +125,7 @@ export default function WeeklyReportCard({ onReport, avatarControls, avatarPoint
       }
     })();
     return () => { cancelled = true; };
-  }, [uid, t, manualQa, hasAvatarControls]);
+  }, [uid, t, manualQa, hasAvatarControls, refreshAvatarPoints]);
 
   if (loading) return null;
 

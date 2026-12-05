@@ -24,9 +24,38 @@ export const DB_KEY = 'tac_demo_db';
 export const DEMO_UID = 'demo-user';
 export const avatarPreferenceKey = (uid: string) => 'tac_demo_training_avatar:' + uid;
 
-// Keep read/modify/write operations on the shared demo DB in the same tab lock.
-export const withDemoDbLock = async <T>(action: () => T): Promise<T> =>
-  navigator.locks ? navigator.locks.request(DB_KEY, action) : action();
+// Serialize the same read/modify/write operations across tabs with either API.
+export const withDemoDbLock = async <T>(action: () => T): Promise<T> => {
+  if (navigator.locks) return navigator.locks.request(DB_KEY, action);
+  if (!globalThis.indexedDB) return action();
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('tac_demo_write_lock', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('locks');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const transaction = db.transaction('locks', 'readwrite');
+      const request = transaction.objectStore('locks').get(DB_KEY);
+      let result: T;
+      let failure: unknown;
+      transaction.oncomplete = () => resolve(result);
+      transaction.onabort = () => reject(failure ?? transaction.error);
+      request.onsuccess = () => {
+        try {
+          // The transaction is active here. Keep the whole localStorage update synchronous.
+          result = action();
+        } catch (error) {
+          failure = error;
+          transaction.abort();
+        }
+      };
+    });
+  } finally {
+    db.close();
+  }
+};
 
 export interface DemoDb {
   profile: UserProfile;
@@ -90,9 +119,8 @@ const sessionPoints = (sessions: WorkoutSession[]) => {
 
 export const getSavedWorkoutPoints = () => sessionPoints(read().sessions ?? []);
 
-// Without a cross-tab lock we cannot guarantee the compare-and-write.
 export const saveTrainingAvatar = async (uid: string, change: AvatarChange) => {
-  if (!navigator.locks) throw new Error('Avatar preference is unavailable.');
+  if (!navigator.locks && !globalThis.indexedDB) throw new Error('Avatar preference is unavailable.');
   return withDemoDbLock(() => {
     const db = read();
     if (!db.profile) throw new Error('Avatar preference is unavailable.');

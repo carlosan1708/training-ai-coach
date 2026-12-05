@@ -6,7 +6,7 @@ import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import { useProfileStore } from '../store/profileStore';
 import { useAuthStore } from '../store/authStore';
 import { useDailyLog } from '../hooks/useDailyLog';
-import { getActiveWorkoutSessions, getRoutines, getWorkoutPoints, getWorkoutSessionsPage } from '../firebase/firestore';
+import { getActiveWorkoutSessions, getRoutines, getWorkoutPoints, getWorkoutSessionsPage, subscribeToWorkoutPoints } from '../firebase/firestore';
 import { localDateKey } from '../lib/dates';
 import { compareWorkoutSessionsNewestFirst } from '../lib/sessionOrder';
 import { buildWorkoutDaySwap, getScheduledWorkouts, hasRoutineSchedule, selectTrainingRoutine, workoutMatchesSession } from '../lib/trainingSchedule';
@@ -42,6 +42,11 @@ export default function DashboardPage() {
   const { log } = useDailyLog(today);
   const [activity, setActivity] = useState<{ uid?: string; sessions: WorkoutSession[]; routines: Routine[]; failed: boolean }>({ sessions: [], routines: [], failed: false });
   const [points, setPoints] = useState<{ uid: string; total: number | null }>();
+  const pointsRefresh = useRef<{ uid: string; run: () => Promise<void> } | null>(null);
+  const refreshAvatarPoints = useCallback(async () => {
+    const refresh = pointsRefresh.current;
+    if (refresh && refresh.uid === uid) await refresh.run();
+  }, [uid]);
   const loading = activity.uid !== uid;
   const loadError = !loading && activity.failed;
   useEffect(() => {
@@ -51,13 +56,60 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!uid) return;
     let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+    let revision = 0;
+    const current = () => !cancelled && useAuthStore.getState().currentUser?.uid === uid;
+    const refresh = async () => {
+      const request = ++revision;
+      try {
+        const total = await getWorkoutPoints(uid, { fromServer: true });
+        if (current() && revision === request) setPoints({ uid, total });
+      } catch (error) {
+        if (current() && revision === request) setPoints({ uid, total: null });
+        throw error;
+      }
+    };
+    const demo = isDemoMode();
+    if (!demo) pointsRefresh.current = { uid, run: refresh };
+
     const load = async () => {
       await waitForWorkoutAutosaves(uid);
-      if (cancelled) return;
+      if (!current()) return;
+      if (!demo) {
+        let sessions: WorkoutSession[] | undefined;
+        let routines: Routine[] | undefined;
+        let failed = false;
+        const publishActivity = () => {
+          if (current() && sessions && routines) setActivity({ uid, sessions, routines, failed });
+        };
+        unsubscribe = subscribeToWorkoutPoints(uid, (latest, total) => {
+          if (!current()) return;
+          revision++;
+          sessions = latest;
+          setPoints({ uid, total });
+          publishActivity();
+        }, () => {
+          if (!current()) return;
+          revision++;
+          failed = true;
+          sessions ??= [];
+          setPoints({ uid, total: null });
+          publishActivity();
+        });
+        try {
+          routines = await getRoutines(uid);
+        } catch {
+          routines = [];
+          failed = true;
+        }
+        publishActivity();
+        return;
+      }
+      const request = ++revision;
       const [history, routines, activeSessions] = await Promise.allSettled([
         getWorkoutSessionsPage(uid, undefined, 100), getRoutines(uid), getActiveWorkoutSessions(uid),
       ]);
-      if (cancelled) return;
+      if (!current()) return;
       const recent = history.status === 'fulfilled' ? history.value.sessions : [];
       const active = activeSessions.status === 'fulfilled' ? activeSessions.value : [];
       const sessions = new Map([...recent, ...active].map(session => [session.id, session]));
@@ -65,32 +117,26 @@ export default function DashboardPage() {
         failed: history.status === 'rejected' || routines.status === 'rejected' || activeSessions.status === 'rejected' });
 
       if (history.status === 'rejected' || activeSessions.status === 'rejected') {
-        setPoints({ uid, total: null });
+        if (revision === request) setPoints({ uid, total: null });
         return;
       }
 
       const total = await getWorkoutPoints(uid, { history: history.value, active });
-      if (cancelled) return;
-      setPoints({ uid, total });
+      if (current() && revision === request) setPoints({ uid, total });
     };
-    void load().catch(() => { if (!cancelled) setPoints({ uid, total: null }); });
-    return () => { cancelled = true; };
-  }, [uid]);
-  useEffect(() => {
-    if (!uid || !isDemoMode()) return;
-    let refresh = 0;
-    const syncPoints = async (event: StorageEvent) => {
+    const syncPoints = (event: StorageEvent) => {
       if (event.key !== DB_KEY || !event.oldValue || !event.newValue) return;
       const before = JSON.parse(event.oldValue).sessions;
       const after = JSON.parse(event.newValue).sessions;
       if (JSON.stringify(before) === JSON.stringify(after)) return;
-      const request = ++refresh;
-      const total = await getWorkoutPoints(uid).catch(() => null);
-      if (request === refresh) setPoints({ uid, total });
+      if (current()) void refresh().catch(() => {});
     };
-    window.addEventListener('storage', syncPoints);
+    if (demo) window.addEventListener('storage', syncPoints);
+    void load().catch(() => { if (current()) setPoints({ uid, total: null }); });
     return () => {
-      refresh++;
+      cancelled = true;
+      unsubscribe?.();
+      pointsRefresh.current = null;
       window.removeEventListener('storage', syncPoints);
     };
   }, [uid]);
@@ -221,7 +267,7 @@ export default function DashboardPage() {
           </CardContent></Card>}
           {detailsOpen && <><GoalForecastCard /><NutritionCard /></>}
           <WeeklyReportCard key={uid} onReport={rememberWeeklyReport} avatarControls={avatarControls}
-            avatarPoints={points?.uid === uid ? points?.total : undefined} />
+            avatarPoints={points?.uid === uid ? points?.total : undefined} refreshAvatarPoints={refreshAvatarPoints} />
         </Stack>
       </Box>
     </Stack>

@@ -389,3 +389,130 @@ test('workout and chat writes in another tab preserve the avatar in both save or
   expect(await savedAvatar(other)).toEqual(preference);
   await expect(avatar).toHaveValue('mujer-70-mas');
 });
+
+test('demo without Web Locks saves a choice and rejects a stale Apply across tabs', async ({ page, context }) => {
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'locks', { value: undefined });
+    // Model a background tab whose preference notification has not arrived yet.
+    window.addEventListener('storage', event => {
+      if (event.key === 'tac_demo_training_avatar:demo-user' && sessionStorage.getItem('delay-avatar-notice')) {
+        event.stopImmediatePropagation();
+      }
+    });
+  });
+  await page.clock.install({ time: crossingDate });
+  await enterDemo(page);
+  await waitForDemoWeeklyReport(page);
+  const other = await context.newPage();
+  await other.clock.install({ time: crossingDate });
+  await other.goto('/dashboard');
+  const selector = (tab: Page) => tab.getByRole('combobox', { name: 'Training avatar' });
+  await expect(selector(page)).toHaveValue('');
+  await selector(page).selectOption('mujer-70-mas');
+  await expect(selector(other)).toHaveValue('mujer-70-mas');
+  await page.reload();
+  await expect(selector(page)).toHaveValue('mujer-70-mas');
+
+  for (const tab of [page, other]) {
+    await tab.getByText('More options', { exact: true }).click();
+    await tab.getByRole('button', { name: 'Regenerate', exact: true }).click();
+    await expect(tab.getByRole('button', { name: 'Apply', exact: true })).toBeEnabled();
+  }
+
+  await other.evaluate(() => sessionStorage.setItem('delay-avatar-notice', '1'));
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Weekly avatar suggestion' }).getByRole('status'))
+    .toHaveText('Avatar applied.');
+  const accepted = await savedAvatar(page);
+  expect(accepted).toMatchObject({ avatar_id: 'mujer-70-mas', accepted_through: '2026-12-04' });
+
+  await other.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(other.getByRole('region', { name: 'Weekly avatar suggestion' }).getByRole('alert'))
+    .toHaveText('Regenerate the report to apply an avatar suggestion.');
+  expect(await savedAvatar(other)).toEqual(accepted);
+  await other.reload();
+  await expect(selector(other)).toHaveValue('mujer-70-mas');
+  await other.getByText('More options', { exact: true }).click();
+  await expect(other.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+});
+
+async function firebaseDashboard(page: Page, environment: 'production' | 'qa') {
+  await page.clock.install({ time: crossingDate });
+  const origin = new URL(test.info().project.use.baseURL!).origin;
+  await page.route('**/src/firebase/config.ts', route => route.fulfill({ contentType: 'application/javascript',
+    body: `export const appEnvironment = "${environment}"; export const db = {}, functions = {}, storage = {};` }));
+  await page.route(url => url.pathname.endsWith('/firebase_firestore.js') && !url.searchParams.has('actual'), route => {
+    const actual = new URL(route.request().url());
+    actual.searchParams.set('actual', '1');
+    return route.fulfill({ contentType: 'application/javascript', body: `
+      export * from ${JSON.stringify(actual.href)};
+      export {
+        collection, doc, getDoc, getDocs, getDocs as getDocsFromServer, onSnapshot,
+        query, where, orderBy, limit, startAfter, documentId
+      } from '/e2e/fixtures/avatar-firestore.ts';
+    ` });
+  });
+  await page.route('**/src/firebase/callables.ts', route => route.fulfill({ contentType: 'application/javascript',
+    body: `export { generateWeeklyReportFn } from '/e2e/fixtures/avatar-firestore.ts';` }));
+  await page.route('**/src/firebase/measurements.ts', route => route.fulfill({ contentType: 'application/javascript',
+    body: 'export async function getMeasurementWorkspace() { return { entries: [] }; }' }));
+  await page.route(url => url.pathname.endsWith('/firebase_functions.js'), route => route.fulfill({
+    contentType: 'application/javascript', body: `
+      export const httpsCallable = (_, name) => async data => {
+        if (name !== 'apply_training_avatar') throw new Error('Unexpected callable: ' + name);
+        const { apply } = await import('/e2e/fixtures/avatar-firestore.ts');
+        return apply(data.reportId);
+      };
+    `,
+  }));
+  await page.route('**/__avatar-dashboard', route => route.fulfill({ contentType: 'text/html', body: `
+    <html><body><div id="root"></div><script type="module">
+    import RefreshRuntime from '/@react-refresh';
+    RefreshRuntime.injectIntoGlobalHook(window);
+    window.$RefreshReg$ = () => {};
+    window.$RefreshSig$ = () => type => type;
+    window.__vite_plugin_react_preamble_installed__ = true;
+    await import('/e2e/fixtures/avatar-dashboard.tsx');
+    </script></body></html>` }));
+  await page.route(url => url.origin !== origin, route => route.abort('blockedbyclient'));
+  await page.goto('/__avatar-dashboard');
+  await page.getByText('More options', { exact: true }).click();
+}
+
+test('Firebase Today updates across a remote points threshold and can apply the regenerated report', async ({ page }) => {
+  await firebaseDashboard(page, 'production');
+  const points = page.getByRole('region', { name: 'Your points', exact: true });
+  const suggestion = page.getByRole('region', { name: 'Weekly avatar suggestion' });
+  const apply = suggestion.getByRole('button', { name: 'Apply', exact: true });
+  await expect(points.getByText('95 points', { exact: true })).toBeVisible();
+  await expect(apply).toBeEnabled();
+
+  // The only change is to a completed session beyond the first history page.
+  await page.evaluate(() => window.dispatchEvent(new Event('complete-archived-exercise')));
+  await expect(points.getByText('100 points', { exact: true })).toBeVisible();
+  await expect(apply).toBeDisabled();
+
+  // The server now has another set before the dashboard receives its snapshot.
+  await page.evaluate(() => window.dispatchEvent(new Event('complete-draft-without-notification')));
+  await suggestion.getByRole('button', { name: 'Regenerate avatar suggestion', exact: true }).click();
+  await expect(points.getByText('105 points', { exact: true })).toBeVisible();
+  await expect(suggestion.getByText('Avatar level 2', { exact: true })).toBeVisible();
+  await expect(apply).toBeEnabled();
+  await apply.click();
+  await expect(suggestion.getByRole('status')).toHaveText('Avatar applied.');
+  await page.evaluate(() => window.dispatchEvent(new Event('complete-undated-draft')));
+  await expect(points.getByText('110 points', { exact: true })).toBeVisible();
+});
+
+test('Firebase QA shows avatars and keeps weekly report regeneration manual', async ({ page }) => {
+  await firebaseDashboard(page, 'qa');
+  await expect(page.getByText('Saved synthetic report', { exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Training avatar' })).toBeEnabled();
+  const suggestion = page.getByRole('region', { name: 'Weekly avatar suggestion' });
+  await expect(suggestion.getByRole('img', { name: 'Man, 35–54, level 1' })).toBeVisible();
+  await expect(page.getByText('QA reports run only when you ask.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Regenerate', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await expect(page.getByText('Regenerated synthetic report', { exact: true })).toBeVisible();
+  await expect(suggestion.getByRole('button', { name: 'Apply', exact: true })).toBeEnabled();
+});

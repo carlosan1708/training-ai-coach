@@ -11,6 +11,7 @@ import {
   arrayUnion,
   serverTimestamp,
   getDocs,
+  getDocsFromServer,
   query,
   where,
   orderBy,
@@ -363,15 +364,19 @@ export const getWorkoutSessions = async (uid: string, max = 100): Promise<Workou
 };
 
 /** Active drafts must remain resumable even outside a recent-history page. */
+const activeWorkoutSessionsQuery = (uid: string) => query(
+  collection(db, 'users', uid, 'workout_sessions'),
+  where('status', '==', 'active'),
+);
+
+const workoutSessionsFromDocs = (docs: { id: string; data: () => unknown }[]) =>
+  docs.map(document => ({ ...(document.data() as WorkoutSession), id: document.id }));
+
 export const getActiveWorkoutSessions = async (uid: string): Promise<WorkoutSession[]> => {
   if (isDemoMode()) return demoDb.getWorkoutSessions(Number.MAX_SAFE_INTEGER)
     .filter(session => session.status === 'active').sort(compareWorkoutSessionsNewestFirst);
-  const snap = await getDocs(query(
-    collection(db, 'users', uid, 'workout_sessions'),
-    where('status', '==', 'active'),
-  ));
-  return snap.docs.map(document => ({ ...document.data(), id: document.id } as WorkoutSession))
-    .sort(compareWorkoutSessionsNewestFirst);
+  const snap = await getDocs(activeWorkoutSessionsQuery(uid));
+  return workoutSessionsFromDocs(snap.docs).sort(compareWorkoutSessionsNewestFirst);
 };
 
 export const getWorkoutSession = async (
@@ -448,10 +453,29 @@ export const getRoutineSessionsPage = async (
 };
 
 /** Bounded history pages also find exercises trained on another day or routine. */
+const workoutSessionsPageQuery = (uid: string, before: RoutineSessionsCursor | undefined, max: number) => query(
+  collection(db, 'users', uid, 'workout_sessions'),
+  orderBy('date', 'desc'),
+  orderBy(documentId(), 'desc'),
+  ...(before ? [startAfter(before.date, before.id)] : []),
+  limit(max + 1),
+);
+
+const toWorkoutSessionsPage = (ordered: WorkoutSession[], max: number) => {
+  const sessions = ordered.slice(0, max);
+  const last = sessions.at(-1);
+  return {
+    sessions: sessions.sort(compareWorkoutSessionsNewestFirst),
+    cursor: last ? { date: last.date, id: last.id } : null,
+    hasMore: ordered.length > max,
+  };
+};
+
 export const getWorkoutSessionsPage = async (
   uid: string,
   before?: RoutineSessionsCursor,
   max = 30,
+  fromServer = false,
 ): Promise<{ sessions: WorkoutSession[]; cursor: RoutineSessionsCursor | null; hasMore: boolean }> => {
   let ordered: WorkoutSession[];
   if (isDemoMode()) {
@@ -463,38 +487,39 @@ export const getWorkoutSessionsPage = async (
         || (session.date === before.date && session.id < before.id))
       .slice(0, max + 1);
   } else {
-    const snap = await getDocs(query(
-      collection(db, 'users', uid, 'workout_sessions'),
-      orderBy('date', 'desc'),
-      orderBy(documentId(), 'desc'),
-      ...(before ? [startAfter(before.date, before.id)] : []),
-      limit(max + 1),
-    ));
-    ordered = snap.docs.map(document => ({ ...document.data(), id: document.id } as WorkoutSession));
+    const snap = await (fromServer ? getDocsFromServer : getDocs)(workoutSessionsPageQuery(uid, before, max));
+    ordered = workoutSessionsFromDocs(snap.docs);
   }
-  const page = ordered.slice(0, max);
-  const last = page.at(-1);
-  return {
-    sessions: page.sort(compareWorkoutSessionsNewestFirst),
-    cursor: last ? { date: last.date, id: last.id } : null,
-    hasMore: ordered.length > max,
-  };
+  return toWorkoutSessionsPage(ordered, max);
+};
+
+const WORKOUT_POINTS_PAGE_SIZE = 100;
+const uniqueWorkoutSessions = (recent: WorkoutSession[], active: WorkoutSession[]) =>
+  new Map([...recent, ...active].map(session => [session.id, session]));
+const sumWorkoutPoints = (sessions: Iterable<WorkoutSession>) => {
+  let total = 0;
+  for (const session of sessions) total += workoutPoints(session.exercises);
+  return total;
 };
 
 /** Include active drafts and every history page without counting a draft twice. */
-export const getWorkoutPoints = async (uid: string, initial?: {
+export const getWorkoutPoints = async (uid: string, options?: {
   history: Awaited<ReturnType<typeof getWorkoutSessionsPage>>;
   active: WorkoutSession[];
-}): Promise<number> => {
-  const [history, active] = initial ? [initial.history, initial.active] : await Promise.all([
-    getWorkoutSessionsPage(uid, undefined, 100), getActiveWorkoutSessions(uid),
+} | { fromServer: true }): Promise<number> => {
+  const fromServer = !!(options && 'fromServer' in options) && !isDemoMode();
+  const [history, active] = options && 'history' in options ? [options.history, options.active] : await Promise.all([
+    getWorkoutSessionsPage(uid, undefined, WORKOUT_POINTS_PAGE_SIZE, fromServer),
+    fromServer
+      ? getDocsFromServer(activeWorkoutSessionsQuery(uid)).then(snap => workoutSessionsFromDocs(snap.docs))
+      : getActiveWorkoutSessions(uid),
   ]);
-  const sessions = new Map([...history.sessions, ...active].map(session => [session.id, session]));
-  let total = [...sessions.values()].reduce((sum, session) => sum + workoutPoints(session.exercises), 0);
+  const sessions = uniqueWorkoutSessions(history.sessions, active);
+  let total = sumWorkoutPoints(sessions.values());
   const seenIds = new Set(sessions.keys());
   let cursor = history.hasMore ? history.cursor : null;
   while (cursor) {
-    const page = await getWorkoutSessionsPage(uid, cursor, 100);
+    const page = await getWorkoutSessionsPage(uid, cursor, WORKOUT_POINTS_PAGE_SIZE, fromServer);
     for (const session of page.sessions) {
       if (seenIds.has(session.id)) continue;
       seenIds.add(session.id);
@@ -503,6 +528,71 @@ export const getWorkoutPoints = async (uid: string, initial?: {
     cursor = page.hasMore ? page.cursor : null;
   }
   return total;
+};
+
+/** Watch bounded history pages and an independent query for all active drafts. */
+export const subscribeToWorkoutPoints = (uid: string,
+  onUpdate: (sessions: WorkoutSession[], points: number | null) => void,
+  onError: () => void,
+): Unsubscribe => {
+  type Page = { data?: ReturnType<typeof toWorkoutSessionsPage>; stop: Unsubscribe };
+  const pages: Page[] = [];
+  let active: WorkoutSession[] | undefined;
+  let closed = false;
+  const stopActive = onSnapshot(activeWorkoutSessionsQuery(uid), snap => {
+    if (closed) return;
+    active = workoutSessionsFromDocs(snap.docs);
+    publish();
+  }, fail);
+
+  function stop() {
+    closed = true;
+    stopActive();
+    for (const page of pages.splice(0)) page.stop();
+  }
+
+  function fail() {
+    if (closed) return;
+    stop();
+    onError();
+  }
+
+  function publish() {
+    const first = pages[0]?.data;
+    if (!first || !active) return;
+    const recent = uniqueWorkoutSessions(first.sessions, active);
+    if (pages.some(page => !page.data)) {
+      onUpdate([...recent.values()], null);
+      return;
+    }
+    const all = new Map(recent);
+    for (const page of pages.slice(1)) {
+      for (const session of page.data!.sessions) {
+        if (!all.has(session.id)) all.set(session.id, session);
+      }
+    }
+    onUpdate([...recent.values()], sumWorkoutPoints(all.values()));
+  }
+
+  function watchPage(index: number, before?: RoutineSessionsCursor) {
+    const page: Page = { stop: noop };
+    pages.push(page);
+    page.stop = onSnapshot(workoutSessionsPageQuery(uid, before, WORKOUT_POINTS_PAGE_SIZE), snap => {
+      if (closed || pages[index] !== page) return;
+      const previous = page.data?.hasMore ? page.data.cursor : null;
+      page.data = toWorkoutSessionsPage(workoutSessionsFromDocs(snap.docs), WORKOUT_POINTS_PAGE_SIZE);
+      const next = page.data.hasMore ? page.data.cursor : null;
+      if (previous?.date !== next?.date || previous?.id !== next?.id) {
+        // Only cursor changes invalidate the later pages and their subscriptions.
+        for (const later of pages.splice(index + 1)) later.stop();
+        if (next) watchPage(index + 1, next);
+      }
+      publish();
+    }, () => { if (pages[index] === page) fail(); });
+  }
+
+  watchPage(0);
+  return stop;
 };
 
 export const addWorkoutSession = async (
