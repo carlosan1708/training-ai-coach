@@ -14,12 +14,19 @@ import { carryExerciseNotes, carrySessionDefaults, rememberSessionDefaults, roll
 import { buildCompletionChanges, exerciseTargetsChanged } from '../lib/sessionCompletion';
 import { compareWorkoutSessionsNewestFirst } from '../lib/sessionOrder';
 import { workoutSwapOverrides } from '../lib/trainingSchedule';
-import { changeAvatar, type AvatarChange } from '../lib/trainingAvatar';
+import { acceptAvatarReport, AvatarReportConflict, isAvatarReportId, selectAvatar, type AvatarChange, type AvatarPreference } from '../lib/trainingAvatar';
+import { workoutPoints } from '../lib/workoutPoints';
 import type { WeightUnit } from '../lib/units';
 import { buildEditedSessionLog, buildEditedSessionRoutine, buildWorkoutSessionEdit } from '../lib/sessionHistoryChanges';
 import { assertWorkoutAdditionsPreserved, buildWorkoutExerciseAddition, buildWorkoutExerciseSubstitutionChanges, exercisesWithChangedDefaults, prepareWorkoutExerciseAddition } from '../lib/workoutExerciseAddition';
 
 export const DB_KEY = 'tac_demo_db';
+export const DEMO_UID = 'demo-user';
+export const avatarPreferenceKey = (uid: string) => 'tac_demo_training_avatar:' + uid;
+
+// Keep read/modify/write operations on the shared demo DB in the same tab lock.
+export const withDemoDbLock = async <T>(action: () => T): Promise<T> =>
+  navigator.locks ? navigator.locks.request(DB_KEY, action) : action();
 
 export interface DemoDb {
   profile: UserProfile;
@@ -59,26 +66,50 @@ export const appendChatMessage = (id: string, message: Message) => {
 
 // ── Profile ────────────────────────────────────────────────────────────────
 
-export const getProfile = (): UserProfile | null => read().profile ?? null;
-
-export const setProfile = (data: Partial<UserProfile>) => {
-  const save = () => {
-    const db = read();
-    db.profile = { ...db.profile, ...data };
-    write(db);
-  };
-  return navigator.locks ? navigator.locks.request(DB_KEY, save) : save();
+const readAvatar = (uid: string, profile: UserProfile): AvatarPreference | undefined => {
+  const stored = localStorage.getItem(avatarPreferenceKey(uid));
+  return stored === null ? profile.training_avatar : JSON.parse(stored) as AvatarPreference;
 };
 
-// Serialize the read, comparison and write across tabs of the same demo.
-export const saveTrainingAvatar = (change: AvatarChange) => navigator.locks.request(DB_KEY, () => {
+export const getProfile = (uid = DEMO_UID): UserProfile | null => {
+  const { profile } = read();
+  return profile ? { ...profile, training_avatar: readAvatar(uid, profile) } : null;
+};
+
+export const setProfile = (data: Partial<UserProfile>) => withDemoDbLock(() => {
   const db = read();
-  if (!db.profile) throw new Error('Avatar preference is unavailable.');
-  const preference = changeAvatar(db.profile.training_avatar, change);
-  db.profile.training_avatar = preference;
+  db.profile = { ...db.profile, ...data };
   write(db);
-  return preference;
 });
+
+const sessionPoints = (sessions: WorkoutSession[]) => {
+  const unique = new Map(sessions.filter(session => session.date !== undefined || session.status === 'active')
+    .map(session => [session.id, session]));
+  return [...unique.values()].reduce((total, session) => total + workoutPoints(session.exercises), 0);
+};
+
+export const getSavedWorkoutPoints = () => sessionPoints(read().sessions ?? []);
+
+// Without a cross-tab lock we cannot guarantee the compare-and-write.
+export const saveTrainingAvatar = async (uid: string, change: AvatarChange) => {
+  if (!navigator.locks) throw new Error('Avatar preference is unavailable.');
+  return withDemoDbLock(() => {
+    const db = read();
+    if (!db.profile) throw new Error('Avatar preference is unavailable.');
+    const current = readAvatar(uid, db.profile);
+    let preference;
+    if (typeof change === 'string') {
+      preference = selectAvatar(current, change);
+    } else {
+      const report = isAvatarReportId(change.reportId)
+        && db.weekly_reports?.find(candidate => candidate.id === change.reportId);
+      if (!report) throw new AvatarReportConflict();
+      preference = acceptAvatarReport(report, current, sessionPoints(db.sessions ?? []));
+    }
+    localStorage.setItem(avatarPreferenceKey(uid), JSON.stringify(preference));
+    return preference;
+  });
+};
 
 // ── Daily logs ─────────────────────────────────────────────────────────────
 

@@ -23,11 +23,12 @@ import {
   Timestamp,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db } from './config';
+import { db, functions } from './config';
+import { httpsCallable } from 'firebase/functions';
 import { isDemoMode } from '../demo';
 import * as demoDb from '../demo/db';
 import type { UserProfile } from '../types/user';
-import { changeAvatar, type AvatarChange } from '../lib/trainingAvatar';
+import { selectAvatar, type AvatarChange, type AvatarPreference } from '../lib/trainingAvatar';
 import type { DailyLog } from '../types/log';
 import type { ChatSession, Message } from '../types/chat';
 import type { Routine, RoutineExercise, SessionExercise, WorkoutSession, WorkoutSessionEdit } from '../types/routine';
@@ -46,7 +47,7 @@ const noop = () => {};
 
 // Profile
 export const getProfile = async (uid: string): Promise<UserProfile | null> => {
-  if (isDemoMode()) return demoDb.getProfile();
+  if (isDemoMode()) return demoDb.getProfile(uid);
   const snap = await getDoc(doc(db, 'users', uid, 'profile', 'data'));
   return snap.exists() ? (snap.data() as UserProfile) : null;
 };
@@ -58,11 +59,17 @@ export const setProfile = async (uid: string, data: Partial<UserProfile>) => {
 };
 
 export const saveTrainingAvatar = async (uid: string, change: AvatarChange) => {
-  if (isDemoMode()) return demoDb.saveTrainingAvatar(change);
+  if (isDemoMode()) return demoDb.saveTrainingAvatar(uid, change);
+  if (typeof change !== 'string') {
+    const apply = httpsCallable<{ reportId: string }, { preference: AvatarPreference }>(
+      functions, 'apply_training_avatar',
+    );
+    return (await apply(change)).data.preference;
+  }
   const ref = doc(db, 'users', uid, 'profile', 'data');
   return runTransaction(db, async transaction => {
     const snapshot = await transaction.get(ref);
-    const preference = changeAvatar((snapshot.data() as UserProfile | undefined)?.training_avatar, change);
+    const preference = selectAvatar((snapshot.data() as UserProfile | undefined)?.training_avatar, change);
     transaction.update(ref, { training_avatar: preference });
     return preference;
   });
@@ -73,7 +80,7 @@ export const subscribeToProfile = (
   callback: (profile: UserProfile | null) => void
 ): Unsubscribe => {
   if (isDemoMode()) {
-    callback(demoDb.getProfile());
+    callback(demoDb.getProfile(uid));
     return noop;
   }
   return onSnapshot(doc(db, 'users', uid, 'profile', 'data'), (snap) =>
@@ -112,7 +119,7 @@ export const upsertDailyLog = async (
   date: string,
   data: Partial<DailyLog>
 ) => {
-  if (isDemoMode()) return demoDb.upsertDailyLog(date, data);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.upsertDailyLog(date, data));
   return setDoc(doc(db, 'users', uid, 'logs', date), data, { merge: true });
 };
 
@@ -153,7 +160,7 @@ export const getLatestWeeklyReport = async (uid: string): Promise<WeeklyReport |
 
 // Chat Sessions
 export const createChatSession = async (uid: string): Promise<string> => {
-  if (isDemoMode()) return demoDb.createChatSession();
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.createChatSession());
   const ref = await addDoc(collection(db, 'users', uid, 'chat_sessions'), {
     messages: [],
     created_at: serverTimestamp(),
@@ -178,7 +185,7 @@ export const appendMessage = async (
   sessionId: string,
   message: Message
 ) => {
-  if (isDemoMode()) return demoDb.appendChatMessage(sessionId, message);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.appendChatMessage(sessionId, message));
   return updateDoc(doc(db, 'users', uid, 'chat_sessions', sessionId), {
     messages: arrayUnion(message),
     last_active: serverTimestamp(),
@@ -211,7 +218,7 @@ export const addBodyCompositionReport = async (
   uid: string,
   data: Omit<BodyCompositionReportDoc, 'id' | 'created_at'>
 ): Promise<string> => {
-  if (isDemoMode()) return demoDb.addReport(data);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.addReport(data));
   const ref = await addDoc(collection(db, 'users', uid, 'body_composition_reports'), {
     ...data,
     created_at: serverTimestamp(),
@@ -220,7 +227,7 @@ export const addBodyCompositionReport = async (
 };
 
 export const deleteBodyCompositionReport = async (uid: string, docId: string) => {
-  if (isDemoMode()) return demoDb.deleteReport(docId);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.deleteReport(docId));
   return deleteDoc(doc(db, 'users', uid, 'body_composition_reports', docId));
 };
 
@@ -250,7 +257,7 @@ export const addMealPlan = async (
   uid: string,
   data: Omit<MealPlanDoc, 'id' | 'created_at'>
 ): Promise<string> => {
-  if (isDemoMode()) return demoDb.addMealPlan(data);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.addMealPlan(data));
   const ref = await addDoc(collection(db, 'users', uid, 'meal_plans'), {
     ...data,
     created_at: serverTimestamp(),
@@ -263,12 +270,12 @@ export const updateMealPlan = async (
   planId: string,
   data: Partial<Omit<MealPlanDoc, 'id'>>
 ) => {
-  if (isDemoMode()) return demoDb.updateMealPlan(planId, data);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.updateMealPlan(planId, data));
   return setDoc(doc(db, 'users', uid, 'meal_plans', planId), data, { merge: true });
 };
 
 export const setActiveMealPlan = async (uid: string, planId: string) => {
-  if (isDemoMode()) return demoDb.setActiveMealPlan(planId);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.setActiveMealPlan(planId));
   // Deactivate all plans then activate selected
   const plans = await getMealPlans(uid);
   const batch = plans.map((p) =>
@@ -282,7 +289,7 @@ export const setActiveMealPlan = async (uid: string, planId: string) => {
 };
 
 export const deleteMealPlan = async (uid: string, planId: string) => {
-  if (isDemoMode()) return demoDb.deleteMealPlan(planId);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.deleteMealPlan(planId));
   return deleteDoc(doc(db, 'users', uid, 'meal_plans', planId));
 };
 
@@ -310,7 +317,7 @@ export const addRoutine = async (
   data: Omit<Routine, 'id' | 'created_at' | 'updated_at'>,
   draftId?: string,
 ): Promise<string> => {
-  if (isDemoMode()) return demoDb.addRoutine(data, draftId);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.addRoutine(data, draftId));
   const routines = collection(db, 'users', uid, 'routines');
   const payload = { ...data, created_at: serverTimestamp(), updated_at: serverTimestamp() };
   if (!draftId) return (await addDoc(routines, payload)).id;
@@ -327,7 +334,7 @@ export const updateRoutine = async (
   routineId: string,
   data: Partial<Omit<Routine, 'id'>>
 ) => {
-  if (isDemoMode()) return demoDb.updateRoutine(routineId, data);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.updateRoutine(routineId, data));
   return setDoc(
     doc(db, 'users', uid, 'routines', routineId),
     { ...data, updated_at: serverTimestamp() },
@@ -336,7 +343,7 @@ export const updateRoutine = async (
 };
 
 export const deleteRoutine = async (uid: string, routineId: string) => {
-  if (isDemoMode()) return demoDb.deleteRoutine(routineId);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.deleteRoutine(routineId));
   return deleteDoc(doc(db, 'users', uid, 'routines', routineId));
 };
 
@@ -504,7 +511,7 @@ export const addWorkoutSession = async (
   startedAtMs = Date.now(),
   swap?: { displacedDayId?: string },
 ): Promise<string> => {
-  if (isDemoMode()) return demoDb.addWorkoutSession(data, startedAtMs, swap);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.addWorkoutSession(data, startedAtMs, swap));
   const startedAt = Timestamp.fromMillis(startedAtMs);
   const ref = doc(collection(db, 'users', uid, 'workout_sessions'));
   await runTransaction(db, async transaction => {
@@ -530,7 +537,7 @@ export const addExerciseToWorkoutSession = async (
   uid: string, sessionId: string, exercise: RoutineExercise, permanent: boolean,
 ): Promise<WorkoutSession> => {
   const configured = prepareWorkoutExerciseAddition(exercise);
-  if (isDemoMode()) return demoDb.addExerciseToWorkoutSession(sessionId, configured, permanent);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.addExerciseToWorkoutSession(sessionId, configured, permanent));
   const sessionRef = doc(db, 'users', uid, 'workout_sessions', sessionId);
   await runTransaction(db, async transaction => {
     const sessionSnap = await transaction.get(sessionRef);
@@ -554,9 +561,9 @@ export const substituteWorkoutSessionExercise = async (
   alternative: RoutineExercise, reason: string, permanent = false,
 ): Promise<WorkoutSession> => {
   const configured = prepareWorkoutExerciseAddition(alternative);
-  if (isDemoMode()) return demoDb.substituteWorkoutSessionExercise(
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.substituteWorkoutSessionExercise(
     sessionId, exerciseIndex, expectedExercise, configured, reason, permanent,
-  );
+  ));
   const sessionRef = doc(db, 'users', uid, 'workout_sessions', sessionId);
   await runTransaction(db, async transaction => {
     const snapshot = await transaction.get(sessionRef);
@@ -581,7 +588,7 @@ export const updateWorkoutSession = async (
   sessionId: string,
   data: Partial<Omit<WorkoutSession, 'id'>>
 ) => {
-  if (isDemoMode()) return demoDb.updateWorkoutSession(sessionId, data);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.updateWorkoutSession(sessionId, data));
   const sessionRef = doc(db, 'users', uid, 'workout_sessions', sessionId);
   return runTransaction(db, async transaction => {
     const snap = await transaction.get(sessionRef);
@@ -616,7 +623,7 @@ export const updateWorkoutSession = async (
 export const completeWorkoutSession = async (
   uid: string, sessionId: string, exercises: SessionExercise[], defaultUnit: WeightUnit, completedAtMs = Date.now(),
 ) => {
-  if (isDemoMode()) return demoDb.completeWorkoutSession(sessionId, exercises, defaultUnit, completedAtMs);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.completeWorkoutSession(sessionId, exercises, defaultUnit, completedAtMs));
   const completedAt = Timestamp.fromMillis(completedAtMs);
   const sessionRef = doc(db, 'users', uid, 'workout_sessions', sessionId);
   return runTransaction(db, async transaction => {
@@ -731,13 +738,13 @@ async function changeSavedWorkoutSession(
 export const editWorkoutSession = async (
   uid: string, sessionId: string, data: WorkoutSessionEdit, defaultUnit: WeightUnit,
 ): Promise<void> => {
-  if (isDemoMode()) return demoDb.editWorkoutSession(sessionId, data, defaultUnit);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.editWorkoutSession(sessionId, data, defaultUnit));
   return changeSavedWorkoutSession(uid, sessionId, data, defaultUnit);
 };
 
 /** Delete its completion count and generated log rows in the same transaction. */
 export const deleteWorkoutSession = async (uid: string, sessionId: string, defaultUnit: WeightUnit = 'kg'): Promise<void> => {
-  if (isDemoMode()) return demoDb.deleteWorkoutSession(sessionId, defaultUnit);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.deleteWorkoutSession(sessionId, defaultUnit));
   return changeSavedWorkoutSession(uid, sessionId, null, defaultUnit);
 };
 

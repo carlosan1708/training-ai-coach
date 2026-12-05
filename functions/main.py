@@ -7,6 +7,7 @@ import re
 import smtplib
 from datetime import timedelta
 from email.message import EmailMessage
+from uuid import uuid4
 
 import firebase_admin
 from firebase_admin import firestore as fs
@@ -730,14 +731,15 @@ def _week_stats(uid: str, db) -> dict:
     }
 
 
-def _avatar_workout_history(uid, db):
+def _avatar_workout_history(uid, db, transaction=None):
     query = db.collection(f"users/{uid}/workout_sessions").order_by("__name__", direction="ASCENDING").limit(100)
-    page = query.get()
+    options = {"transaction": transaction} if transaction is not None else {}
+    page = query.get(**options)
     while page:
         yield from page
         if len(page) < 100:
             break
-        page = query.start_after(page[-1]).get()
+        page = query.start_after(page[-1]).get(**options)
 
 
 def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
@@ -808,6 +810,7 @@ def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
     )
 
     report = {
+        "id": str(uuid4()),
         "week_start": stats["week_start"],
         "week_end": stats["week_end"],
         **narrative,
@@ -817,12 +820,13 @@ def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
             output.get("avatar_suggestion") if isinstance(output, dict) else None,
             fallback_avatar, avatar_levels, avatar_ids),
         "avatar_base": avatar_base(preference),
+        "avatar_base_level": fallback_avatar["level"],
         "stats": {k: v for k, v in report_stats.items() if k != "session_details"},
     }
-    saved = db.collection(f"users/{uid}/weekly_reports").add(
-        {**report, "created_at": fs.SERVER_TIMESTAMP}
+    db.collection(f"users/{uid}/weekly_reports").add(
+        {**report, "created_at": fs.SERVER_TIMESTAMP}, document_id=report["id"]
     )
-    return {**report, "id": saved[1].id} if saved else report
+    return report
 
 
 @https_fn.on_call(memory=AI_MEMORY, service_account=AI_RUNTIME_SERVICE_ACCOUNT, timeout_sec=300)
@@ -830,6 +834,41 @@ def generate_weekly_report(req: https_fn.CallableRequest) -> dict:
     """Weekly report — the client calls this on login when the last report is stale."""
     set_ai_user(require_approved(req))
     return {"report": _generate_weekly_report(req.auth.uid, fs.client())}
+
+
+def _apply_training_avatar(uid, db, report_id):
+    from lib.training_avatar import accepted_avatar, avatar_base, avatar_points_level
+
+    profile_ref = db.document(f"users/{uid}/profile/data")
+    report_ref = db.document(f"users/{uid}/weekly_reports/{report_id}")
+
+    @fs.transactional
+    def apply(transaction):
+        profile = profile_ref.get(transaction=transaction).to_dict()
+        report = report_ref.get(transaction=transaction).to_dict()
+        current = (profile or {}).get("training_avatar")
+        if profile is not None and report and report.get("id") == report_id:
+            level = avatar_base(current)[1]
+            if level is None:
+                level = avatar_points_level(_avatar_workout_history(uid, db, transaction))
+            preference = accepted_avatar(report, current, level)
+            if preference:
+                transaction.update(profile_ref, {"training_avatar": preference})
+                return preference
+        raise https_fn.HttpsError(
+            https_fn.FunctionsErrorCode.FAILED_PRECONDITION, "Avatar report base changed or is unavailable."
+        )
+
+    return apply(db.transaction())
+
+
+@https_fn.on_call()
+def apply_training_avatar(req: https_fn.CallableRequest) -> dict:
+    uid = require_approved(req)
+    report_id = req.data.get("reportId") if isinstance(req.data, dict) else None
+    if not isinstance(report_id, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,64}", report_id):
+        raise https_fn.HttpsError(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "Invalid avatar report ID.")
+    return {"preference": _apply_training_avatar(uid, fs.client(), report_id)}
 
 
 # ─── analyze_meal_photo ───────────────────────────────────────────────────────

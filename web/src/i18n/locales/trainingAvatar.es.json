@@ -12,6 +12,7 @@
     "keep": "Mantener",
     "applied": "Avatar aplicado.",
     "kept": "Avatar actual conservado.",
+    "regenerate": "Volver a generar la sugerencia de avatar",
     "refreshSuggestion": "Vuelve a generar el informe para aplicar una sugerencia de avatar.",
     "saveError": "No se pudo guardar tu avatar. Inténtalo de nuevo."
   }

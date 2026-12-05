@@ -41,7 +41,8 @@ class FakeDB:
         self.writes = []
 
     def document(self, path):
-        return SimpleNamespace(get=lambda: Snapshot(self.docs.get(path)))
+        return SimpleNamespace(path=path, get=lambda *, transaction=None: Snapshot(
+            (transaction.docs if transaction else self.docs).get(path)))
 
     def collection(self, path):
         db = self
@@ -68,9 +69,9 @@ class FakeDB:
                 self.cursor = cursor
                 return self
 
-            def get(self):
+            def get(self, *, transaction=None):
                 prefix = path + "/"
-                values = [(key.split("/")[-1], value) for key, value in db.docs.items()
+                values = [(key.split("/")[-1], value) for key, value in (transaction.docs if transaction else db.docs).items()
                           if key.startswith(prefix) and "/" not in key[len(prefix):]]
                 if self.predicate:
                     field = self.predicate.field_path
@@ -84,7 +85,9 @@ class FakeDB:
                     values = values[index + 1:]
                 return [Snapshot(value, key) for key, value in values[:self.page_size]]
 
-            def add(self, payload):
+            def add(self, payload, *, document_id):
+                if payload["id"] != document_id:
+                    raise AssertionError("Report ID must match the document path")
                 db.writes.append((path, copy.deepcopy(payload)))
 
         return Query()
@@ -200,6 +203,68 @@ class WeeklyReportIntegrationTests(unittest.TestCase):
                         patch.object(self.main, "make_llm", return_value=model):
                     report = self.main._generate_weekly_report("synthetic", db)
                 self.assertEqual(report["avatar_suggestion"]["level"], expected)
+                self.assertEqual(report["avatar_base_level"], expected)
+                self.assertEqual(db.writes[0][1]["id"], report["id"])
+
+    def test_avatar_apply_retries_a_concurrent_workout_and_rejects_the_stale_level(self):
+        from google.api_core.exceptions import Aborted
+        from firebase_functions.https_fn import FunctionsErrorCode, HttpsError
+
+        db = FakeDB()
+        uid = "synthetic"
+        profile_path = f"users/{uid}/profile/data"
+        session_path = f"users/{uid}/workout_sessions/historical"
+        exercise = {"sets": [{"done": True}]}
+        db.docs[session_path]["exercises"] = [exercise] * 19
+        model = SimpleNamespace(invoke=lambda _: SimpleNamespace(content=json.dumps(narrative())))
+        with patch.object(self.main, "make_llm", return_value=model):
+            report = self.main._generate_weekly_report(uid, db, stats())
+        self.assertEqual(report["avatar_base_level"], 1)
+        db.docs[f"users/{uid}/weekly_reports/{report['id']}"] = db.writes[0][1]
+        before = copy.deepcopy(db.docs[profile_path])
+        attempts = []
+
+        class ConcurrentWorkoutTransaction:
+            _read_only = False
+            _max_attempts = 2
+            _id = b"avatar-transaction"
+
+            def _clean_up(self):
+                self.write = None
+
+            def _begin(self, retry_id):
+                self.docs = copy.deepcopy(db.docs)
+                attempts.append(retry_id)
+
+            def update(self, ref, fields):
+                self.write = (ref.path, fields)
+
+            def _commit(self):
+                if len(attempts) == 1:
+                    db.docs[session_path]["exercises"].append(exercise)
+                    raise Aborted("Workout saved before commit")
+                path, fields = self.write
+                db.docs[path].update(fields)
+
+            def _rollback(self):
+                self.write = None
+
+        db.transaction = ConcurrentWorkoutTransaction
+        with self.assertRaises(HttpsError) as caught:
+            self.main._apply_training_avatar(uid, db, report["id"])
+        self.assertEqual(caught.exception.code, FunctionsErrorCode.FAILED_PRECONDITION)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(len(db.docs[session_path]["exercises"]), 20)
+        self.assertEqual(db.docs[profile_path], before)
+
+        # The same callable can accept a freshly generated report after the save.
+        with patch.object(self.main, "make_llm", return_value=model):
+            fresh = self.main._generate_weekly_report(uid, db, stats())
+        db.docs[f"users/{uid}/weekly_reports/{fresh['id']}"] = db.writes[-1][1]
+        saved = self.main._apply_training_avatar(uid, db, fresh["id"])
+        self.assertEqual(saved["level"], 2)
+        self.assertEqual(saved["applied_report_id"], fresh["id"])
+        self.assertEqual(db.docs[profile_path], {**before, "training_avatar": saved})
 
     def test_weekly_avatar_uses_compact_signals_in_the_existing_call_and_only_saves_report(self):
         from test_training_avatar import reading

@@ -1,10 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
+import type { DemoDb } from '../src/demo/db';
 import { enterDemo, waitForDemoWeeklyReport } from './helpers';
 
 test.use({ viewport: { width: 360, height: 800 }, timezoneId: 'America/Costa_Rica' });
 
 const savedAvatar = (page: Page) => page.evaluate(() =>
-  JSON.parse(localStorage.getItem('tac_demo_db')!).profile.training_avatar ?? null);
+  JSON.parse(localStorage.getItem('tac_demo_training_avatar:demo-user')
+    ?? JSON.stringify(JSON.parse(localStorage.getItem('tac_demo_db')!).profile.training_avatar ?? null)));
 
 test('Your profile changes the avatar without saving the form and Today uses the same preference', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-04T17:00:00Z') });
@@ -34,9 +36,9 @@ test('Your profile changes the avatar without saving the form and Today uses the
   const updated = { avatar_id: 'mujer-70-mas', level: 7, accepted_through: '2026-12-03' };
   await expect.poll(() => savedAvatar(page)).toMatchObject(updated);
   await expect(name).toHaveValue('Alex Avatar Draft');
-  const { training_avatar: persistedAvatar, ...persistedForm } = await page.evaluate(() =>
+  const { training_avatar: legacyAvatar, ...persistedForm } = await page.evaluate(() =>
     JSON.parse(localStorage.getItem('tac_demo_db')!).profile);
-  expect(persistedAvatar).toMatchObject(updated);
+  expect(legacyAvatar).toMatchObject({ avatar_id: 'hombre-55-69', level: 7 });
   expect(persistedForm).toEqual(originalForm);
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(page.getByText('Your profile is up to date.', { exact: true })).toBeVisible();
@@ -48,7 +50,7 @@ test('Your profile changes the avatar without saving the form and Today uses the
   await page.reload();
   await expect(card.getByRole('combobox', { name: 'Training avatar' })).toHaveValue('mujer-70-mas');
   await page.getByText('More options', { exact: true }).click();
-  await page.getByRole('button', { name: 'Regenerate' }).click();
+  await page.getByRole('button', { name: 'Regenerate', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Weekly avatar suggestion' }).getByRole('img'))
     .toHaveAccessibleName('Woman, 70+, level 7');
   await page.getByRole('button', { name: 'Your account', exact: true }).click();
@@ -81,7 +83,7 @@ test('the dashboard selector opens all eight original sheets and keeps the ident
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 
-test('the offline weekly report previews compatible readings and only changes the profile on Apply', async ({ page }) => {
+test('the offline weekly report previews compatible readings and only changes the profile on Apply', async ({ page, context }) => {
   await page.clock.install({ time: new Date('2026-12-04T17:00:00Z') });
   await enterDemo(page);
   await waitForDemoWeeklyReport(page);
@@ -115,7 +117,7 @@ test('the offline weekly report previews compatible readings and only changes th
 
   await page.getByRole('combobox', { name: 'Training avatar' }).selectOption('mujer-20-34');
   await expect.poll(() => savedAvatar(page)).toMatchObject({ avatar_id: 'mujer-20-34' });
-  await expect(report).toHaveCount(0);
+  await expect(report.getByRole('button', { name: 'Regenerate avatar suggestion' })).toBeVisible();
 
   await page.evaluate(() => {
     const entry = (day: string, muscle: number, fat: number) => ({
@@ -128,13 +130,13 @@ test('the offline weekly report previews compatible readings and only changes th
       entries: [entry('2026-12-02', 30, 24), entry('2026-12-04', 31, 24)],
       removed: [], jobs: [], revision: 1, requests: {},
     }));
-    const db = JSON.parse(localStorage.getItem('tac_demo_db')!);
-    db.profile.training_avatar.level = 5;
-    localStorage.setItem('tac_demo_db', JSON.stringify(db));
+    const key = 'tac_demo_training_avatar:demo-user';
+    const avatar = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({ ...avatar, level: 5 }));
   });
   await page.reload();
   await disclosure.click();
-  await page.getByRole('button', { name: 'Regenerate' }).click();
+  await page.getByRole('button', { name: 'Regenerate', exact: true }).click();
   const preview = report.getByRole('img', { name: 'Woman, 20–34, level 6' });
   await expect(preview).toBeVisible();
   await expect(preview).toHaveCSS('top', /^-/);
@@ -147,7 +149,17 @@ test('the offline weekly report previews compatible readings and only changes th
   await page.reload();
   await expect(card.getByText('Avatar level 6')).toBeVisible();
   await expect(card.getByRole('combobox')).toHaveValue('mujer-20-34');
-  expect(await savedAvatar(page)).toMatchObject({ avatar_id: 'mujer-20-34', level: 6, accepted_through: '2026-12-04' });
+  const reportId = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!).weekly_reports[0].id);
+  expect(await savedAvatar(page)).toMatchObject({ avatar_id: 'mujer-20-34', level: 6,
+    accepted_through: '2026-12-04', applied_report_id: reportId });
+
+  const reopened = await context.newPage();
+  await reopened.clock.install({ time: new Date('2026-12-04T17:00:00Z') });
+  await reopened.goto('/dashboard');
+  await reopened.getByText('More options', { exact: true }).click();
+  const reopenedReport = reopened.getByRole('region', { name: 'Weekly avatar suggestion' });
+  await expect(reopenedReport.getByRole('status')).toHaveText('Avatar applied.');
+  await expect(reopenedReport.getByRole('button', { name: 'Apply', exact: true })).toHaveCount(0);
 });
 
 test('a same-day report in a stale tab cannot overwrite the first acceptance', async ({ page, context }) => {
@@ -164,15 +176,29 @@ test('a same-day report in a stale tab cannot overwrite the first acceptance', a
   }
   const first = page.getByRole('region', { name: 'Weekly avatar suggestion' });
   const second = otherTab.getByRole('region', { name: 'Weekly avatar suggestion' });
-  await otherTab.getByRole('button', { name: 'Regenerate' }).click();
+  await otherTab.getByRole('button', { name: 'Regenerate', exact: true }).click();
   await expect.poll(() => page.evaluate(() =>
     JSON.parse(localStorage.getItem('tac_demo_db')!).weekly_reports.length)).toBe(2);
 
-  await first.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.evaluate(() => new Promise<void>(acquired => {
+    void navigator.locks.request('tac_demo_db', () => new Promise<void>(release => {
+      (window as Window & { releaseAvatarLock?: () => void }).releaseAvatarLock = release;
+      acquired();
+    }));
+  }));
+  const firstApply = first.getByRole('button', { name: 'Apply', exact: true });
+  const secondApply = second.getByRole('button', { name: 'Apply', exact: true });
+  await firstApply.click();
+  await expect(firstApply).toBeDisabled();
+  await secondApply.click();
+  await expect(secondApply).toBeDisabled();
+  await page.evaluate(() => (window as Window & { releaseAvatarLock?: () => void }).releaseAvatarLock?.());
+
   await expect(first.getByRole('status')).toHaveText('Avatar applied.');
   const accepted = await savedAvatar(page);
-  await second.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect(second.getByRole('alert')).toHaveText('Could not save your avatar. Try again.');
+  await expect(secondApply).toBeDisabled();
+  await expect(second.getByRole('alert')).toHaveText('Regenerate the report to apply an avatar suggestion.');
+  await expect(second.getByRole('button', { name: 'Regenerate avatar suggestion' })).toBeEnabled();
   expect(await savedAvatar(otherTab)).toEqual(accepted);
 
   await otherTab.getByRole('combobox', { name: 'Training avatar' }).selectOption('mujer-70-mas');
@@ -216,4 +242,150 @@ test('an older report keeps its preview and requires regeneration before Apply',
   await report.getByRole('button', { name: 'Keep current' }).click();
   await expect(report.getByRole('status')).toHaveText('Current avatar kept.');
   expect(await savedAvatar(page)).toBeNull();
+});
+
+const crossingDate = new Date('2026-12-04T17:00:00Z');
+const workoutUrl = '/routines/avatar-plan/session/threshold-draft';
+
+async function seedThreshold(page: Page, clearReports = false) {
+  await page.clock.install({ time: crossingDate });
+  await enterDemo(page);
+  await waitForDemoWeeklyReport(page);
+  await page.evaluate(clear => {
+    const key = 'tac_demo_db';
+    const db = JSON.parse(localStorage.getItem(key)!) as DemoDb;
+    const exercise = { name: 'Bench Press', target_sets: 1, target_reps: 10,
+      sets: [{ done: false, reps: 10, weight_kg: 10 }] };
+    const draft = { id: 'threshold-draft', routine_id: 'avatar-plan', routine_name: 'Avatar workout',
+      date: '2026-12-04', status: 'active' as const, exercises: [exercise] };
+    db.routines = [{ id: 'avatar-plan', name: 'Avatar workout', exercises: [{ name: 'Bench Press', sets: 1, reps: 10 }] }];
+    db.sessions = [draft, { ...draft, id: 'archive', date: '2020-01-01', status: 'completed',
+      exercises: Array.from({ length: 19 }, (_, index) => ({ ...exercise, name: 'Saved exercise ' + index,
+        sets: [{ ...exercise.sets[0], done: true }] })) }];
+    if (clear) db.weekly_reports = [];
+    localStorage.setItem(key, JSON.stringify(db));
+  }, clearReports);
+}
+
+const latestDemoReport = (page: Page) => page.evaluate(() =>
+  (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).weekly_reports?.[0]);
+
+for (const path of ['automatic', 'manual'] as const) {
+  test(`the ${path} weekly report waits for the autosave that crosses 100 points`, async ({ page }) => {
+    await page.route(/\/src\/firebase\/firestore\.ts(?:\?t=\d+)?$/, route => route.fulfill({
+      contentType: 'application/javascript',
+      body: `
+        export * from '/src/firebase/firestore.ts?avatarAutosaveActual';
+        import { updateWorkoutSession as update } from '/src/firebase/firestore.ts?avatarAutosaveActual';
+        export async function updateWorkoutSession(...args) {
+          await new Promise(resolve => { window.releaseAvatarAutosave = resolve; });
+          return update(...args);
+        }
+      `,
+    }));
+    await page.route(/\/src\/firebase\/callables\.ts(?:\?t=\d+)?$/, route => route.fulfill({
+      contentType: 'application/javascript',
+      body: `
+        export * from '/src/firebase/callables.ts?avatarReportActual';
+        import { generateWeeklyReportFn as generate } from '/src/firebase/callables.ts?avatarReportActual';
+        export function generateWeeklyReportFn(data) {
+          window.avatarReportStarted = true;
+          return generate(data);
+        }
+      `,
+    }));
+
+    await seedThreshold(page, path === 'automatic');
+    const initial = await latestDemoReport(page);
+    await page.goto(workoutUrl);
+    await page.getByRole('button', { name: 'Bench Press', exact: true }).click();
+    await page.getByTestId('workout-set').getByRole('checkbox').check();
+    const autosavePending = () => page.evaluate(() =>
+      typeof (window as Window & { releaseAvatarAutosave?: () => void }).releaseAvatarAutosave === 'function');
+    await expect.poll(autosavePending).toBe(true);
+    await page.getByRole('navigation', { name: 'Main navigation', exact: true })
+      .getByRole('button', { name: 'Today', exact: true }).click();
+    await page.getByText('More options', { exact: true }).click();
+
+    if (path === 'manual') {
+      const regenerate = page.getByRole('button', { name: 'Regenerate', exact: true });
+      await regenerate.click();
+      await expect(regenerate).toBeDisabled();
+    } else {
+      await expect(page.getByRole('button', { name: 'Analyzing your week...' })).toBeDisabled();
+    }
+    expect(await page.evaluate(() => (window as Window & { avatarReportStarted?: boolean }).avatarReportStarted)).toBeUndefined();
+    expect((await latestDemoReport(page))?.id).toBe(initial?.id);
+    await page.evaluate(() => (window as Window & { releaseAvatarAutosave?: () => void }).releaseAvatarAutosave?.());
+    await expect.poll(async () => (await latestDemoReport(page))?.avatar_base_level).toBe(2);
+    expect((await latestDemoReport(page))?.id).not.toBe(initial?.id);
+    await expect(page.getByRole('region', { name: 'Weekly avatar suggestion' })
+      .getByText('Avatar level 2', { exact: true })).toBeVisible();
+  });
+}
+
+test('a workout saved in another tab obsoletes the same character suggestion at 100 points', async ({ page, context }) => {
+  await seedThreshold(page, true);
+  await page.reload();
+  await page.getByText('More options', { exact: true }).click();
+  const suggestion = page.getByRole('region', { name: 'Weekly avatar suggestion' });
+  const apply = suggestion.getByRole('button', { name: 'Apply', exact: true });
+  await expect(apply).toBeEnabled();
+  const before = await latestDemoReport(page);
+  expect(before?.avatar_base_level).toBe(1);
+  const workout = await context.newPage();
+  await workout.clock.install({ time: crossingDate });
+  await workout.goto(workoutUrl);
+  await workout.getByRole('button', { name: 'Bench Press', exact: true }).click();
+  await workout.getByTestId('workout-set').getByRole('checkbox').check();
+  await expect(workout.getByText('All changes saved', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Your points', exact: true })
+    .getByRole('heading', { name: '100 points', exact: true })).toBeVisible();
+  await expect(apply).toBeDisabled();
+  expect(await savedAvatar(page)).toBeNull();
+  await suggestion.getByRole('button', { name: 'Regenerate avatar suggestion' }).click();
+  await expect(apply).toBeEnabled();
+  expect(await latestDemoReport(page)).toMatchObject({
+    avatar_base_level: 2, avatar_suggestion: { avatar_id: before?.avatar_suggestion?.avatar_id, level: 2 },
+  });
+});
+
+test('workout and chat writes in another tab preserve the avatar in both save orders', async ({ page, context }) => {
+  await seedThreshold(page);
+  await page.reload();
+  const avatar = page.getByRole('combobox', { name: 'Training avatar' });
+  const other = await context.newPage();
+  await other.clock.install({ time: crossingDate });
+
+  const saveTrainingAndChat = async (done: boolean, message: string) => {
+    await other.goto(workoutUrl);
+    await other.getByRole('button', { name: 'Bench Press', exact: true }).click();
+    await other.getByTestId('workout-set').getByRole('checkbox').setChecked(done);
+    await expect(other.getByText('All changes saved', { exact: true })).toBeVisible();
+    await other.getByRole('navigation', { name: 'Main navigation', exact: true })
+      .getByRole('button', { name: 'Coach', exact: true }).click();
+    await other.getByRole('textbox').fill(message);
+    await other.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(other.getByTestId('assistant-markdown')).toBeVisible();
+  };
+  const stored = () => page.evaluate(() => {
+    const db = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
+    return {
+      done: db.sessions.find(session => session.id === 'threshold-draft')?.exercises[0].sets[0].done,
+      messages: db.chat_sessions?.flatMap(chat => chat.messages.filter(message => message.role === 'user')
+        .map(message => message.content)),
+    };
+  });
+
+  const first = 'How should I warm up today?';
+  const second = 'What is a good rest between sets?';
+  await saveTrainingAndChat(true, first);
+  await avatar.selectOption('mujer-70-mas');
+  await expect.poll(() => savedAvatar(page)).toMatchObject({ avatar_id: 'mujer-70-mas' });
+  expect(await stored()).toEqual({ done: true, messages: [first] });
+  const preference = await savedAvatar(page);
+  await saveTrainingAndChat(false, second);
+  expect(await stored()).toEqual({ done: false, messages: [first, second] });
+  expect(await savedAvatar(other)).toEqual(preference);
+  await expect(avatar).toHaveValue('mujer-70-mas');
 });

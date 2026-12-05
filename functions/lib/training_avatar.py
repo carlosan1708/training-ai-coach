@@ -2,6 +2,7 @@
 
 from datetime import date, timedelta
 from statistics import median
+from uuid import uuid4
 
 from lib.measurements import comparable_group
 from lib.weekly_reporting import _number
@@ -145,3 +146,23 @@ def avatar_suggestion(output, fallback, levels, allowed_ids=None):
             and output["avatar_id"] in (allowed_ids or [fallback["avatar_id"]]) and output["level"] in levels):
         return output
     return fallback
+
+
+def accepted_avatar(report, preference, level):
+    """Accept only an exact match to the current preference and effective level."""
+    base = avatar_base(preference)
+    selected, _, cutoff, _ = base
+    suggestion = report.get("avatar_suggestion")
+    week_end = _day(report.get("week_end"))
+    accepted_through = _day(cutoff)
+    report_base = report.get("avatar_base")
+    if (not valid_avatar(suggestion) or set(suggestion) != {"avatar_id", "level"}
+            or not week_end or (accepted_through and accepted_through > week_end)
+            or not isinstance(report_base, list) or len(report_base) != len(base)
+            or any(type(expected) is not type(actual) or expected != actual
+                   for expected, actual in zip(report_base, base))
+            or (selected and selected != suggestion["avatar_id"])
+            or type(report.get("avatar_base_level")) is not int or report["avatar_base_level"] != level):
+        return None
+    return {**suggestion, "accepted_through": week_end.isoformat(),
+            "revision": str(uuid4()), "applied_report_id": report["id"]}

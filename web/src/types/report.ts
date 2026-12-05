@@ -27,6 +27,7 @@ export interface WeeklyReport {
   workout_recap_language?: string;
   avatar_suggestion?: AvatarSuggestion;
   avatar_base?: AvatarBase;
+  avatar_base_level?: number;
   wins: string[];
   focus_next_week: string[];
   stats: WeeklyReportStats;

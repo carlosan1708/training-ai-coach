@@ -1,3 +1,4 @@
+import type { WeeklyReport } from '../types/report';
 import { isDateKey } from './dates';
 import { POINTS_PER_LEVEL } from './workoutPoints';
 
@@ -20,10 +21,11 @@ export interface AvatarPreference {
   level?: number;
   accepted_through?: string;
   revision?: string;
+  applied_report_id?: string;
 }
 
 export type AvatarBase = [AvatarId | null, number | null, string | null, string | null];
-export type AvatarChange = AvatarId | { suggestion: AvatarSuggestion; weekEnd: string; base?: AvatarBase };
+export type AvatarChange = AvatarId | { reportId: string };
 
 export function isAvatarId(value: unknown): value is AvatarId {
   return avatarCatalog.some(avatar => avatar.id === value);
@@ -58,22 +60,40 @@ export function isAvatarBase(value: unknown): value is AvatarBase {
     && (value[3] === null || typeof value[3] === 'string');
 }
 
-export function changeAvatar(current: AvatarPreference | undefined, change: AvatarChange): AvatarPreference {
-  if (typeof change === 'string') {
-    if (!isAvatarId(change)) throw new Error('Invalid avatar.');
-    if (current?.avatar_id === change) return current;
-    return { ...current, avatar_id: change, revision: crypto.randomUUID() };
+export const isAvatarReportId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(id);
+
+export class AvatarReportConflict extends Error {
+  constructor() {
+    super('Avatar report base changed or is unavailable.');
   }
-  const { suggestion, weekEnd, base } = change;
+}
+
+export function canApplyAvatarReport(report: WeeklyReport, current: AvatarPreference | undefined,
+  points: number | null | undefined): report is WeeklyReport & { id: string; avatar_suggestion: AvatarSuggestion } {
+  const { id, avatar_suggestion: suggestion, week_end: weekEnd, avatar_base: base, avatar_base_level: level } = report;
   const currentBase = avatarBase(current);
-  const [selected, , cutoff] = currentBase;
-  if (!isAvatarSuggestion(suggestion) || !isDateKey(weekEnd) || !isAvatarBase(base)
-    || !currentBase.every((value, index) => value === base[index])
-    || (selected && selected !== suggestion.avatar_id)
-    || (cutoff && isDateKey(cutoff) && cutoff > weekEnd)) {
-    throw new Error('Avatar preference changed or suggestion is invalid.');
-  }
-  return { avatar_id: suggestion.avatar_id, level: suggestion.level, accepted_through: weekEnd, revision: crypto.randomUUID() };
+  const [selected, acceptedLevel, cutoff] = currentBase;
+  return isAvatarReportId(id) && isDateKey(weekEnd) && isAvatarSuggestion(suggestion)
+    && Object.keys(suggestion).length === 2
+    && isAvatarBase(base) && currentBase.every((value, index) => value === base[index])
+    && (!selected || selected === suggestion.avatar_id)
+    && (!cutoff || !isDateKey(cutoff) || cutoff <= weekEnd)
+    && (acceptedLevel !== null || (typeof points === 'number' && Number.isFinite(points)))
+    && level === effectiveAvatarLevel(points, current);
+}
+
+export function selectAvatar(current: AvatarPreference | undefined, id: AvatarId): AvatarPreference {
+  if (!isAvatarId(id)) throw new Error('Invalid avatar.');
+  if (current?.avatar_id === id) return current;
+  return { ...current, avatar_id: id, revision: crypto.randomUUID() };
+}
+
+export function acceptAvatarReport(report: WeeklyReport, current: AvatarPreference | undefined,
+  points: number): AvatarPreference {
+  if (!canApplyAvatarReport(report, current, points)) throw new AvatarReportConflict();
+  return { ...report.avatar_suggestion, accepted_through: report.week_end,
+    revision: crypto.randomUUID(), applied_report_id: report.id };
 }
 
 export function defaultAvatarId(age?: number): AvatarId {

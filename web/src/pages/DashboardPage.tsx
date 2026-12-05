@@ -20,6 +20,8 @@ import WeeklyProgressionCard from '../components/dashboard/WeeklyProgressionCard
 import WorkoutPointsCard from '../components/dashboard/WorkoutPointsCard';
 import GoalForecastCard from '../components/dashboard/GoalForecastCard';
 import NutritionCard from '../components/dashboard/NutritionCard';
+import { isDemoMode } from '../demo';
+import { DB_KEY } from '../demo/db';
 import { defaultAvatarId } from '../lib/trainingAvatar';
 
 export default function DashboardPage() {
@@ -73,6 +75,24 @@ export default function DashboardPage() {
     };
     void load().catch(() => { if (!cancelled) setPoints({ uid, total: null }); });
     return () => { cancelled = true; };
+  }, [uid]);
+  useEffect(() => {
+    if (!uid || !isDemoMode()) return;
+    let refresh = 0;
+    const syncPoints = async (event: StorageEvent) => {
+      if (event.key !== DB_KEY || !event.oldValue || !event.newValue) return;
+      const before = JSON.parse(event.oldValue).sessions;
+      const after = JSON.parse(event.newValue).sessions;
+      if (JSON.stringify(before) === JSON.stringify(after)) return;
+      const request = ++refresh;
+      const total = await getWorkoutPoints(uid).catch(() => null);
+      if (request === refresh) setPoints({ uid, total });
+    };
+    window.addEventListener('storage', syncPoints);
+    return () => {
+      refresh++;
+      window.removeEventListener('storage', syncPoints);
+    };
   }, [uid]);
   const sessions = [...(loading ? [] : activity.sessions)].sort(compareWorkoutSessionsNewestFirst);
   const active = sessions.find(session => session.status === 'active');
@@ -200,7 +220,8 @@ export default function DashboardPage() {
             {log.energy != null && <Typography color="text.secondary">{t('dailyLog.energy')} · {log.energy} / 5</Typography>}
           </CardContent></Card>}
           {detailsOpen && <><GoalForecastCard /><NutritionCard /></>}
-          <WeeklyReportCard key={uid} onReport={rememberWeeklyReport} avatarControls={avatarControls} />
+          <WeeklyReportCard key={uid} onReport={rememberWeeklyReport} avatarControls={avatarControls}
+            avatarPoints={points?.uid === uid ? points?.total : undefined} />
         </Stack>
       </Box>
     </Stack>

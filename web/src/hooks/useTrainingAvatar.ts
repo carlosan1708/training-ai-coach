@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { isDemoMode } from '../demo';
 import { saveTrainingAvatar } from '../firebase/firestore';
 import type { AvatarChange, AvatarPreference } from '../lib/trainingAvatar';
 import { useAuthStore } from '../store/authStore';
@@ -31,7 +30,8 @@ export function useTrainingAvatar(uid?: string): AvatarControls {
       try {
         const preference = await saveTrainingAvatar(uid, change);
         const latest = useProfileStore.getState();
-        if (isDemoMode() && latest.profileUid === uid && latest.profile) {
+        if (useAuthStore.getState().currentUser?.uid === uid && latest.profileUid === uid && latest.profile
+          && latest.profile.training_avatar === current.profile.training_avatar) {
           latest.setProfile({ ...latest.profile, training_avatar: preference }, uid);
         }
       } finally {

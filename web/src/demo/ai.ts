@@ -9,13 +9,12 @@ import { compatibleLoadBasis } from '../lib/loadBasis';
 import type { WeeklyReport } from '../types/report';
 import i18n from '../i18n';
 import { topSetWeight, doneSets } from '../lib/workout';
-import { DB_KEY, getProfile, getRecentLogs, getSessionsSince, getWorkoutSessions, saveWeeklyReport } from './db';
+import { DB_KEY, getProfile, getRecentLogs, getSessionsSince, getSavedWorkoutPoints, saveWeeklyReport } from './db';
 import { LIB } from './seed';
 import { consumeDemoChatMessage } from './chatLimit';
 import { getDemoMemory, rememberDemoMessage } from './coachMemory';
 import { getAvatarComparison, getTrainingPlanMeasurements, getTrainingPlanMeasurementSources } from './measurements';
 import { avatarBase, defaultAvatarId, effectiveAvatarLevel } from '../lib/trainingAvatar';
-import { workoutPoints } from '../lib/workoutPoints';
 import { isDateKey, localDateKey, shiftDateKey } from '../lib/dates';
 import type { ChatMemoryStatus } from '../types/coachMemory';
 
@@ -280,9 +279,7 @@ export const generateWeeklyReport = (): { report: WeeklyReport } => {
   const base = avatarBase(preference);
   const [selected, acceptedLevel, cutoff] = base;
   const avatarId = selected ?? defaultAvatarId(profile?.age);
-  const history = new Map(getWorkoutSessions(Number.MAX_SAFE_INTEGER).map(session => [session.id, session]));
-  const totalPoints = [...history.values()].reduce((total, session) => total + workoutPoints(session.exercises), 0);
-  const currentLevel = effectiveAvatarLevel(totalPoints, preference);
+  const currentLevel = effectiveAvatarLevel(getSavedWorkoutPoints(), preference);
   const comparison = getAvatarComparison(weekStart, weekEnd,
     acceptedLevel && cutoff && isDateKey(cutoff) ? cutoff : undefined);
   const young = avatarId.endsWith('20-34');
@@ -313,6 +310,7 @@ export const generateWeeklyReport = (): { report: WeeklyReport } => {
     week_end: weekEnd,
     avatar_suggestion: { avatar_id: avatarId, level: Math.min(10, currentLevel + step) },
     avatar_base: base,
+    avatar_base_level: currentLevel,
     headline:
       thisWeek.length > 0
         ? L(

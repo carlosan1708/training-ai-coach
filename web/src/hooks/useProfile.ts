@@ -28,7 +28,16 @@ export const useProfileListener = () => {
       setProfileLoading(false);
       setApprovalStatus('approved', DEMO_UID);
       setApprovalLoading(false);
-      return;
+      const syncAvatar = (event: StorageEvent) => {
+        if (event.key === demoDb.avatarPreferenceKey(DEMO_UID)
+          && useAuthStore.getState().currentUser?.uid === DEMO_UID) {
+          const latest = useProfileStore.getState().profile;
+          const saved = demoDb.getProfile();
+          if (latest && saved) setProfile({ ...latest, training_avatar: saved.training_avatar }, DEMO_UID);
+        }
+      };
+      window.addEventListener('storage', syncAvatar);
+      return () => window.removeEventListener('storage', syncAvatar);
     }
     if (!currentUser) {
       setProfile(null, null);

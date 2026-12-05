@@ -27,9 +27,10 @@ import { appEnvironment } from '../../firebase/config';
 import { isDemoMode } from '../../demo';
 import { isQaAiPaused } from '../../lib/aiErrors';
 import { weeklyReportForDisplay } from '../../lib/weeklyReportCopy';
-import { isAvatarId, isAvatarSuggestion } from '../../lib/trainingAvatar';
+import { isAvatarSuggestion } from '../../lib/trainingAvatar';
 import { isDateKey } from '../../lib/dates';
 import type { AvatarControls } from '../../hooks/useTrainingAvatar';
+import { waitForWorkoutAutosaves } from '../../lib/workoutAutosaves';
 import WeeklyAvatarSuggestion from './WeeklyAvatarSuggestion';
 
 const isoDaysAgo = (n: number) => {
@@ -38,9 +39,10 @@ const isoDaysAgo = (n: number) => {
   return d.toISOString().split('T')[0];
 };
 
-export default function WeeklyReportCard({ onReport, avatarControls }: {
+export default function WeeklyReportCard({ onReport, avatarControls, avatarPoints }: {
   onReport?: (report: WeeklyReport | null) => void;
   avatarControls?: AvatarControls;
+  avatarPoints?: number | null;
 }) {
   const { t } = useTranslation();
   const { currentUser } = useAuthStore();
@@ -51,16 +53,23 @@ export default function WeeklyReportCard({ onReport, avatarControls }: {
   const [error, setError] = useState('');
   const manualQa = appEnvironment === 'qa' && !isDemoMode();
 
+  const uid = currentUser?.uid;
+  const hasAvatarControls = !!avatarControls;
+  const isActiveAccount = () => useAuthStore.getState().currentUser?.uid === uid;
+
   const generate = async () => {
+    if (!uid) return;
     setGenerating(true);
     setError('');
     try {
+      if (hasAvatarControls) await waitForWorkoutAutosaves(uid);
+      if (!isActiveAccount()) return;
       const result = await generateWeeklyReportFn({});
-      setReport(result.data.report);
+      if (isActiveAccount()) setReport(result.data.report);
     } catch (failure) {
-      setError(t(isQaAiPaused(failure) ? 'redesign.qa.aiPaused' : 'report.error'));
+      if (isActiveAccount()) setError(t(isQaAiPaused(failure) ? 'redesign.qa.aiPaused' : 'report.error'));
     } finally {
-      setGenerating(false);
+      if (isActiveAccount()) setGenerating(false);
     }
   };
 
@@ -70,13 +79,15 @@ export default function WeeklyReportCard({ onReport, avatarControls }: {
   // Keyed on the uid, not the User object: firebase hands out a new User
   // instance on every token refresh, which re-ran this effect mid-flight and
   // cancelled a request that was about to succeed.
-  const uid = currentUser?.uid;
-
   useEffect(() => { onReport?.(report); }, [report, onReport]);
 
   useEffect(() => {
     if (!uid) return;
     let cancelled = false;
+    const active = () => !cancelled && useAuthStore.getState().currentUser?.uid === uid;
+    setLoading(true);
+    setGenerating(false);
+    setError('');
     (async () => {
       let latest: WeeklyReport | null = null;
       try {
@@ -84,7 +95,7 @@ export default function WeeklyReportCard({ onReport, avatarControls }: {
       } catch {
         // ignore — we'll just offer manual generation
       }
-      if (cancelled) return;
+      if (!active()) return;
       setReport(latest);
       setLoading(false);
 
@@ -100,29 +111,26 @@ export default function WeeklyReportCard({ onReport, avatarControls }: {
       }
       setGenerating(true);
       try {
+        if (hasAvatarControls) await waitForWorkoutAutosaves(uid);
+        if (!active()) return;
         const result = await generateWeeklyReportFn({});
-        if (!cancelled) setReport(result.data.report);
+        if (active()) setReport(result.data.report);
       } catch (failure) {
-        if (!cancelled) setError(t(isQaAiPaused(failure) ? 'redesign.qa.aiPaused' : 'report.error'));
+        if (active()) setError(t(isQaAiPaused(failure) ? 'redesign.qa.aiPaused' : 'report.error'));
       } finally {
-        // Unconditional: bailing out here on `cancelled` left the card stuck
-        // on "Analyzing your week..." forever, even after the call succeeded.
-        setGenerating(false);
+        if (active()) setGenerating(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [uid, t, manualQa]);
+  }, [uid, t, manualQa, hasAvatarControls]);
 
   if (loading) return null;
 
   const displayReport = report && weeklyReportForDisplay(report, t);
   const stats = displayReport?.stats;
   const suggestion = report?.avatar_suggestion;
-  const preference = avatarControls?.preference;
   const visibleSuggestion = report && isDateKey(report.week_end) && isAvatarSuggestion(suggestion)
-    && Object.keys(suggestion).length === 2
-    && (!isAvatarId(preference?.avatar_id) || preference.avatar_id === suggestion.avatar_id)
-    && (!preference?.accepted_through || preference.accepted_through <= report.week_end);
+    && Object.keys(suggestion).length === 2;
   const decisionKey = visibleSuggestion && JSON.stringify([
     'trainingAvatarDecision', uid, report.id ?? report.created_at ?? report.week_end, suggestion.avatar_id, suggestion.level,
   ]);
@@ -230,8 +238,8 @@ export default function WeeklyReportCard({ onReport, avatarControls }: {
           )}
 
           {avatarControls && visibleSuggestion && decisionKey && <WeeklyAvatarSuggestion key={decisionKey}
-            suggestion={suggestion} weekEnd={report.week_end} base={report.avatar_base}
-            decisionKey={decisionKey} controls={avatarControls} />}
+            report={report} suggestion={suggestion} points={avatarPoints} decisionKey={decisionKey}
+            controls={avatarControls} onRegenerate={generate} generating={generating} />}
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>
       </CardContent>

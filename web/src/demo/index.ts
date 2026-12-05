@@ -1,6 +1,6 @@
 import type { User } from 'firebase/auth';
 import { seedDemoDb } from './seed';
-import { DB_KEY } from './db';
+import { avatarPreferenceKey, DB_KEY, DEMO_UID } from './db';
 
 const FLAG_KEY = 'tac_demo_mode';
 
@@ -25,12 +25,13 @@ export const disableDemoMode = () => {
   // The separate demo chat allowance intentionally survives sample-data resets.
   localStorage.removeItem(FLAG_KEY);
   localStorage.removeItem(DB_KEY);
+  localStorage.removeItem(avatarPreferenceKey(DEMO_UID));
   localStorage.removeItem('tac_demo_measurements_v1');
   localStorage.removeItem('tac_access_demo_v1');
   localStorage.removeItem('tac_demo_coach_memory_v1');
 };
 
-export const DEMO_UID = 'demo-user';
+export { DEMO_UID };
 
 /**
  * Minimal fake Firebase user for demo mode. Only the fields the app reads

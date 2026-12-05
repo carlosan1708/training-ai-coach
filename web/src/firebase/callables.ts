@@ -6,6 +6,7 @@
 import { httpsCallable } from 'firebase/functions';
 import { functions } from './config';
 import { isDemoMode, demoDelay } from '../demo';
+import { withDemoDbLock } from '../demo/db';
 import * as demoAi from '../demo/ai';
 import type { ExerciseLogEntry, BodyCompositionReport, MealAnalysis } from '../types/log';
 import type { GeneratedRoutine, LoadConvention, RoutineExercise, SessionPlan, TrainingPlanMeasurement, TrainingPlanMeasurementSource, TrainingPlanPreferences } from '../types/routine';
@@ -14,11 +15,11 @@ import type { ChatMemoryStatus } from '../types/coachMemory';
 
 type Result<T> = Promise<{ data: T }>;
 
-const call = <In, Out>(name: string, demo: (data: In) => Out) =>
+const call = <In, Out>(name: string, demo: (data: In) => Out | Promise<Out>) =>
   async (data: In): Result<Out> => {
     if (isDemoMode()) {
       await demoDelay();
-      return { data: demo(data) };
+      return { data: await demo(data) };
     }
     const fn = httpsCallable<In, Out>(functions, name);
     return fn(data);
@@ -69,7 +70,7 @@ export const substituteExerciseFn = call<
 
 export const generateWeeklyReportFn = call<Record<string, never>, { report: WeeklyReport }>(
   'generate_weekly_report',
-  () => demoAi.generateWeeklyReport()
+  () => withDemoDbLock(demoAi.generateWeeklyReport)
 );
 
 // Meal photo analysis is a real-backend-only feature — no demo simulation.
