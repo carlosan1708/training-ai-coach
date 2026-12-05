@@ -9,12 +9,14 @@ import { compatibleLoadBasis } from '../lib/loadBasis';
 import type { WeeklyReport } from '../types/report';
 import i18n from '../i18n';
 import { topSetWeight, doneSets } from '../lib/workout';
-import { DB_KEY, getProfile, getRecentLogs, getSessionsSince, saveWeeklyReport } from './db';
+import { DB_KEY, getProfile, getRecentLogs, getSessionsSince, getWorkoutSessions, saveWeeklyReport } from './db';
 import { LIB } from './seed';
 import { consumeDemoChatMessage } from './chatLimit';
 import { getDemoMemory, rememberDemoMessage } from './coachMemory';
 import { getAvatarComparison, getTrainingPlanMeasurements, getTrainingPlanMeasurementSources } from './measurements';
-import { defaultAvatarId, isAvatarId, isAvatarSuggestion } from '../lib/trainingAvatar';
+import { avatarBase, defaultAvatarId, effectiveAvatarLevel } from '../lib/trainingAvatar';
+import { workoutPoints } from '../lib/workoutPoints';
+import { isDateKey, localDateKey, shiftDateKey } from '../lib/dates';
 import type { ChatMemoryStatus } from '../types/coachMemory';
 
 /** Demo AI copy follows the UI language so a Spanish user never sees English. */
@@ -269,21 +271,20 @@ export const planWorkoutSession = (
 
 // ── Weekly report (computed from the demo data) ─────────────────────────────
 
-const isoDaysAgo = (n: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  return d.toISOString().split('T')[0];
-};
-
 export const generateWeeklyReport = (): { report: WeeklyReport } => {
-  const weekStart = isoDaysAgo(6);
-  const prevStart = isoDaysAgo(13);
-  const weekEnd = isoDaysAgo(0);
+  const weekEnd = localDateKey();
+  const weekStart = shiftDateKey(weekEnd, -6);
+  const prevStart = shiftDateKey(weekEnd, -13);
   const profile = getProfile();
   const preference = profile?.training_avatar;
-  const avatarId = isAvatarId(preference?.avatar_id) ? preference.avatar_id : defaultAvatarId(profile?.age);
-  const currentLevel = isAvatarSuggestion(preference) ? preference.level : 1;
-  const comparison = getAvatarComparison(weekStart, weekEnd, preference?.accepted_through);
+  const base = avatarBase(preference);
+  const [selected, acceptedLevel, cutoff] = base;
+  const avatarId = selected ?? defaultAvatarId(profile?.age);
+  const history = new Map(getWorkoutSessions(Number.MAX_SAFE_INTEGER).map(session => [session.id, session]));
+  const totalPoints = [...history.values()].reduce((total, session) => total + workoutPoints(session.exercises), 0);
+  const currentLevel = effectiveAvatarLevel(totalPoints, preference);
+  const comparison = getAvatarComparison(weekStart, weekEnd,
+    acceptedLevel && cutoff && isDateKey(cutoff) ? cutoff : undefined);
   const young = avatarId.endsWith('20-34');
   const step = comparison && comparison.muscle > 0 && (young || comparison.fat <= 0) ? 1 : 0;
 
@@ -307,9 +308,11 @@ export const generateWeeklyReport = (): { report: WeeklyReport } => {
     : null;
 
   const report: WeeklyReport = {
+    id: crypto.randomUUID(),
     week_start: weekStart,
     week_end: weekEnd,
     avatar_suggestion: { avatar_id: avatarId, level: Math.min(10, currentLevel + step) },
+    avatar_base: base,
     headline:
       thisWeek.length > 0
         ? L(

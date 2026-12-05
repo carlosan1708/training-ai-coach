@@ -27,7 +27,7 @@ import { db } from './config';
 import { isDemoMode } from '../demo';
 import * as demoDb from '../demo/db';
 import type { UserProfile } from '../types/user';
-import { isAvatarId, type AvatarPreference } from '../lib/trainingAvatar';
+import { changeAvatar, type AvatarChange } from '../lib/trainingAvatar';
 import type { DailyLog } from '../types/log';
 import type { ChatSession, Message } from '../types/chat';
 import type { Routine, RoutineExercise, SessionExercise, WorkoutSession, WorkoutSessionEdit } from '../types/routine';
@@ -37,6 +37,7 @@ import { carryExerciseNotes, carrySessionDefaults, rememberSessionDefaults, roll
 import { buildCompletionChanges, exerciseTargetsChanged } from '../lib/sessionCompletion';
 import type { WeightUnit } from '../lib/units';
 import { compareWorkoutSessionsNewestFirst } from '../lib/sessionOrder';
+import { workoutPoints } from '../lib/workoutPoints';
 import { workoutSwapOverrides } from '../lib/trainingSchedule';
 import { buildEditedSessionLog, buildEditedSessionRoutine, buildWorkoutSessionEdit, validateWorkoutSessionEdit } from '../lib/sessionHistoryChanges';
 import { assertWorkoutAdditionsPreserved, buildWorkoutExerciseAddition, buildWorkoutExerciseSubstitutionChanges, exercisesWithChangedDefaults, prepareWorkoutExerciseAddition } from '../lib/workoutExerciseAddition';
@@ -56,24 +57,14 @@ export const setProfile = async (uid: string, data: Partial<UserProfile>) => {
   return setDoc(doc(db, 'users', uid, 'profile', 'data'), fields, { merge: true });
 };
 
-export const saveTrainingAvatar = async (uid: string, preference: AvatarPreference) => {
-  const checkSuggestion = (current?: AvatarPreference) => {
-    if (!preference.accepted_through) return;
-    if ((isAvatarId(current?.avatar_id) && current.avatar_id !== preference.avatar_id)
-        || (current?.accepted_through && current.accepted_through > preference.accepted_through)) {
-      throw new Error('Avatar preference changed.');
-    }
-  };
-  if (isDemoMode()) {
-    checkSuggestion(demoDb.getProfile()?.training_avatar);
-    return demoDb.setProfile({ training_avatar: preference });
-  }
+export const saveTrainingAvatar = async (uid: string, change: AvatarChange) => {
+  if (isDemoMode()) return demoDb.saveTrainingAvatar(change);
   const ref = doc(db, 'users', uid, 'profile', 'data');
-  if (!preference.accepted_through) return updateDoc(ref, { training_avatar: preference });
-  await runTransaction(db, async transaction => {
+  return runTransaction(db, async transaction => {
     const snapshot = await transaction.get(ref);
-    checkSuggestion((snapshot.data() as UserProfile | undefined)?.training_avatar);
+    const preference = changeAvatar((snapshot.data() as UserProfile | undefined)?.training_avatar, change);
     transaction.update(ref, { training_avatar: preference });
+    return preference;
   });
 };
 
@@ -481,6 +472,30 @@ export const getWorkoutSessionsPage = async (
     cursor: last ? { date: last.date, id: last.id } : null,
     hasMore: ordered.length > max,
   };
+};
+
+/** Include active drafts and every history page without counting a draft twice. */
+export const getWorkoutPoints = async (uid: string, initial?: {
+  history: Awaited<ReturnType<typeof getWorkoutSessionsPage>>;
+  active: WorkoutSession[];
+}): Promise<number> => {
+  const [history, active] = initial ? [initial.history, initial.active] : await Promise.all([
+    getWorkoutSessionsPage(uid, undefined, 100), getActiveWorkoutSessions(uid),
+  ]);
+  const sessions = new Map([...history.sessions, ...active].map(session => [session.id, session]));
+  let total = [...sessions.values()].reduce((sum, session) => sum + workoutPoints(session.exercises), 0);
+  const seenIds = new Set(sessions.keys());
+  let cursor = history.hasMore ? history.cursor : null;
+  while (cursor) {
+    const page = await getWorkoutSessionsPage(uid, cursor, 100);
+    for (const session of page.sessions) {
+      if (seenIds.has(session.id)) continue;
+      seenIds.add(session.id);
+      total += workoutPoints(session.exercises);
+    }
+    cursor = page.hasMore ? page.cursor : null;
+  }
+  return total;
 };
 
 export const addWorkoutSession = async (

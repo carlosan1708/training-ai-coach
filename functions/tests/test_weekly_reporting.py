@@ -24,9 +24,10 @@ def narrative(**changes):
 
 
 class Snapshot:
-    def __init__(self, data):
+    def __init__(self, data, id=None):
         self.exists = data is not None
         self.data = copy.deepcopy(data)
+        self.id = id
 
     def to_dict(self):
         return copy.deepcopy(self.data)
@@ -47,18 +48,41 @@ class FakeDB:
 
         class Query:
             predicate = None
+            ordered = False
+            page_size = None
+            cursor = None
 
             def where(self, *, filter):
                 self.predicate = filter
                 return self
 
+            def order_by(self, field, *, direction):
+                self.ordered = True
+                return self
+
+            def limit(self, size):
+                self.page_size = size
+                return self
+
+            def start_after(self, cursor):
+                self.cursor = cursor
+                return self
+
             def get(self):
                 prefix = path + "/"
-                values = [value for key, value in db.docs.items()
+                values = [(key.split("/")[-1], value) for key, value in db.docs.items()
                           if key.startswith(prefix) and "/" not in key[len(prefix):]]
                 if self.predicate:
-                    values = [value for value in values if value.get(self.predicate.field_path, "") >= self.predicate.value]
-                return [Snapshot(value) for value in values]
+                    field = self.predicate.field_path
+                    values = [(key, value) for key, value in values if (
+                        value.get(field, "") >= self.predicate.value if self.predicate.op_string == ">="
+                        else value.get(field) == self.predicate.value)]
+                if self.ordered:
+                    values.sort(key=lambda item: item[0])
+                if self.cursor:
+                    index = next(i for i, (key, _) in enumerate(values) if key == self.cursor.id)
+                    values = values[index + 1:]
+                return [Snapshot(value, key) for key, value in values[:self.page_size]]
 
             def add(self, payload):
                 db.writes.append((path, copy.deepcopy(payload)))
@@ -150,6 +174,33 @@ class WeeklyReportIntegrationTests(unittest.TestCase):
         import main
         cls.main = main
 
+    def test_weekly_avatar_uses_historical_points_and_keeps_accepted_level_without_comparable_data(self):
+        from test_training_avatar import reading
+
+        for count, accepted, expected in ((0, None, 1), (40, None, 3), (200, None, 10), (40, 7, 7)):
+            with self.subTest(count=count, accepted=accepted):
+                db = FakeDB()
+                completed = {"sets": [{"done": True}]}
+                ignored = {**completed, "exercise_substitution": {"role": "retained"}}
+                prefix = "users/synthetic/workout_sessions/"
+                for index in range(105):
+                    db.docs[prefix + str(index)] = {"date": "2020-01-02", "exercises": [ignored]}
+                db.docs[prefix + "historical"]["exercises"] = [completed] * max(0, count - 1)
+                db.docs[prefix + "draft"] = {"status": "active", "exercises": [completed] if count else []}
+                db.docs[prefix + "undated"] = {"exercises": [completed] * 200}
+                profile = db.docs["users/synthetic/profile/data"]
+                profile.update(age=60)
+                if accepted:
+                    profile["training_avatar"] = {"avatar_id": "mujer-55-69", "level": accepted}
+                observations = [reading("2026-10-20"), reading("2026-10-23", 31, source="Other scale")]
+                suggestion = {"avatar_id": "mujer-55-69", "level": max(1, expected - 1)}
+                model = SimpleNamespace(invoke=lambda _: SimpleNamespace(content=json.dumps(narrative(avatar_suggestion=suggestion))))
+                with patch.object(self.main, "local_today", return_value=date(2026, 10, 23)), \
+                        patch("measurement_api.load_measurement_entries", return_value=observations), \
+                        patch.object(self.main, "make_llm", return_value=model):
+                    report = self.main._generate_weekly_report("synthetic", db)
+                self.assertEqual(report["avatar_suggestion"]["level"], expected)
+
     def test_weekly_avatar_uses_compact_signals_in_the_existing_call_and_only_saves_report(self):
         from test_training_avatar import reading
 
@@ -175,6 +226,28 @@ class WeeklyReportIntegrationTests(unittest.TestCase):
         self.assertNotIn("avatar_signals", report["stats"])
         self.assertEqual(db.writes[0][1]["avatar_suggestion"], suggestion)
         self.assertEqual(db.docs, before)
+
+    def test_weekly_provider_can_choose_either_style_only_in_the_reliable_age_band(self):
+        for age, preference, proposed, expected in (
+            (60, None, "mujer-55-69", "mujer-55-69"),
+            (60, None, "hombre-55-69", "hombre-55-69"),
+            (60, None, "mujer-70-mas", "hombre-55-69"),
+            (60, {"avatar_id": "invalid"}, "mujer-55-69", "mujer-55-69"),
+            (60, {"avatar_id": "hombre-20-34"}, "mujer-55-69", "hombre-20-34"),
+            ("60", None, "mujer-20-34", "hombre-20-34"),
+        ):
+            with self.subTest(age=age, preference=preference, proposed=proposed):
+                db = FakeDB()
+                db.docs["users/synthetic/profile/data"].update(age=age, training_avatar=preference)
+                candidate = {"avatar_id": proposed, "level": 1}
+                model = SimpleNamespace(invoke=lambda _: SimpleNamespace(content=json.dumps(narrative(avatar_suggestion=candidate))))
+                with patch.object(self.main, "make_llm", return_value=model):
+                    result = self.main._generate_weekly_report("synthetic", db, stats())
+                self.assertEqual(result["avatar_suggestion"], {"avatar_id": expected, "level": 1})
+                self.assertEqual(result["avatar_base"], [
+                    "hombre-20-34" if preference == {"avatar_id": "hombre-20-34"} else None,
+                    None, None, None,
+                ])
 
     def test_mocked_provider_receives_source_policy_and_writes_only_disposable_report(self):
         db = FakeDB()

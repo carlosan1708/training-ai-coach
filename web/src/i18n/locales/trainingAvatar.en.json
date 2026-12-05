@@ -12,6 +12,7 @@
     "keep": "Keep current",
     "applied": "Avatar applied.",
     "kept": "Current avatar kept.",
+    "refreshSuggestion": "Regenerate the report to apply an avatar suggestion.",
     "saveError": "Could not save your avatar. Try again."
   }
 }

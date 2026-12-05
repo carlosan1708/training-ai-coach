@@ -12,6 +12,9 @@ MUSCLE = (("muscle_mass_kg", "kg"), ("skeletal_muscle_kg", "kg"),
           ("muscle_mass_pct", "%"), ("skeletal_muscle_pct", "%"))
 FAT = (("body_fat_pct", "%"), ("body_fat_kg", "kg"))
 UNSPECIFIED = {"", "unknown", "none", "report", "legacy report"}
+POINTS_PER_EXERCISE = 5
+POINTS_PER_LEVEL = 100
+MAX_LEVEL = 10
 
 
 def _day(value):
@@ -66,18 +69,60 @@ def composition_directions(entries, start, end):
 def valid_avatar(value):
     return (isinstance(value, dict) and isinstance(value.get("avatar_id"), str)
             and value["avatar_id"] in IDS and type(value.get("level")) is int
-            and 1 <= value["level"] <= 10)
+            and 1 <= value["level"] <= MAX_LEVEL)
 
 
-def avatar_options(profile, signals):
-    preference = profile.get("training_avatar")
-    selected = preference.get("avatar_id") if isinstance(preference, dict) else None
+def avatar_base(preference):
+    preference = preference if isinstance(preference, dict) else {}
+    selected = preference.get("avatar_id")
+    cutoff = preference.get("accepted_through")
+    revision = preference.get("revision")
+    return [
+        selected if isinstance(selected, str) and selected in IDS else None,
+        preference["level"] if valid_avatar(preference) else None,
+        cutoff if isinstance(cutoff, str) else None,
+        revision if isinstance(revision, str) else None,
+    ]
+
+
+def _age_band(profile):
     age = _number(profile.get("age"))
-    band = (BANDS[sum(age >= cutoff for cutoff in (35, 55, 70))]
-            if age is not None and 20 <= age <= 120 and age == int(age) else BANDS[0])
-    avatar_id = selected if isinstance(selected, str) and selected in IDS else f"hombre-{band}"
+    if age is not None and 20 <= age <= 120 and age == int(age):
+        return BANDS[sum(age >= cutoff for cutoff in (35, 55, 70))]
+    return None
+
+
+def allowed_avatar_ids(profile, fallback):
+    band = _age_band(profile)
+    if band and avatar_base(profile.get("training_avatar"))[0] is None:
+        return [f"hombre-{band}", f"mujer-{band}"]
+    return [fallback["avatar_id"]]
+
+
+def avatar_points_level(snapshots):
+    """Mirror dashboard points for dated history and active drafts."""
+    points = 0
+    for snapshot in snapshots:
+        session = snapshot.to_dict() or {}
+        if "date" not in session and session.get("status") != "active":
+            continue
+        for exercise in session.get("exercises") or []:
+            sets = exercise.get("sets")
+            if ((exercise.get("exercise_substitution") or {}).get("role") != "retained"
+                    and sets and all(entry.get("done") for entry in sets)):
+                points += POINTS_PER_EXERCISE
+                if points >= (MAX_LEVEL - 1) * POINTS_PER_LEVEL:
+                    return MAX_LEVEL
+    return points // POINTS_PER_LEVEL + 1
+
+
+def avatar_options(profile, signals, points_level=1):
+    preference = profile.get("training_avatar")
+    selected = avatar_base(preference)[0]
+    avatar_id = selected or f"hombre-{_age_band(profile) or BANDS[0]}"
     accepted = valid_avatar(preference)
-    level = preference["level"] if accepted else 1
+    level = preference["level"] if accepted else (
+        points_level if type(points_level) is int and 1 <= points_level <= MAX_LEVEL else 1)
     fallback = {"avatar_id": avatar_id, "level": level}
     previous_end = _day(preference.get("accepted_through")) if accepted else None
     if not signals or (previous_end and _day(signals["latest"]) <= previous_end):
@@ -91,12 +136,12 @@ def avatar_options(profile, signals):
         step = {"up": -1, "flat": 0, "down": 1}[fat]
     if not young and ((step > 0 and fat == "up") or (step < 0 and fat == "down")):
         step = 0
-    levels = sorted({level, max(1, min(10, level + step))})
+    levels = sorted({level, max(1, min(MAX_LEVEL, level + step))})
     return fallback, levels, {key: value for key, value in signals.items() if key != "latest"}
 
 
-def avatar_suggestion(output, fallback, levels):
+def avatar_suggestion(output, fallback, levels, allowed_ids=None):
     if (valid_avatar(output) and set(output) == {"avatar_id", "level"}
-            and output["avatar_id"] == fallback["avatar_id"] and output["level"] in levels):
+            and output["avatar_id"] in (allowed_ids or [fallback["avatar_id"]]) and output["level"] in levels):
         return output
     return fallback

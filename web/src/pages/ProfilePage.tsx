@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Avatar, Box, Button, Card, CardContent, Container, Dialog, DialogActions, DialogContent, DialogTitle, Grid, MenuItem, Snackbar, Stack, TextField, Typography } from '@mui/material';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
@@ -17,16 +17,24 @@ import Step4Health from './onboarding/Step4Health';
 import Step5Language from './onboarding/Step5Language';
 import { useAuthStore } from '../store/authStore';
 import { useProfileStore } from '../store/profileStore';
-import { setProfile } from '../firebase/firestore';
+import { getWorkoutPoints, setProfile } from '../firebase/firestore';
 import { changeAccountPin, linkAccountWithGoogle, pinUsername } from '../firebase/auth';
 import { requestAccess } from '../firebase/access';
 import type { UserProfile } from '../types/user';
 import { getWorkoutWeightUnit } from '../lib/units';
+import { defaultAvatarId, isAvatarSuggestion } from '../lib/trainingAvatar';
+import { useTrainingAvatar } from '../hooks/useTrainingAvatar';
+import { waitForWorkoutAutosaves } from '../lib/workoutAutosaves';
+import TrainingAvatarSelector from '../components/TrainingAvatarSelector';
 
 export default function ProfilePage() {
   const { t, i18n } = useTranslation();
   const currentUser = useAuthStore(state => state.currentUser);
-  const profile = useProfileStore(state => state.profile);
+  const uid = currentUser?.uid;
+  const profile = useProfileStore(state => state.profileUid === uid ? state.profile : null);
+  const avatarControls = useTrainingAvatar(uid);
+  const hasAcceptedLevel = isAvatarSuggestion(avatarControls.preference);
+  const [points, setPoints] = useState<{ uid: string; total: number | null }>();
   const [draft, setDraft] = useState<Partial<UserProfile>>(() => ({ ...profile }));
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -37,6 +45,18 @@ export default function ProfilePage() {
   const [linkError, setLinkError] = useState('');
   const username = currentUser && pinUsername(currentUser.uid);
   const hasGoogle = currentUser?.providerData?.some(provider => provider.providerId === 'google.com');
+  useEffect(() => {
+    if (!uid || hasAcceptedLevel) return;
+    let cancelled = false;
+    const load = async () => {
+      await waitForWorkoutAutosaves(uid);
+      if (cancelled) return;
+      const total = await getWorkoutPoints(uid);
+      if (!cancelled) setPoints({ uid, total });
+    };
+    void load().catch(() => { if (!cancelled) setPoints({ uid, total: null }); });
+    return () => { cancelled = true; };
+  }, [uid, hasAcceptedLevel]);
   const linkGoogle = async () => {
     if (!currentUser || linking) return;
     setLinking(true); setLinkError('');
@@ -90,6 +110,10 @@ export default function ProfilePage() {
             <Avatar sx={{ width: 64, height: 64, bgcolor: '#eee3fe', color: 'primary.main', fontWeight: 750, fontSize: 26, mb: 2 }}>{draft.name?.charAt(0).toUpperCase() || <PersonOutlineRoundedIcon />}</Avatar>
             <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{draft.name || currentUser?.displayName}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere', mt: 0.5 }}>{currentUser?.email}</Typography>
+            {uid && <Box sx={{ mt: 3 }}>
+              <TrainingAvatarSelector key={uid} total={points?.uid === uid ? points.total : undefined}
+                defaultId={defaultAvatarId(profile?.age)} avatarControls={avatarControls} stacked />
+            </Box>}
             {username && <Stack spacing={1} sx={{ mt: 2 }}>
               <Typography>{t('access.pin.accountUsername', { username })}</Typography>
               <Button variant="outlined" onClick={() => setChangingPin(true)} sx={{ minHeight: 48 }}>{t('access.pin.change')}</Button>

@@ -14,6 +14,7 @@ import { carryExerciseNotes, carrySessionDefaults, rememberSessionDefaults, roll
 import { buildCompletionChanges, exerciseTargetsChanged } from '../lib/sessionCompletion';
 import { compareWorkoutSessionsNewestFirst } from '../lib/sessionOrder';
 import { workoutSwapOverrides } from '../lib/trainingSchedule';
+import { changeAvatar, type AvatarChange } from '../lib/trainingAvatar';
 import type { WeightUnit } from '../lib/units';
 import { buildEditedSessionLog, buildEditedSessionRoutine, buildWorkoutSessionEdit } from '../lib/sessionHistoryChanges';
 import { assertWorkoutAdditionsPreserved, buildWorkoutExerciseAddition, buildWorkoutExerciseSubstitutionChanges, exercisesWithChangedDefaults, prepareWorkoutExerciseAddition } from '../lib/workoutExerciseAddition';
@@ -61,10 +62,23 @@ export const appendChatMessage = (id: string, message: Message) => {
 export const getProfile = (): UserProfile | null => read().profile ?? null;
 
 export const setProfile = (data: Partial<UserProfile>) => {
-  const db = read();
-  db.profile = { ...db.profile, ...data };
-  write(db);
+  const save = () => {
+    const db = read();
+    db.profile = { ...db.profile, ...data };
+    write(db);
+  };
+  return navigator.locks ? navigator.locks.request(DB_KEY, save) : save();
 };
+
+// Serialize the read, comparison and write across tabs of the same demo.
+export const saveTrainingAvatar = (change: AvatarChange) => navigator.locks.request(DB_KEY, () => {
+  const db = read();
+  if (!db.profile) throw new Error('Avatar preference is unavailable.');
+  const preference = changeAvatar(db.profile.training_avatar, change);
+  db.profile.training_avatar = preference;
+  write(db);
+  return preference;
+});
 
 // ── Daily logs ─────────────────────────────────────────────────────────────
 

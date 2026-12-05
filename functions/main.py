@@ -730,6 +730,16 @@ def _week_stats(uid: str, db) -> dict:
     }
 
 
+def _avatar_workout_history(uid, db):
+    query = db.collection(f"users/{uid}/workout_sessions").order_by("__name__", direction="ASCENDING").limit(100)
+    page = query.get()
+    while page:
+        yield from page
+        if len(page) < 100:
+            break
+        page = query.start_after(page[-1]).get()
+
+
 def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
     """Compute the week's stats, ask OpenAI for the narrative, store and return the report."""
     profile_snap = db.document(f"users/{uid}/profile/data").get()
@@ -739,17 +749,22 @@ def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
     if stats is None:
         stats = _week_stats(uid, db)
 
-    from lib.training_avatar import avatar_options, avatar_suggestion
-    fallback_avatar, avatar_levels, avatar_signals = avatar_options(profile, stats.get("avatar_signals"))
+    from lib.training_avatar import allowed_avatar_ids, avatar_base, avatar_options, avatar_points_level, avatar_suggestion, valid_avatar
+    preference = profile.get("training_avatar")
+    points_level = 1 if valid_avatar(preference) else avatar_points_level(_avatar_workout_history(uid, db))
+    fallback_avatar, avatar_levels, avatar_signals = avatar_options(profile, stats.get("avatar_signals"), points_level)
+    avatar_ids = allowed_avatar_ids(profile, fallback_avatar)
     report_stats = {key: value for key, value in stats.items() if key != "avatar_signals"}
     avatar_prompt = (
         "\nInclude avatar_suggestion as an object with exactly avatar_id and integer level. "
-        "It represents an optional illustration only. Keep the supplied avatar_id and choose from allowed_levels "
-        "using only the paired measurement directions. Hold the current level when unsure. "
+        "It represents an optional illustration only. Choose an ID from allowed_ids independently of "
+        "the profile and measurements. Choose from allowed_levels using only the paired measurement "
+        "directions. Hold the current level when unsure. "
         "Keep the avatar and directions out of the narrative. Never infer style from biological sex, "
         "assign health meaning, or invent measurements or targets. "
-        + json.dumps({"current": fallback_avatar, "allowed_levels": avatar_levels, "directions": avatar_signals})
-    ) if avatar_signals else ""
+        + json.dumps({"current": fallback_avatar, "allowed_ids": avatar_ids,
+                      "allowed_levels": avatar_levels, "directions": avatar_signals})
+    ) if avatar_signals or len(avatar_ids) > 1 else ""
 
     prompt = (
         "You are the user's strength & health coach writing their weekly report.\n\n"
@@ -799,7 +814,9 @@ def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
         **({"workout_recap": short_recap, "workout_recap_language": language}
            if has_exercise_work and 0 < len(recap_words) <= 30 and len(short_recap) <= 200 else {}),
         "avatar_suggestion": avatar_suggestion(
-            output.get("avatar_suggestion") if isinstance(output, dict) else None, fallback_avatar, avatar_levels),
+            output.get("avatar_suggestion") if isinstance(output, dict) else None,
+            fallback_avatar, avatar_levels, avatar_ids),
+        "avatar_base": avatar_base(preference),
         "stats": {k: v for k, v in report_stats.items() if k != "session_details"},
     }
     saved = db.collection(f"users/{uid}/weekly_reports").add(

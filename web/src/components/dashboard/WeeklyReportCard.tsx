@@ -29,7 +29,8 @@ import { isQaAiPaused } from '../../lib/aiErrors';
 import { weeklyReportForDisplay } from '../../lib/weeklyReportCopy';
 import { isAvatarId, isAvatarSuggestion } from '../../lib/trainingAvatar';
 import { isDateKey } from '../../lib/dates';
-import WeeklyAvatarSuggestion, { type AvatarControls } from './WeeklyAvatarSuggestion';
+import type { AvatarControls } from '../../hooks/useTrainingAvatar';
+import WeeklyAvatarSuggestion from './WeeklyAvatarSuggestion';
 
 const isoDaysAgo = (n: number) => {
   const d = new Date();
@@ -39,7 +40,7 @@ const isoDaysAgo = (n: number) => {
 
 export default function WeeklyReportCard({ onReport, avatarControls }: {
   onReport?: (report: WeeklyReport | null) => void;
-  avatarControls: AvatarControls;
+  avatarControls?: AvatarControls;
 }) {
   const { t } = useTranslation();
   const { currentUser } = useAuthStore();
@@ -117,7 +118,7 @@ export default function WeeklyReportCard({ onReport, avatarControls }: {
   const displayReport = report && weeklyReportForDisplay(report, t);
   const stats = displayReport?.stats;
   const suggestion = report?.avatar_suggestion;
-  const preference = avatarControls.preference;
+  const preference = avatarControls?.preference;
   const visibleSuggestion = report && isDateKey(report.week_end) && isAvatarSuggestion(suggestion)
     && Object.keys(suggestion).length === 2
     && (!isAvatarId(preference?.avatar_id) || preference.avatar_id === suggestion.avatar_id)
@@ -228,8 +229,9 @@ export default function WeeklyReportCard({ onReport, avatarControls }: {
             </>
           )}
 
-          {visibleSuggestion && decisionKey && <WeeklyAvatarSuggestion key={decisionKey}
-            suggestion={suggestion} weekEnd={report.week_end} decisionKey={decisionKey} controls={avatarControls} />}
+          {avatarControls && visibleSuggestion && decisionKey && <WeeklyAvatarSuggestion key={decisionKey}
+            suggestion={suggestion} weekEnd={report.week_end} base={report.avatar_base}
+            decisionKey={decisionKey} controls={avatarControls} />}
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>
       </CardContent>

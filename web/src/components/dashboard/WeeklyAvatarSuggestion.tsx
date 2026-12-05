@@ -1,18 +1,14 @@
 import { useState } from 'react';
 import { Alert, Box, Button, Stack, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
-import type { AvatarPreference, AvatarSuggestion } from '../../lib/trainingAvatar';
+import type { AvatarControls } from '../../hooks/useTrainingAvatar';
+import { isAvatarBase, type AvatarBase, type AvatarSuggestion } from '../../lib/trainingAvatar';
 import TrainingAvatar from './TrainingAvatar';
 
-export interface AvatarControls {
-  preference?: AvatarPreference;
-  busy: boolean;
-  save: (value: AvatarPreference) => Promise<void>;
-}
-
-export default function WeeklyAvatarSuggestion({ suggestion, weekEnd, decisionKey, controls }: {
+export default function WeeklyAvatarSuggestion({ suggestion, weekEnd, base, decisionKey, controls }: {
   suggestion: AvatarSuggestion;
   weekEnd: string;
+  base?: AvatarBase;
   decisionKey: string;
   controls: AvatarControls;
 }) {
@@ -29,27 +25,27 @@ export default function WeeklyAvatarSuggestion({ suggestion, weekEnd, decisionKe
   const apply = async () => {
     setError(false);
     try {
-      await controls.save({ ...suggestion, accepted_through: weekEnd });
+      await controls.save({ suggestion, weekEnd, base });
       remember('applied');
     } catch {
       setError(true);
     }
   };
 
-  const applied = controls.preference?.avatar_id === suggestion.avatar_id
-    && controls.preference.level === suggestion.level && controls.preference.accepted_through === weekEnd;
+  const verifiable = isAvatarBase(base);
 
   return <Box component="section" aria-label={t('trainingAvatar.suggestion')}>
     <Stack spacing={1}>
       <Typography fontWeight={700}>{t('trainingAvatar.suggestion')}</Typography>
       <TrainingAvatar {...suggestion} />
       <Typography variant="body2">{t('trainingAvatar.level', { level: suggestion.level })}</Typography>
-      {applied || decision ? <Typography role="status" variant="body2">
-        {t(applied || decision === 'applied' ? 'trainingAvatar.applied' : 'trainingAvatar.kept')}
+      {decision ? <Typography role="status" variant="body2">
+        {t(decision === 'applied' ? 'trainingAvatar.applied' : 'trainingAvatar.kept')}
       </Typography> : <>
         <Typography variant="body2" color="text.secondary">{t('trainingAvatar.cosmetic')}</Typography>
+        {!verifiable && <Typography variant="body2">{t('trainingAvatar.refreshSuggestion')}</Typography>}
         <Stack direction="row" flexWrap="wrap" gap={1}>
-          <Button variant="contained" disabled={controls.busy} onClick={() => void apply()}>{t('trainingAvatar.apply')}</Button>
+          <Button variant="contained" disabled={controls.busy || !verifiable} onClick={() => void apply()}>{t('trainingAvatar.apply')}</Button>
           <Button disabled={controls.busy} onClick={() => remember('kept')}>{t('trainingAvatar.keep')}</Button>
         </Stack>
       </>}

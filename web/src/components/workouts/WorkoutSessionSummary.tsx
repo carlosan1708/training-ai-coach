@@ -49,7 +49,8 @@ export default function WorkoutSessionSummary({ session, preferredUnit, initiall
   }, [session.date, i18n.language, t]);
 
   return (
-    <Accordion ref={summaryRef} defaultExpanded={initiallyExpanded} onChange={(_, next) => setExpanded(next)} disableGutters data-testid={`session-${session.id}`} sx={{
+    <Accordion ref={summaryRef} defaultExpanded={initiallyExpanded} onChange={(_, next) => setExpanded(next)}
+      slotProps={{ transition: { mountOnEnter: true } }} disableGutters data-testid={`session-${session.id}`} sx={{
       border: 1, borderColor: 'divider', borderRadius: '12px !important', overflow: 'hidden',
       '&::before': { display: 'none' }, boxShadow: 'none', scrollMarginTop: 96,
     }}>

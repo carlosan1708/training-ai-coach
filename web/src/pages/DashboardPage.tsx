@@ -6,13 +6,13 @@ import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import { useProfileStore } from '../store/profileStore';
 import { useAuthStore } from '../store/authStore';
 import { useDailyLog } from '../hooks/useDailyLog';
-import { getActiveWorkoutSessions, getRoutines, getWorkoutSessionsPage, saveTrainingAvatar } from '../firebase/firestore';
+import { getActiveWorkoutSessions, getRoutines, getWorkoutPoints, getWorkoutSessionsPage } from '../firebase/firestore';
 import { localDateKey } from '../lib/dates';
 import { compareWorkoutSessionsNewestFirst } from '../lib/sessionOrder';
 import { buildWorkoutDaySwap, getScheduledWorkouts, hasRoutineSchedule, selectTrainingRoutine, workoutMatchesSession } from '../lib/trainingSchedule';
 import { startSavedWorkout } from '../lib/startWorkout';
 import { waitForWorkoutAutosaves } from '../lib/workoutAutosaves';
-import { workoutPoints } from '../lib/workoutPoints';
+import { useTrainingAvatar } from '../hooks/useTrainingAvatar';
 import type { Routine, RoutineDay, WorkoutSession } from '../types/routine';
 import WeeklyReportCard from '../components/dashboard/WeeklyReportCard';
 import type { WeeklyReport } from '../types/report';
@@ -20,36 +20,14 @@ import WeeklyProgressionCard from '../components/dashboard/WeeklyProgressionCard
 import WorkoutPointsCard from '../components/dashboard/WorkoutPointsCard';
 import GoalForecastCard from '../components/dashboard/GoalForecastCard';
 import NutritionCard from '../components/dashboard/NutritionCard';
-import { defaultAvatarId, type AvatarPreference } from '../lib/trainingAvatar';
+import { defaultAvatarId } from '../lib/trainingAvatar';
 
 export default function DashboardPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const uid = useAuthStore(state => state.currentUser?.uid);
   const profile = useProfileStore(state => state.profileUid === uid ? state.profile : null);
-  const [avatarSavingUid, setAvatarSavingUid] = useState<string>();
-  const avatarSaves = useRef(new Set<string>());
-  const avatarControls = {
-    preference: profile?.training_avatar,
-    busy: !profile || avatarSavingUid === uid,
-    save: async (preference: AvatarPreference) => {
-      if (!uid || avatarSaves.current.has(uid) || useAuthStore.getState().currentUser?.uid !== uid) {
-        throw new Error('Avatar preference is unavailable.');
-      }
-      avatarSaves.current.add(uid);
-      setAvatarSavingUid(uid);
-      try {
-        await saveTrainingAvatar(uid, preference);
-        const latest = useProfileStore.getState();
-        if (latest.profileUid === uid && latest.profile) {
-          latest.setProfile({ ...latest.profile, training_avatar: preference }, uid);
-        }
-      } finally {
-        avatarSaves.current.delete(uid);
-        setAvatarSavingUid(current => current === uid ? undefined : current);
-      }
-    },
-  };
+  const avatarControls = useTrainingAvatar(uid);
   const [today, setToday] = useState(localDateKey);
   const [starting, setStarting] = useState(false);
   const startLock = useRef(false);
@@ -89,20 +67,8 @@ export default function DashboardPage() {
         return;
       }
 
-      let total = [...sessions.values()].reduce((sum, session) => sum + workoutPoints(session.exercises), 0);
-      let cursor = history.value.hasMore ? history.value.cursor : null;
-      const seenIds = new Set(sessions.keys());
-      // Read the rest without keeping old sessions in the dashboard's workout picker.
-      while (cursor) {
-        const page = await getWorkoutSessionsPage(uid, cursor, 100);
-        if (cancelled) return;
-        for (const session of page.sessions) {
-          if (seenIds.has(session.id)) continue;
-          seenIds.add(session.id);
-          total += workoutPoints(session.exercises);
-        }
-        cursor = page.hasMore ? page.cursor : null;
-      }
+      const total = await getWorkoutPoints(uid, { history: history.value, active });
+      if (cancelled) return;
       setPoints({ uid, total });
     };
     void load().catch(() => { if (!cancelled) setPoints({ uid, total: null }); });
