@@ -38,6 +38,8 @@ def _invoke_llm(llm, messages):
     """Invoke LLM, converting quota errors to a proper HttpsError."""
     try:
         return llm.invoke(messages)
+    except https_fn.HttpsError:
+        raise
     except Exception as e:
         err_str = str(e)
         if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "quota" in err_str.lower():

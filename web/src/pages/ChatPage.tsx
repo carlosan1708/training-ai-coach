@@ -30,7 +30,7 @@ import { useChatStore } from '../store/chatStore';
 import { createChatSession, appendMessage } from '../firebase/firestore';
 import { chatFn } from '../firebase/callables';
 import type { Message } from '../types/chat';
-import { isQaAiPaused, isDemoChatLimit } from '../lib/aiErrors';
+import { isQaAiPaused, isDemoChatLimit, isWeeklyAiLimit } from '../lib/aiErrors';
 import MarkdownMessage from '../components/chat/MarkdownMessage';
 
 const EMPTY_MESSAGES: Message[] = [];
@@ -111,7 +111,8 @@ export default function ChatPage() {
       await appendMessage(currentUser.uid, sid, assistantMsg);
     } catch (failure) {
       if (isCurrent()) setError(t(isDemoChatLimit(failure) ? 'redesign.qa.chatDailyLimit'
-        : isQaAiPaused(failure) ? 'redesign.qa.aiPaused' : 'chat.errorSending'));
+        : isQaAiPaused(failure) ? 'redesign.qa.aiPaused'
+        : isWeeklyAiLimit(failure) ? 'chat.weeklyAiLimit' : 'chat.errorSending'));
     } finally {
       if (isCurrent()) setSending(false);
     }

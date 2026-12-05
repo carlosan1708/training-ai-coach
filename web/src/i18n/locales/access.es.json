@@ -47,7 +47,7 @@
     "pin": {
       "accountUsername": "Usuario {{username}}",
       "change": "Cambiar PIN",
-      "current": "PIN actual",
+      "current": "PIN o contraseña actual",
       "newPin": "PIN nuevo",
       "changed": "Guarda tu nuevo PIN ahora. Se muestra una sola vez.",
       "changeError": "No se pudo guardar el PIN. Revisa tu PIN actual.",
@@ -59,7 +59,7 @@
       "configure": "Configurar o restablecer acceso con PIN",
       "name": "Nombre de la persona",
       "username": "Usuario",
-      "pin": "PIN",
+      "pin": "PIN o contraseña",
       "saveAccess": "Generar PIN",
       "generate": "Generar nuevo PIN",
       "ready": "El acceso con PIN está listo para {{username}}. Este PIN se muestra una sola vez. Verifica la identidad de la persona antes de compartirlo en privado.",

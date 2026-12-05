@@ -84,6 +84,15 @@ class PinAccessTests(unittest.TestCase):
         self.assert_denied(api.https_fn.FunctionsErrorCode.FAILED_PRECONDITION,
                            self.set_up_account, username="new-name", uid=uid)
 
+    def test_an_admin_provisioned_password_signs_in_without_device_activation(self):
+        credential = self.set_up_account(username="fixture")
+        path = f"pin_logins/{api._digest(credential['username'])}"
+        password = "SyntheticPassword-42"
+        self.store.data[path].update(api._pin_record(password))
+        self.assertEqual(self.sign_in(credential["username"], password), {"token": "synthetic-token"})
+        self.assert_denied(api.https_fn.FunctionsErrorCode.UNAUTHENTICATED,
+                           self.sign_in, credential["username"], credential["pin"])
+
     def test_owner_rotation_preserves_existing_uid_and_history(self):
         now = datetime.now(timezone.utc)
         for legacy_fields in (
@@ -156,6 +165,24 @@ class PinAccessTests(unittest.TestCase):
         })
         self.assert_denied(api.https_fn.FunctionsErrorCode.UNAUTHENTICATED, self.sign_in, username, "7272")
         self.mint.assert_not_called()
+
+    def test_an_enrolled_legacy_device_can_migrate_its_pin_in_place(self):
+        uid, username = "legacy-user", "fixture"
+        device = "a" * 64
+        handle = api._digest(username)
+        salt = "ab" * 16
+        self.store.data.update({
+            f"user_status/{uid}": {"status": "approved", "pin_username": username},
+            f"pin_login_accounts/{uid}": {"handle": handle},
+            f"pin_logins/{handle}": {"uid": uid, "salt": salt, "pin_hash": api._pin_hash("3647", salt),
+                                      "device": api._digest(device)},
+        })
+        self.assert_denied(api.https_fn.FunctionsErrorCode.UNAUTHENTICATED,
+                           self.sign_in, username, "3647", device="b" * 64)
+        self.assertEqual(self.sign_in(username, "3647", device=device), {"token": "synthetic-token"})
+        credential = unwrap(api.change_account_pin)(request({"currentPin": "3647", "device": device}, uid=uid))
+        self.assertEqual(self.sign_in(username, credential["pin"]), {"token": "synthetic-token"})
+        self.assertNotIn("device", self.store.data[f"pin_logins/{handle}"])
 
     def test_legacy_record_with_twelve_digit_pin_still_requires_rotation(self):
         username = "legacy"

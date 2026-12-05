@@ -18,8 +18,9 @@ export const linkAccountWithGoogle = (user: User) => linkWithPopup(user, googleP
 
 export async function signInWithPin(username: string, pin: string) {
   const normalized = username.trim().toLowerCase();
-  const invoke = httpsCallable<{ username: string; pin: string }, { token: string }>(functions, 'sign_in_with_pin');
-  const result = await invoke({ username: normalized, pin });
+  const device = localStorage.getItem(`tac_pin_device:${normalized}`);
+  const invoke = httpsCallable<{ username: string; pin: string; device?: string }, { token: string }>(functions, 'sign_in_with_pin');
+  const result = await invoke({ username: normalized, pin, ...(device ? { device } : {}) });
   const authenticated = await signInWithCustomToken(auth, result.data.token);
   localStorage.setItem(`tac_pin_account:${authenticated.user.uid}`, normalized);
   return authenticated;
@@ -28,8 +29,12 @@ export async function signInWithPin(username: string, pin: string) {
 export const pinUsername = (uid: string) => localStorage.getItem(`tac_pin_account:${uid}`);
 
 export async function changeAccountPin(currentPin: string) {
-  const invoke = httpsCallable<{ currentPin: string }, { pin: string }>(functions, 'change_account_pin');
-  const result = await invoke({ currentPin });
+  const uid = auth.currentUser?.uid;
+  const username = uid && pinUsername(uid);
+  const device = username && localStorage.getItem(`tac_pin_device:${username}`);
+  const invoke = httpsCallable<{ currentPin: string; device?: string }, { pin: string }>(functions, 'change_account_pin');
+  const result = await invoke({ currentPin, ...(device ? { device } : {}) });
+  if (device) localStorage.removeItem(`tac_pin_device:${username}`);
   return result.data.pin;
 }
 

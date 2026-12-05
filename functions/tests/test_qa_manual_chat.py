@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from firebase_functions import https_fn
 from lib import qa_manual_chat as manual
 from lib import openai_client as ai
+from test_openai_client import fake_client
 from lib import qa_ai_gate as ordinary_gate
 
 UID = "verified-owner"
@@ -128,8 +129,8 @@ class ManualChatTests(unittest.TestCase):
 
     def test_adapter_uses_manual_permits_only_inside_authenticated_scope(self):
         create = Mock(return_value=SimpleNamespace(status="completed", output_text="Provider stub"))
-        with patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=create))), \
-                patch.object(ai, "_record_ai"), patch.object(ai, "enforce_qa_ai_lease", side_effect=manual._paused()) as ordinary:
+        with patch.object(ai, "get_client", return_value=fake_client(create)), \
+                patch.object(ai, "_record_ai"), patch.object(ai.provider_budget, "reserve", return_value=None), patch.object(ai, "enforce_qa_ai_lease", side_effect=manual._paused()) as ordinary:
             with ai.ai_user_scope(UID), manual.qa_manual_chat_scope(UID):
                 self.assertEqual(ai.respond([], task="general"), "Provider stub")
                 self.assertEqual(ai.respond([], task="progress"), "Provider stub")
@@ -162,7 +163,7 @@ class ManualChatTests(unittest.TestCase):
             self.db.transaction = transaction
             create = Mock(return_value=SimpleNamespace(status="completed", output_text="Leased chat"))
             with patch.object(manual.fs, "client", return_value=self.db), patch.object(manual.fs, "transactional", self.db.transactional), \
-                    patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=create))), patch.object(ai, "_record_ai"):
+                    patch.object(ai, "get_client", return_value=fake_client(create)), patch.object(ai, "_record_ai"), patch.object(ai.provider_budget, "reserve", return_value=None):
                 with ai.ai_user_scope(fixture_uid), manual.qa_manual_chat_scope(fixture_uid):
                     self.assertEqual(ai.respond([], task="general"), "Leased chat")
                     self.assertEqual(ai.respond([], task="progress"), "Leased chat")

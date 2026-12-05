@@ -15,9 +15,9 @@ from functools import lru_cache
 from firebase_functions import https_fn
 from firebase_functions.params import StringParam
 from langchain_core.messages import AIMessage
+from lib import provider_budget
 from lib.qa_ai_gate import enforce_qa_ai_lease
 from lib.qa_manual_chat import clear_manual_chat_scope, consume_manual_chat_permit
-from lib.qa_runtime import is_exact_qa_environment
 
 AI_RUNTIME_SERVICE_ACCOUNT = StringParam("AI_RUNTIME_SERVICE_ACCOUNT", default="")
 OPENAI_IDENTITY_PROVIDER_ID = StringParam("OPENAI_IDENTITY_PROVIDER_ID", default="")
@@ -105,7 +105,8 @@ def get_client():
                            "service_account_id": service_account,
                            "provider": gcp_id_token_provider(audience=audience)},
         timeout=75.0,
-        max_retries=0 if is_exact_qa_environment() else 2,
+        # One budget reservation covers one metered generation attempt.
+        max_retries=0,
     )
 
 
@@ -234,18 +235,36 @@ def respond(inputs, *, task="general", schema=None, schema_name="coach_output", 
         return _mock_response(inputs)
     # Central gate covers all callables, graph nodes and automatic workers.
     # Rejected requests never initialize WIF or contact the model provider.
-    if not consume_manual_chat_permit(_AI_USER.get(), task):
-        enforce_qa_ai_lease(_AI_USER.get(), task)
+    uid = _AI_USER.get()
+    if not consume_manual_chat_permit(uid, task):
+        enforce_qa_ai_lease(uid, task)
+    if not uid:
+        raise https_fn.HttpsError(https_fn.FunctionsErrorCode.FAILED_PRECONDITION,
+                                  "The AI request has no authenticated account.")
     model = _param(OPENAI_ANALYSIS_MODEL if task in {"extraction", "progress"} else OPENAI_GENERAL_MODEL)
+    provider_budget.cost_ceiling(model, 0, 0)
     args = {"model": model, "input": inputs, "store": False,
+            "service_tier": "default",
             "max_output_tokens": max_output_tokens or (6000 if task == "extraction" else 2500)}
     if schema is not None:
         args["text"] = {"format": {"type": "json_schema", "name": schema_name,
                                    "schema": schema, "strict": True}}
+    reservation = None
+    charge = None
     try:
-        response = get_client().responses.create(**args)
+        responses = get_client().responses
+        count_args = {key: args[key] for key in ("model", "input", "text") if key in args}
+        counted = responses.input_tokens.count(**count_args).input_tokens
+        # Allow for provider-side framing that is only visible in final usage.
+        maximum = provider_budget.cost_ceiling(model, counted + 512, args["max_output_tokens"])
+        reservation = provider_budget.reserve(uid, maximum)
+        response = responses.create(**args)
+        usage = getattr(response, "usage", None)
+        if usage is not None:
+            charge = provider_budget.cost_ceiling(model, usage.input_tokens, usage.output_tokens)
     except https_fn.HttpsError:
-        _record_ai(False)
+        if reservation:
+            _record_ai(False)
         raise
     except Exception as error:
         _record_ai(False)
@@ -257,6 +276,9 @@ def respond(inputs, *, task="general", schema=None, schema_name="coach_output", 
                    "OpenAI workload identity or configured model is unavailable. Check server configuration."
                    if status in {401, 403, 404} else "The AI service is temporarily unavailable. Please retry.")
         raise https_fn.HttpsError(code, message) from error
+    finally:
+        if reservation:
+            provider_budget.settle(reservation, charge)
     if getattr(response, "status", "completed") != "completed":
         _record_ai(False)
         raise https_fn.HttpsError(https_fn.FunctionsErrorCode.UNAVAILABLE,

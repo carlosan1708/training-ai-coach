@@ -8,3 +8,4 @@ function hasReason(error: unknown, reason: string): boolean {
 
 export const isQaAiPaused = (error: unknown) => hasReason(error, 'QA_AI_PAUSED');
 export const isDemoChatLimit = (error: unknown) => hasReason(error, 'QA_MANUAL_CHAT_LIMIT');
+export const isWeeklyAiLimit = (error: unknown) => hasReason(error, 'AI_WEEKLY_BUDGET');

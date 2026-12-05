@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from firebase_functions import https_fn
 from test_measurements import FakeDB, Transaction
 from lib import openai_client as ai
+from test_openai_client import fake_client
 from lib import qa_manual_chat as manual
 from lib.access import require_approved
 import access_api
@@ -85,7 +86,7 @@ class ChatScopeTests(unittest.TestCase):
     def test_actual_general_and_health_graphs_get_two_calls_without_opening_automatic_ai(self):
         for route in ("general", "health"):
             provider = self.provider(route)
-            client = SimpleNamespace(responses=SimpleNamespace(create=provider))
+            client = fake_client(provider)
             with self.subTest(route=route), patch.object(ai, "get_client", return_value=client):
                 self.assertEqual(self.call()["reply"], "Synthetic graph reply")
                 self.assertEqual(provider.call_count, 2)
@@ -102,7 +103,7 @@ class ChatScopeTests(unittest.TestCase):
 
     def test_invalid_chat_reserves_nothing_and_provider_failure_unwinds_both_contexts(self):
         provider = Mock(side_effect=RuntimeError("Synthetic provider outage"))
-        with patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=provider))):
+        with patch.object(ai, "get_client", return_value=fake_client(provider)):
             for data in ({"message": " "}, {"message": 123}, {"message": "test", "sessionId": "invalid/path"}):
                 with self.assertRaises(https_fn.HttpsError): self.call(data)
                 self.assert_scope_closed()
@@ -118,7 +119,7 @@ class ChatScopeTests(unittest.TestCase):
         # Server-owned demo markers take precedence even for an owner role.
         self.db.docs["user_status/u"].update({"synthetic": True, "is_test": True, "qa_run_id": "offline-run"})
         provider = self.provider()
-        with patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=provider))):
+        with patch.object(ai, "get_client", return_value=fake_client(provider)):
             for _ in range(10):
                 self.assertEqual(self.call()["reply"], "Synthetic graph reply")
             self.assertEqual(provider.call_count, 20)
@@ -137,7 +138,7 @@ class ChatScopeTests(unittest.TestCase):
         self.db.docs[old_usage_path] = dict(old_usage)
         provider = self.provider("health")
         with patch.object(manual, "_now", return_value=now), \
-                patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=provider))):
+                patch.object(ai, "get_client", return_value=fake_client(provider)):
             for _ in range(12):
                 self.assertEqual(self.call()["reply"], "Synthetic graph reply")
                 self.assert_scope_closed()
@@ -153,7 +154,7 @@ class ChatScopeTests(unittest.TestCase):
         uid, _ = self.accepted_invitee()
         self.assertNotIn(f"admins/{uid}", self.db.docs)
         provider = self.provider("health")
-        with patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=provider))):
+        with patch.object(ai, "get_client", return_value=fake_client(provider)):
             for _ in range(12):
                 self.assertEqual(self.call(uid=uid)["reply"], "Synthetic graph reply")
                 self.assert_scope_closed()
@@ -168,7 +169,7 @@ class ChatScopeTests(unittest.TestCase):
         uid, _ = self.accepted_invitee(synthetic=True)
         self.assertTrue(self.db.docs[f"user_status/{uid}"]["synthetic"])
         provider = self.provider()
-        with patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=provider))):
+        with patch.object(ai, "get_client", return_value=fake_client(provider)):
             for _ in range(10): self.assertEqual(self.call(uid=uid)["reply"], "Synthetic graph reply")
             with self.assertRaises(https_fn.HttpsError) as limited: self.call(uid=uid)
         self.assertEqual(limited.exception.details, {"reason": "QA_MANUAL_CHAT_LIMIT"})
@@ -179,7 +180,7 @@ class ChatScopeTests(unittest.TestCase):
 
     def test_pending_rejected_and_invalid_invitation_links_never_reach_provider(self):
         provider = self.provider()
-        with patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=provider))):
+        with patch.object(ai, "get_client", return_value=fake_client(provider)):
             for status in ("pending", "rejected"):
                 uid, _ = self.accepted_invitee()
                 self.db.docs[f"user_status/{uid}"]["status"] = status
@@ -200,7 +201,7 @@ class ChatScopeTests(unittest.TestCase):
             self.db.docs[f"invitations/{invitation_id}"]["status"] = "revoked"
             return SimpleNamespace(status="completed", output_text="health")
         provider = Mock(side_effect=router_then_revoke)
-        with patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=provider))):
+        with patch.object(ai, "get_client", return_value=fake_client(provider)):
             with self.assertRaises(https_fn.HttpsError) as blocked: self.call(uid=uid)
         self.assertEqual(blocked.exception.details, {"reason": "QA_AI_PAUSED"})
         self.assertEqual(provider.call_count, 1)
@@ -210,7 +211,7 @@ class ChatScopeTests(unittest.TestCase):
         provider = self.provider()
         req = SimpleNamespace(auth=SimpleNamespace(uid="u"),
                               data={"focus": "Strength", "manual_chat": True, "manualChat": True})
-        with patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=provider))):
+        with patch.object(ai, "get_client", return_value=fake_client(provider)):
             # Other endpoints retain their existing user binding. Its presence,
             # together with client flags, still cannot create the server scope.
             with ai.ai_user_scope("outer-context"), self.assertRaises(https_fn.HttpsError) as blocked:
@@ -233,7 +234,7 @@ class ChatScopeTests(unittest.TestCase):
         }
         provider = self.provider("health")
         req = SimpleNamespace(auth=SimpleNamespace(uid=fixture_uid), data={"message": "Synthetic health question"})
-        with patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=provider))):
+        with patch.object(ai, "get_client", return_value=fake_client(provider)):
             self.assertEqual(inspect.unwrap(main.chat)(req)["reply"], "Synthetic graph reply")
         self.assertEqual(provider.call_count, 2)
         self.assertEqual(self.db.docs["runtime_controls/qa_ai"]["remaining_calls"], 0)

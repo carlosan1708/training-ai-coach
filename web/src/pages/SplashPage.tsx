@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-Training-AI-Coach-Proprietary
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -66,7 +67,7 @@ export default function SplashPage() {
               <TextField label={t('access.pin.username')} value={username} onChange={event => setUsername(event.target.value)}
                 autoFocus autoComplete="username" disabled={loading} fullWidth />
               <TextField label={t('access.pin.pin')} type="password" value={pin} onChange={event => setPin(event.target.value)}
-                autoComplete="current-password" disabled={loading} fullWidth slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 12 } }} />
+                autoComplete="current-password" disabled={loading} fullWidth slotProps={{ htmlInput: { maxLength: 128 } }} />
               <Button type="submit" variant="contained" size="large" disabled={loading || !username.trim() || !pin} sx={{ minHeight: 54 }}>
                 {loading ? <CircularProgress size={22} color="inherit" /> : t('access.pin.enter')}
               </Button>

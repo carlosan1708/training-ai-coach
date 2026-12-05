@@ -158,7 +158,7 @@ function ChangePinDialog({ onClose }: { onClose: () => void }) {
   const [newPin, setNewPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const valid = /^\d{12}$/.test(current);
+  const valid = current.length >= 4;
   if (newPin) return <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="change-pin-title">
     <DialogTitle id="change-pin-title">{t('access.pin.change')}</DialogTitle>
     <DialogContent>
@@ -181,7 +181,7 @@ function ChangePinDialog({ onClose }: { onClose: () => void }) {
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 0.5 }}>
           <TextField label={t('access.pin.current')} value={current} onChange={event => setCurrent(event.target.value)}
-            type="password" autoComplete="current-password" disabled={busy} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 12 } }} />
+            type="password" autoComplete="current-password" disabled={busy} slotProps={{ htmlInput: { maxLength: 128 } }} />
           {error && <Alert severity="error">{t('access.pin.changeError')}</Alert>}
         </Stack>
       </DialogContent>

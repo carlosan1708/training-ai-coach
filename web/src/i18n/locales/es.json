@@ -283,7 +283,8 @@
     "placeholder": "Pregunta a tu coach lo que quieras...",
     "send": "Enviar",
     "thinking": "Pensando...",
-    "errorSending": "No se pudo enviar el mensaje. Inténtalo de nuevo."
+    "errorSending": "No se pudo enviar el mensaje. Inténtalo de nuevo.",
+    "weeklyAiLimit": "Alcanzaste el límite semanal de US$5 de IA. Podés volver a usar el coach el lunes."
   },
   "common": {
     "loading": "Cargando...",

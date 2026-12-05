@@ -47,7 +47,7 @@
     "pin": {
       "accountUsername": "Username {{username}}",
       "change": "Change PIN",
-      "current": "Current PIN",
+      "current": "Current PIN or password",
       "newPin": "New PIN",
       "changed": "Save your new PIN now. It is shown only once.",
       "changeError": "We couldn’t save the PIN. Check your current PIN.",
@@ -59,7 +59,7 @@
       "configure": "Set up or reset PIN access",
       "name": "Person’s name",
       "username": "Username",
-      "pin": "PIN",
+      "pin": "PIN or password",
       "saveAccess": "Generate PIN",
       "generate": "Generate new PIN",
       "ready": "PIN access is ready for {{username}}. This PIN is shown only once. Verify the person’s identity before sharing it privately.",

@@ -1,4 +1,5 @@
-"""Username and PIN access for approved participants."""
+# SPDX-License-Identifier: LicenseRef-Training-AI-Coach-Proprietary
+"""Username and credential access for approved participants."""
 import hashlib
 import hmac
 import re
@@ -41,7 +42,11 @@ def _username(data):
 
 
 def _valid_pin(pin):
-    return isinstance(pin, str) and re.fullmatch(rf"[0-9]{{{PIN_LENGTH}}}", pin)
+    if not isinstance(pin, str):
+        return False
+    if pin.isdecimal():
+        return pin.isascii() and len(pin) == PIN_LENGTH
+    return 8 <= len(pin) <= 128 and pin.isprintable() and bool(pin.strip())
 
 
 def _generate_pin(username, previous_pin=None):
@@ -62,9 +67,16 @@ def _pin_record(pin):
     return {"salt": salt, "pin_hash": _pin_hash(pin, salt), "pin_version": PIN_VERSION}
 
 
+def _credential_matches_record(data, pin, device):
+    if data.get("pin_version") == PIN_VERSION:
+        return bool(_valid_pin(pin))
+    return (data.get("pin_version") is None and isinstance(device, str)
+            and re.fullmatch(r"[a-f0-9]{64}", device) and isinstance(pin, str)
+            and re.fullmatch(r"[0-9]{4,12}", pin)
+            and hmac.compare_digest(data.get("device") or "", _digest(device)))
+
+
 def _verify_pin(transaction, login_ref, data, pin, now):
-    if data.get("pin_version") != PIN_VERSION:
-        return False
     failures = [at for at in data.get("pin_failures", []) if now - DAILY_WINDOW < at]
     until = data.get("attempts_until")
     attempts = data.get("attempts", 0) if until and now < until else 0
@@ -135,7 +147,8 @@ def set_up_pin_access(req):
 def sign_in_with_pin(req):
     username = _username(req.data)
     pin = req.data.get("pin")
-    if not _valid_pin(pin):
+    device = req.data.get("device")
+    if not _valid_pin(pin) and not (isinstance(pin, str) and re.fullmatch(r"[0-9]{4,12}", pin)):
         _error(https_fn.FunctionsErrorCode.UNAUTHENTICATED, "Check the username and PIN.")
     db = fs.client()
     login_ref = db.document(f"pin_logins/{_digest(username)}")
@@ -144,7 +157,7 @@ def sign_in_with_pin(req):
     @fs.transactional
     def authenticate(transaction):
         data = login_ref.get(transaction=transaction).to_dict() or {}
-        if data.get("pin_version") != PIN_VERSION:
+        if not _credential_matches_record(data, pin, device):
             return None
         uid = data["uid"]
         status = db.document(f"user_status/{uid}").get(transaction=transaction).to_dict() or {}
@@ -167,7 +180,7 @@ def change_account_pin(req):
     uid = require_approved(req)
     payload = req.data if isinstance(req.data, dict) else {}
     old_pin = payload.get("currentPin")
-    if not _valid_pin(old_pin) or "newPin" in payload:
+    if not isinstance(old_pin, str) or "newPin" in payload:
         _error(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "Check the PIN.")
     db = fs.client()
     now = datetime.now(timezone.utc)
@@ -181,12 +194,14 @@ def change_account_pin(req):
             return None
         login_ref = db.document(f"pin_logins/{account['handle']}")
         login = login_ref.get(transaction=transaction).to_dict() or {}
-        if login.get("uid") != uid:
+        if login.get("uid") != uid or not _credential_matches_record(login, old_pin, payload.get("device")):
             return None
         if not _verify_pin(transaction, login_ref, login, old_pin, now):
             return None
         new_pin = _generate_pin(username, previous_pin=old_pin)
-        transaction.update(login_ref, {**_pin_record(new_pin), "attempts": 0, "attempts_until": fs.DELETE_FIELD})
+        transaction.update(login_ref, {**_pin_record(new_pin), "attempts": 0, "attempts_until": fs.DELETE_FIELD,
+                                       "device": fs.DELETE_FIELD, "activation": fs.DELETE_FIELD,
+                                       "activation_expires": fs.DELETE_FIELD})
         return new_pin
 
     new_pin = change(db.transaction())

@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from firebase_functions import https_fn
 from lib import openai_client as ai
+from test_openai_client import fake_client
 from lib import qa_ai_gate as gate
 
 PROJECT = "training-coach-qa-20261017"
@@ -116,7 +117,7 @@ class QALeaseValidationTests(unittest.TestCase):
         create = Mock(return_value=SimpleNamespace(status="completed", output_text="Synthetic provider stub"))
         ai.set_ai_user("qa_approved_a")
         self.addCleanup(lambda: ai.set_ai_user(None))
-        with patch.dict(os.environ, QA_ENV, clear=True), patch.object(gate.fs, "client", return_value=db), patch.object(gate.fs, "transactional", lambda fn: fn), patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=create))), patch.object(ai, "_record_ai"):
+        with patch.dict(os.environ, QA_ENV, clear=True), patch.object(gate.fs, "client", return_value=db), patch.object(gate.fs, "transactional", lambda fn: fn), patch.object(ai, "get_client", return_value=fake_client(create)), patch.object(ai, "_record_ai"), patch.object(ai.provider_budget, "reserve", return_value=None):
             self.assertEqual(ai.make_llm().invoke([]).content, "Synthetic provider stub")
             with self.assertRaises(https_fn.HttpsError):
                 ai.make_llm().invoke([])

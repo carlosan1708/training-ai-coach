@@ -283,7 +283,8 @@
     "placeholder": "Ask your coach anything...",
     "send": "Send",
     "thinking": "Thinking...",
-    "errorSending": "Failed to send message. Please try again."
+    "errorSending": "Failed to send message. Please try again.",
+    "weeklyAiLimit": "You’ve reached your US$5 weekly AI limit. You can use the coach again on Monday."
   },
   "common": {
     "loading": "Loading...",

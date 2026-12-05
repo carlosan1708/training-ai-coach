@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -15,6 +16,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from firebase_functions import https_fn
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 from lib import openai_client as ai
+from lib import provider_budget as budget
+from test_pin_access import Store
+
+
+def fake_client(create):
+    return SimpleNamespace(responses=SimpleNamespace(create=create, input_tokens=SimpleNamespace(
+        count=Mock(return_value=SimpleNamespace(input_tokens=100)),
+    )))
 
 
 class OpenAIClientTests(unittest.TestCase):
@@ -37,7 +46,7 @@ class OpenAIClientTests(unittest.TestCase):
         self.assertNotIn("api_key", args)
         self.assertEqual(args["workload_identity"]["identity_provider_id"], "idp-test")
         self.assertEqual(args["workload_identity"]["service_account_id"], "sa-test")
-        self.assertEqual(args["max_retries"], 2)
+        self.assertEqual(args["max_retries"], 0)
         self.assertEqual(args["base_url"], "https://api.openai.com/v1")
 
     def test_missing_wif_fails_closed_before_sdk_or_network(self):
@@ -46,9 +55,10 @@ class OpenAIClientTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, https_fn.FunctionsErrorCode.FAILED_PRECONDITION)
 
     def test_response_request_is_stateless_and_structured(self):
-        client = SimpleNamespace(responses=SimpleNamespace(create=Mock(return_value=SimpleNamespace(status="completed", output_text='{"entries":[]}'))))
+        client = fake_client(Mock(return_value=SimpleNamespace(status="completed", output_text='{"entries":[]}')))
         schema = {"type": "object", "properties": {"entries": {"type": "array", "items": {"type": "string"}}}, "required": ["entries"], "additionalProperties": False}
-        with patch.object(ai, "get_client", return_value=client), patch.object(ai, "_record_ai"):
+        with patch.object(ai, "get_client", return_value=client), patch.object(ai, "_record_ai"), \
+                patch.object(budget, "reserve", return_value=None), ai.ai_user_scope("fixture"):
             result = ai.respond([{"role": "user", "content": "Extract"}], task="extraction", schema=schema)
         self.assertEqual(result, {"entries": []})
         args = client.responses.create.call_args.kwargs
@@ -56,6 +66,7 @@ class OpenAIClientTests(unittest.TestCase):
         self.assertEqual(args["max_output_tokens"], 6000)
         self.assertEqual(args["text"]["format"]["type"], "json_schema")
         self.assertIs(args["text"]["format"]["strict"], True)
+        self.assertEqual(client.responses.input_tokens.count.call_args.kwargs["text"], args["text"])
 
     def test_pdf_content_uses_input_file_not_image(self):
         block = ai.file_content(b"%PDF-1.4\nfixture", "application/pdf")
@@ -73,8 +84,9 @@ class OpenAIClientTests(unittest.TestCase):
 
     def test_incomplete_and_invalid_outputs_are_retryable(self):
         for response in (SimpleNamespace(status="incomplete", output_text="half"), SimpleNamespace(status="completed", output_text="not JSON")):
-            with self.subTest(response=response), patch.object(ai, "get_client", return_value=SimpleNamespace(
-                    responses=SimpleNamespace(create=Mock(return_value=response)))), patch.object(ai, "_record_ai"), self.assertRaises(https_fn.HttpsError):
+            with self.subTest(response=response), patch.object(ai, "get_client", return_value=fake_client(Mock(return_value=response))), \
+                    patch.object(ai, "_record_ai"), patch.object(budget, "reserve", return_value=None), \
+                    ai.ai_user_scope("fixture"), self.assertRaises(https_fn.HttpsError):
                 ai.respond([], schema={"type": "object"})
 
     def test_mock_guard_rejects_production_even_with_explicit_switch(self):
@@ -105,6 +117,40 @@ class OpenAIClientTests(unittest.TestCase):
         self.assertIn("notify_signup_request", endpoints)
         self.assertIn("usage_cleanup", endpoints)
         self.assertTrue(all(identity == "{{ params.AI_RUNTIME_SERVICE_ACCOUNT }}" for identity in endpoints.values()), endpoints)
+
+
+class WeeklyBudgetTests(unittest.TestCase):
+    def setUp(self):
+        self.store = Store()
+        for replacement in (patch.object(budget.fs, "client", return_value=self.store),
+                            patch.object(budget.fs, "transactional", lambda fn: fn),
+                            patch.object(ai, "_record_ai")):
+            replacement.start()
+            self.addCleanup(replacement.stop)
+
+    def test_in_flight_reservations_limit_one_user_and_settlement_refunds_once(self):
+        first = budget.reserve("one", budget.WEEKLY_LIMIT - 1)
+        with self.assertRaises(https_fn.HttpsError) as error:
+            budget.reserve("one", 2)
+        self.assertEqual(error.exception.details, {"reason": "AI_WEEKLY_BUDGET"})
+        budget.reserve("two", budget.WEEKLY_LIMIT)
+        budget.settle(first, 10)
+        budget.settle(first, 10)
+        self.assertEqual(self.store.data["ai_weekly_budgets/one"]["charged"], 10)
+        self.assertEqual(self.store.data["ai_weekly_budgets/two"]["charged"], budget.WEEKLY_LIMIT)
+
+    def test_budget_stops_generation_after_token_count_and_restarts_monday(self):
+        monday = datetime(2026, 12, 7, 6, tzinfo=timezone.utc)
+        budget.reserve("fixture", budget.WEEKLY_LIMIT)
+        client = fake_client(Mock())
+        with ai.ai_user_scope("fixture"), patch.object(ai, "get_client", return_value=client), \
+                self.assertRaises(https_fn.HttpsError) as error:
+            ai.respond([])
+        self.assertEqual(error.exception.details, {"reason": "AI_WEEKLY_BUDGET"})
+        client.responses.create.assert_not_called()
+        budget.reserve("monday-fixture", budget.WEEKLY_LIMIT, now=monday-timedelta(seconds=1))
+        budget.reserve("monday-fixture", 1, now=monday)
+        self.assertEqual(self.store.data["ai_weekly_budgets/monday-fixture"]["charged"], 1)
 
 
 if __name__ == "__main__":

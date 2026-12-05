@@ -8,6 +8,8 @@ React 19 · TypeScript · MUI 7 · Firebase · Python 3.12 · LangGraph · OpenA
 
 The features below describe the current source. Deployment evidence is recorded in the [production release notes](docs/PRODUCTION_SETUP_STATUS.md) and [QA release notes](docs/QA_SETUP_STATUS.md).
 
+The project source requires written permission to reuse. See the [license](LICENSE.md).
+
 ## The experience
 
 The app has four main destinations, with your profile and sign-out accessible on every device:
@@ -42,11 +44,13 @@ Measurement records preserve individual readings, units and source evidence, inc
 
 The coach uses your profile, logs, confirmed measurements and completed workouts. **Coach memory** lets you review and forget saved goals, preferences and constraints. **New chat** starts a fresh conversation while keeping saved conversations and personal memory. Weekly reports focus on consistency, comparable exercise-level progress and a practical next session.
 
+Paid AI requests share a US$5 budget per account, renewed on Monday at midnight in Costa Rica.
+
 Nutrition remains available through meal logs, meal photo estimation, uploaded meal plans and daily calorie/protein summaries. Photo estimates are reviewed by the user before logging.
 
 ### Invitations and owner analytics
 
-Approved participants can sign in on any device with their username and a server-generated 12-digit PIN. An authenticated owner must reset legacy PINs from **People** on the existing profile. Verify the participant’s identity before sharing the new PIN over a private channel. This preserves the account UID and its history. Owners can reset a PIN even while sign-in is locked.
+Approved participants can sign in on any device with their username and a current PIN or password. A legacy PIN continues to work on its previously activated device, where the participant can generate a new PIN in their profile. An authenticated owner can also reset a legacy PIN from **People**, including while sign-in is locked. Resetting a PIN keeps the account and its history.
 
 PIN verification is limited by username to five failures per 15-minute window and 15 failures in a rolling 24-hour window. The PIN is shown only when generated.
 
