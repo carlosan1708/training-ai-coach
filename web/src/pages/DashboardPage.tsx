@@ -247,7 +247,7 @@ export default function DashboardPage() {
       {uid && nextRoutine && <WeeklyProgressionCard uid={uid} routine={nextRoutine} today={today}
         report={weeklyReport && weeklyReport.uid === uid ? weeklyReport.report : null} />}
       {uid && <WorkoutPointsCard key={uid} total={points?.uid === uid ? points.total : undefined}
-        defaultId={defaultAvatarId(profile?.age)} avatarControls={avatarControls} />}
+        defaultId={defaultAvatarId(profile?.age)} avatarPreference={avatarControls.preference} />}
       <Button fullWidth variant="text" sx={{ minHeight: 48 }} onClick={() => navigate('/log')}>{t('dashboard.logToday')}</Button>
       <Box component="details" onToggle={event => setDetailsOpen(event.currentTarget.open)}>
         <Typography component="summary" sx={{ minHeight: 48, py: 1.5, cursor: 'pointer' }}>{t('redesign.today.moreOptions')}</Typography>

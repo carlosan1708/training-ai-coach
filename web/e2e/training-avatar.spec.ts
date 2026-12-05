@@ -8,6 +8,13 @@ const savedAvatar = (page: Page) => page.evaluate(() =>
   JSON.parse(localStorage.getItem('tac_demo_training_avatar:demo-user')
     ?? JSON.stringify(JSON.parse(localStorage.getItem('tac_demo_db')!).profile.training_avatar ?? null)));
 
+const avatarSelector = (page: Page) => page.getByRole('combobox', { name: 'Training avatar' });
+
+async function openProfile(page: Page) {
+  await page.getByRole('button', { name: 'Your account', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Your profile', exact: true }).click();
+}
+
 test('Your profile changes the avatar without saving the form and Today uses the same preference', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-04T17:00:00Z') });
   await enterDemo(page);
@@ -21,9 +28,8 @@ test('Your profile changes the avatar without saving the form and Today uses the
     return form;
   });
   await page.reload();
-  await page.getByRole('button', { name: 'Your account', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Your profile', exact: true }).click();
-  const selector = page.getByRole('combobox', { name: 'Training avatar' });
+  await openProfile(page);
+  const selector = avatarSelector(page);
   await expect(selector).toHaveValue('hombre-55-69');
   await expect(selector.locator('option:not(:disabled)')).toHaveCount(8);
   await selector.focus();
@@ -48,21 +54,22 @@ test('Your profile changes the avatar without saving the form and Today uses the
   const card = page.getByRole('region', { name: 'Your points', exact: true });
   await expect(card.getByRole('img')).toHaveAccessibleName('Woman, 70+, level 7');
   await page.reload();
-  await expect(card.getByRole('combobox', { name: 'Training avatar' })).toHaveValue('mujer-70-mas');
+  await expect(card.getByRole('img')).toHaveAccessibleName('Woman, 70+, level 7');
+  await expect(avatarSelector(page)).toHaveCount(0);
   await page.getByText('More options', { exact: true }).click();
   await page.getByRole('button', { name: 'Regenerate', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Weekly avatar suggestion' }).getByRole('img'))
     .toHaveAccessibleName('Woman, 70+, level 7');
-  await page.getByRole('button', { name: 'Your account', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Your profile', exact: true }).click();
+  await openProfile(page);
   await expect(selector).toHaveValue('mujer-70-mas');
   await expect(name).toHaveValue('Alex Avatar Draft');
 });
 
-test('the dashboard selector opens all eight original sheets and keeps the identity on reload', async ({ page }) => {
+test('the profile selector opens all eight original sheets and keeps the identity on reload', async ({ page }) => {
   await enterDemo(page);
-  const card = page.getByRole('region', { name: 'Your points', exact: true });
-  const selector = card.getByRole('combobox', { name: 'Training avatar' });
+  await openProfile(page);
+  const selector = avatarSelector(page);
+  const image = page.getByRole('img', { name: /, level \d+$/ });
   await expect(selector).toBeEnabled();
   await selector.focus();
   await expect(selector).toBeFocused();
@@ -70,7 +77,6 @@ test('the dashboard selector opens all eight original sheets and keeps the ident
     for (const band of ['20-34', '35-54', '55-69', '70-mas']) {
       const id = `${style}-${band}`;
       await selector.selectOption(id);
-      const image = card.getByRole('img');
       await expect(image).toHaveAttribute('src', `/avatars/${id}.jpg`);
       await expect.poll(() => image.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight]))
         .toEqual([1983, 793]);
@@ -79,7 +85,7 @@ test('the dashboard selector opens all eight original sheets and keeps the ident
   }
   await page.reload();
   await expect(selector).toHaveValue('mujer-70-mas');
-  await expect(card.getByRole('img')).toHaveAccessibleName(/Woman, 70\+, level/);
+  await expect(image).toHaveAccessibleName(/Woman, 70\+, level/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 
@@ -115,8 +121,11 @@ test('the offline weekly report previews compatible readings and only changes th
   await disclosure.click();
   await expect(report.getByRole('status')).toHaveText('Current avatar kept.');
 
-  await page.getByRole('combobox', { name: 'Training avatar' }).selectOption('mujer-20-34');
+  await openProfile(page);
+  await avatarSelector(page).selectOption('mujer-20-34');
   await expect.poll(() => savedAvatar(page)).toMatchObject({ avatar_id: 'mujer-20-34' });
+  await page.getByRole('button', { name: 'Today', exact: true }).click();
+  await disclosure.click();
   await expect(report.getByRole('button', { name: 'Regenerate avatar suggestion' })).toBeVisible();
 
   await page.evaluate(() => {
@@ -148,7 +157,7 @@ test('the offline weekly report previews compatible readings and only changes th
   await expect(card.getByText('Avatar level 6')).toBeVisible();
   await page.reload();
   await expect(card.getByText('Avatar level 6')).toBeVisible();
-  await expect(card.getByRole('combobox')).toHaveValue('mujer-20-34');
+  await expect(card.getByRole('img')).toHaveAccessibleName('Woman, 20–34, level 6');
   const reportId = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!).weekly_reports[0].id);
   expect(await savedAvatar(page)).toMatchObject({ avatar_id: 'mujer-20-34', level: 6,
     accepted_through: '2026-12-04', applied_report_id: reportId });
@@ -201,12 +210,14 @@ test('a same-day report in a stale tab cannot overwrite the first acceptance', a
   await expect(second.getByRole('button', { name: 'Regenerate avatar suggestion' })).toBeEnabled();
   expect(await savedAvatar(otherTab)).toEqual(accepted);
 
-  await otherTab.getByRole('combobox', { name: 'Training avatar' }).selectOption('mujer-70-mas');
+  await openProfile(otherTab);
+  await avatarSelector(otherTab).selectOption('mujer-70-mas');
   await expect.poll(() => savedAvatar(otherTab)).toMatchObject({
     avatar_id: 'mujer-70-mas', level: accepted.level, accepted_through: '2026-12-04',
   });
   await otherTab.reload();
-  await expect(otherTab.getByRole('combobox', { name: 'Training avatar' })).toHaveValue('mujer-70-mas');
+  await expect(avatarSelector(otherTab)).toHaveValue('mujer-70-mas');
+  await otherTab.getByRole('button', { name: 'Today', exact: true }).click();
   await expect(otherTab.getByRole('region', { name: 'Your points', exact: true })
     .getByText(`Avatar level ${accepted.level}`)).toBeVisible();
 });
@@ -353,7 +364,8 @@ test('a workout saved in another tab obsoletes the same character suggestion at 
 test('workout and chat writes in another tab preserve the avatar in both save orders', async ({ page, context }) => {
   await seedThreshold(page);
   await page.reload();
-  const avatar = page.getByRole('combobox', { name: 'Training avatar' });
+  await openProfile(page);
+  const avatar = avatarSelector(page);
   const other = await context.newPage();
   await other.clock.install({ time: crossingDate });
 
@@ -406,14 +418,15 @@ test('demo without Web Locks saves a choice and rejects a stale Apply across tab
   const other = await context.newPage();
   await other.clock.install({ time: crossingDate });
   await other.goto('/dashboard');
-  const selector = (tab: Page) => tab.getByRole('combobox', { name: 'Training avatar' });
-  await expect(selector(page)).toHaveValue('');
-  await selector(page).selectOption('mujer-70-mas');
-  await expect(selector(other)).toHaveValue('mujer-70-mas');
+  await Promise.all([openProfile(page), openProfile(other)]);
+  await expect(avatarSelector(page)).toHaveValue('');
+  await avatarSelector(page).selectOption('mujer-70-mas');
+  await expect(avatarSelector(other)).toHaveValue('mujer-70-mas');
   await page.reload();
-  await expect(selector(page)).toHaveValue('mujer-70-mas');
+  await expect(avatarSelector(page)).toHaveValue('mujer-70-mas');
 
   for (const tab of [page, other]) {
+    await tab.getByRole('button', { name: 'Today', exact: true }).click();
     await tab.getByText('More options', { exact: true }).click();
     await tab.getByRole('button', { name: 'Regenerate', exact: true }).click();
     await expect(tab.getByRole('button', { name: 'Apply', exact: true })).toBeEnabled();
@@ -431,7 +444,8 @@ test('demo without Web Locks saves a choice and rejects a stale Apply across tab
     .toHaveText('Regenerate the report to apply an avatar suggestion.');
   expect(await savedAvatar(other)).toEqual(accepted);
   await other.reload();
-  await expect(selector(other)).toHaveValue('mujer-70-mas');
+  await expect(other.getByRole('region', { name: 'Your points', exact: true }).getByRole('img'))
+    .toHaveAccessibleName(`Woman, 70+, level ${accepted.level}`);
   await other.getByText('More options', { exact: true }).click();
   await expect(other.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
 });
@@ -511,7 +525,7 @@ test('Firebase Today updates across a remote points threshold and can apply the 
 test('Firebase QA shows avatars and keeps weekly report regeneration manual', async ({ page }) => {
   await firebaseDashboard(page, 'qa');
   await expect(page.getByText('Saved synthetic report', { exact: true })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Training avatar' })).toBeEnabled();
+  await expect(avatarSelector(page)).toHaveCount(0);
   const suggestion = page.getByRole('region', { name: 'Weekly avatar suggestion' });
   await expect(suggestion.getByRole('img', { name: 'Man, 35–54, level 1' })).toBeVisible();
   await expect(page.getByText('QA reports run only when you ask.', { exact: false })).toBeVisible();

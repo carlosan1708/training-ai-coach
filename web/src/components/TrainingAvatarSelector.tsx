@@ -5,11 +5,10 @@ import { avatarCatalog, effectiveAvatarLevel, isAvatarId, type AvatarId } from '
 import TrainingAvatar from './dashboard/TrainingAvatar';
 import type { AvatarControls } from '../hooks/useTrainingAvatar';
 
-export default function TrainingAvatarSelector({ total, defaultId, avatarControls, stacked = false }: {
+export default function TrainingAvatarSelector({ total, defaultId, avatarControls }: {
   total: number | null | undefined;
   defaultId: AvatarId;
   avatarControls: AvatarControls;
-  stacked?: boolean;
 }) {
   const { t } = useTranslation();
   const selectorId = useId();
@@ -25,8 +24,7 @@ export default function TrainingAvatarSelector({ total, defaultId, avatarControl
   };
 
   return <Stack spacing={1}>
-    <Stack direction={stacked ? 'column' : { xs: 'column', sm: 'row' }} spacing={2}
-      alignItems={stacked ? 'stretch' : { xs: 'stretch', sm: 'center' }}>
+    <Stack spacing={2}>
       <TrainingAvatar avatar_id={avatarId} level={avatarLevel} />
       <Stack spacing={1} sx={{ flex: 1, minWidth: 0 }}>
         <Typography fontWeight={600}>{t('trainingAvatar.level', { level: avatarLevel })}</Typography>

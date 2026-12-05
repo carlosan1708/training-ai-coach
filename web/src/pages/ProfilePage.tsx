@@ -111,7 +111,7 @@ export default function ProfilePage() {
             <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere', mt: 0.5 }}>{currentUser?.email}</Typography>
             {uid && <Box sx={{ mt: 3 }}>
               <TrainingAvatarSelector key={uid} total={points?.uid === uid ? points.total : undefined}
-                defaultId={defaultAvatarId(profile?.age)} avatarControls={avatarControls} stacked />
+                defaultId={defaultAvatarId(profile?.age)} avatarControls={avatarControls} />
             </Box>}
             {username && <Stack spacing={1} sx={{ mt: 2 }}>
               <Typography>{t('access.pin.accountUsername', { username })}</Typography>
