@@ -58,6 +58,7 @@ export default function DashboardPage() {
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
     let revision = 0;
+    let livePointsFailed = false;
     const current = () => !cancelled && useAuthStore.getState().currentUser?.uid === uid;
     const refresh = async () => {
       const request = ++revision;
@@ -78,29 +79,25 @@ export default function DashboardPage() {
       if (!demo) {
         let sessions: WorkoutSession[] | undefined;
         let routines: Routine[] | undefined;
-        let failed = false;
+        let routinesFailed = false;
         const publishActivity = () => {
-          if (current() && sessions && routines) setActivity({ uid, sessions, routines, failed });
+          if (current() && sessions && routines) {
+            setActivity({ uid, sessions, routines, failed: routinesFailed || livePointsFailed });
+          }
         };
-        unsubscribe = subscribeToWorkoutPoints(uid, (latest, total) => {
+        unsubscribe = subscribeToWorkoutPoints(uid, (latest, total, failed) => {
           if (!current()) return;
           revision++;
           sessions = latest;
+          livePointsFailed = failed;
           setPoints({ uid, total });
-          publishActivity();
-        }, () => {
-          if (!current()) return;
-          revision++;
-          failed = true;
-          sessions ??= [];
-          setPoints({ uid, total: null });
           publishActivity();
         });
         try {
           routines = await getRoutines(uid);
         } catch {
           routines = [];
-          failed = true;
+          routinesFailed = true;
         }
         publishActivity();
         return;

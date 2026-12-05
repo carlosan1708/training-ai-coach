@@ -436,24 +436,26 @@ test('demo without Web Locks saves a choice and rejects a stale Apply across tab
   await expect(other.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
 });
 
-async function firebaseDashboard(page: Page, environment: 'production' | 'qa') {
+async function firebaseDashboard(page: Page, environment: 'production' | 'qa', search = '') {
   await page.clock.install({ time: crossingDate });
   const origin = new URL(test.info().project.use.baseURL!).origin;
   await page.route('**/src/firebase/config.ts', route => route.fulfill({ contentType: 'application/javascript',
-    body: `export const appEnvironment = "${environment}"; export const db = {}, functions = {}, storage = {};` }));
+    body: `export const appEnvironment = "${environment}", isQaAuthenticationEnabled = false;
+      export const auth = {}, db = {}, functions = {}, storage = {};` }));
   await page.route(url => url.pathname.endsWith('/firebase_firestore.js') && !url.searchParams.has('actual'), route => {
     const actual = new URL(route.request().url());
     actual.searchParams.set('actual', '1');
     return route.fulfill({ contentType: 'application/javascript', body: `
       export * from ${JSON.stringify(actual.href)};
       export {
-        collection, doc, getDoc, getDocs, getDocs as getDocsFromServer, onSnapshot,
+        collection, doc, getDoc, getDocs, getDocsFromServer, onSnapshot,
         query, where, orderBy, limit, startAfter, documentId
       } from '/e2e/fixtures/avatar-firestore.ts';
     ` });
   });
   await page.route('**/src/firebase/callables.ts', route => route.fulfill({ contentType: 'application/javascript',
-    body: `export { generateWeeklyReportFn } from '/e2e/fixtures/avatar-firestore.ts';` }));
+    body: `export { generateWeeklyReportFn } from '/e2e/fixtures/avatar-firestore.ts';
+      export async function substituteExerciseFn() { throw new Error('Unexpected exercise substitution'); }` }));
   await page.route('**/src/firebase/measurements.ts', route => route.fulfill({ contentType: 'application/javascript',
     body: 'export async function getMeasurementWorkspace() { return { entries: [] }; }' }));
   await page.route(url => url.pathname.endsWith('/firebase_functions.js'), route => route.fulfill({
@@ -465,7 +467,7 @@ async function firebaseDashboard(page: Page, environment: 'production' | 'qa') {
       };
     `,
   }));
-  await page.route('**/__avatar-dashboard', route => route.fulfill({ contentType: 'text/html', body: `
+  await page.route(url => url.origin === origin && url.pathname === '/__avatar-dashboard', route => route.fulfill({ contentType: 'text/html', body: `
     <html><body><div id="root"></div><script type="module">
     import RefreshRuntime from '/@react-refresh';
     RefreshRuntime.injectIntoGlobalHook(window);
@@ -475,7 +477,7 @@ async function firebaseDashboard(page: Page, environment: 'production' | 'qa') {
     await import('/e2e/fixtures/avatar-dashboard.tsx');
     </script></body></html>` }));
   await page.route(url => url.origin !== origin, route => route.abort('blockedbyclient'));
-  await page.goto('/__avatar-dashboard');
+  await page.goto('/__avatar-dashboard' + search);
   await page.getByText('More options', { exact: true }).click();
 }
 
@@ -516,3 +518,56 @@ test('Firebase QA shows avatars and keeps weekly report regeneration manual', as
   await expect(page.getByText('Regenerated synthetic report', { exact: true })).toBeVisible();
   await expect(suggestion.getByRole('button', { name: 'Apply', exact: true })).toBeEnabled();
 });
+
+const pointsUnavailable = (page: Page) => page.getByRole('region', { name: 'Your points', exact: true })
+  .getByText("We couldn't load your points.", { exact: true });
+
+test('Firebase Today can resume a draft delivered after the first history listener fails', async ({ page }) => {
+  await firebaseDashboard(page, 'production', '?initialFailure=history');
+  await expect(pointsUnavailable(page)).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('publish-active-draft')));
+  await expect(page.getByRole('heading', { name: 'Synthetic draft', exact: true })).toBeVisible();
+  await expect(pointsUnavailable(page)).toBeVisible();
+  await page.getByRole('button', { name: 'Continue workout', exact: true }).click();
+  await expect(page).toHaveURL(/\/routines\/synthetic-plan\/session\/resumable-draft$/);
+  await expect(page.getByRole('button', { name: 'Synthetic press', exact: true })).toBeVisible();
+});
+
+test('Firebase Today shows recent history after the initial draft listener fails', async ({ page }) => {
+  await firebaseDashboard(page, 'production', '?initialFailure=active');
+  await expect(pointsUnavailable(page)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Recently completed plan', exact: true })).toBeVisible();
+});
+
+test('Firebase Today keeps both recent activity feeds after an archive listener fails', async ({ page }) => {
+  await firebaseDashboard(page, 'production', '?archiveFailure');
+  await expect(page.getByText('95 points', { exact: true })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('fail-archived-history')));
+  await expect(pointsUnavailable(page)).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('publish-recent-workout')));
+  await expect(page.getByRole('heading', { name: 'Recently completed plan', exact: true })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('publish-active-draft')));
+  await expect(page.getByRole('button', { name: 'Continue workout', exact: true })).toBeEnabled();
+  await expect(pointsUnavailable(page)).toBeVisible();
+});
+
+for (const mode of ['automatic', 'manual QA'] as const) {
+  test(`Firebase ${mode} shows the generated report when the points refresh fails`, async ({ page }) => {
+    const manual = mode === 'manual QA';
+    await firebaseDashboard(page, manual ? 'qa' : 'production', '?staleReport&failPointsRefresh');
+    const regenerate = page.getByRole('button', { name: 'Regenerate', exact: true });
+    if (manual) {
+      await expect(page.getByText('Saved synthetic report', { exact: true })).toBeVisible();
+      await expect(page.getByText('95 points', { exact: true })).toBeVisible();
+      expect(await page.locator('body').getAttribute('data-report-generations')).toBeNull();
+      await regenerate.click();
+    }
+    await expect(page.locator('body')).toHaveAttribute('data-points-refresh-failed', 'true');
+    await expect(regenerate).toBeEnabled();
+    await expect(page.getByText('Regenerated synthetic report', { exact: true })).toBeVisible();
+    await expect(pointsUnavailable(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+    await expect(page.getByText('Could not generate the report. Please try again.', { exact: true })).toHaveCount(0);
+    await expect(page.locator('body')).toHaveAttribute('data-report-generations', '1');
+  });
+}

@@ -66,8 +66,10 @@ export default function WeeklyReportCard({ onReport, avatarControls, avatarPoint
       if (hasAvatarControls) await waitForWorkoutAutosaves(uid);
       if (!isActiveAccount()) return;
       const result = await generateWeeklyReportFn({});
-      if (hasAvatarControls && isActiveAccount()) await refreshAvatarPoints?.();
-      if (isActiveAccount()) setReport(result.data.report);
+      if (!isActiveAccount()) return;
+      setReport(result.data.report);
+      // The dashboard invalidates its points total if the refresh fails.
+      if (hasAvatarControls) await refreshAvatarPoints?.().catch(() => {});
     } catch (failure) {
       if (isActiveAccount()) setError(t(isQaAiPaused(failure) ? 'redesign.qa.aiPaused' : 'report.error'));
     } finally {
@@ -116,8 +118,9 @@ export default function WeeklyReportCard({ onReport, avatarControls, avatarPoint
         if (hasAvatarControls) await waitForWorkoutAutosaves(uid);
         if (!active()) return;
         const result = await generateWeeklyReportFn({});
-        if (hasAvatarControls && active()) await refreshAvatarPoints?.();
-        if (active()) setReport(result.data.report);
+        if (!active()) return;
+        setReport(result.data.report);
+        if (hasAvatarControls) await refreshAvatarPoints?.().catch(() => {});
       } catch (failure) {
         if (active()) setError(t(isQaAiPaused(failure) ? 'redesign.qa.aiPaused' : 'report.error'));
       } finally {

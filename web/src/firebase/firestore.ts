@@ -532,18 +532,22 @@ export const getWorkoutPoints = async (uid: string, options?: {
 
 /** Watch bounded history pages and an independent query for all active drafts. */
 export const subscribeToWorkoutPoints = (uid: string,
-  onUpdate: (sessions: WorkoutSession[], points: number | null) => void,
-  onError: () => void,
+  onUpdate: (sessions: WorkoutSession[], points: number | null, failed: boolean) => void,
 ): Unsubscribe => {
-  type Page = { data?: ReturnType<typeof toWorkoutSessionsPage>; stop: Unsubscribe };
+  type Page = { data?: ReturnType<typeof toWorkoutSessionsPage>; stop: Unsubscribe; failed?: boolean };
   const pages: Page[] = [];
   let active: WorkoutSession[] | undefined;
+  let activeFailed = false;
   let closed = false;
   const stopActive = onSnapshot(activeWorkoutSessionsQuery(uid), snap => {
     if (closed) return;
     active = workoutSessionsFromDocs(snap.docs);
     publish();
-  }, fail);
+  }, () => {
+    if (closed) return;
+    activeFailed = true;
+    publish();
+  });
 
   function stop() {
     closed = true;
@@ -551,18 +555,15 @@ export const subscribeToWorkoutPoints = (uid: string,
     for (const page of pages.splice(0)) page.stop();
   }
 
-  function fail() {
-    if (closed) return;
-    stop();
-    onError();
-  }
-
   function publish() {
-    const first = pages[0]?.data;
-    if (!first || !active) return;
-    const recent = uniqueWorkoutSessions(first.sessions, active);
-    if (pages.some(page => !page.data)) {
-      onUpdate([...recent.values()], null);
+    const firstPage = pages[0];
+    const first = firstPage?.data;
+    // Wait for both initial results before offering to start or resume a workout.
+    if ((!first && !firstPage?.failed) || (!active && !activeFailed)) return;
+    const recent = uniqueWorkoutSessions(first?.sessions ?? [], active ?? []);
+    const failed = activeFailed || pages.some(page => page.failed);
+    if (failed || !first || !active || pages.some(page => !page.data)) {
+      onUpdate([...recent.values()], null, failed);
       return;
     }
     const all = new Map(recent);
@@ -571,7 +572,7 @@ export const subscribeToWorkoutPoints = (uid: string,
         if (!all.has(session.id)) all.set(session.id, session);
       }
     }
-    onUpdate([...recent.values()], sumWorkoutPoints(all.values()));
+    onUpdate([...recent.values()], sumWorkoutPoints(all.values()), false);
   }
 
   function watchPage(index: number, before?: RoutineSessionsCursor) {
@@ -588,7 +589,12 @@ export const subscribeToWorkoutPoints = (uid: string,
         if (next) watchPage(index + 1, next);
       }
       publish();
-    }, () => { if (pages[index] === page) fail(); });
+    }, () => {
+      if (closed || pages[index] !== page) return;
+      page.failed = true;
+      for (const later of pages.splice(index + 1)) later.stop();
+      publish();
+    });
   }
 
   watchPage(0);

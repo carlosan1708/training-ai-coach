@@ -5,6 +5,17 @@ type Fields = Record<string, unknown>;
 type Row = { id: string; fields: Fields };
 type Constraint = { kind: string; args: unknown[] };
 type Query = { path: string[]; constraints: Constraint[] };
+const options = new URLSearchParams(window.location.search);
+const initialFailure = options.get('initialFailure');
+const archiveFailure = options.has('archiveFailure');
+const queryKind = ({ path, constraints }: Query) => path.at(-1) !== 'workout_sessions' ? 'other'
+  : constraints.some(item => item.kind === 'where') ? 'active'
+  : constraints.some(item => item.kind === 'startAfter') ? 'archive' : 'history';
+
+const routines: Row[] = [
+  { id: 'synthetic-plan', fields: { name: 'Synthetic training plan', exercises: [] } },
+  { id: 'recent-plan', fields: { name: 'Recently completed plan', exercises: [] } },
+];
 
 export const collection = (_db: unknown, ...path: string[]): Query => ({ path, constraints: [] });
 export const doc = collection;
@@ -19,7 +30,8 @@ const exercise = (done: boolean) => ({ name: 'Synthetic press', target_sets: 1,
   sets: [{ done, reps: 10, weight_kg: 10 }] });
 const archive = { date: '2020-01-01', status: 'completed',
   exercises: Array.from({ length: 19 }, () => exercise(true)) };
-const draft = { date: '2026-12-04', status: 'active', exercises: [exercise(false)] };
+const draft = { routine_id: 'synthetic-plan', routine_name: 'Synthetic draft',
+  date: '2026-12-04', status: 'active', exercises: [exercise(false)] };
 const undatedDraft = { status: 'active', exercises: [exercise(false)] };
 const sessions: Row[] = [
   { id: 'archive', fields: archive },
@@ -31,6 +43,13 @@ const sessions: Row[] = [
   })),
   { id: 'undated-completed', fields: { status: 'completed', exercises: [exercise(true)] } },
 ];
+const sessionsForActivityTests = initialFailure || archiveFailure
+  ? sessions.filter(row => row.fields.status !== 'active') : sessions;
+const markRecentWorkout = () => {
+  const workout = sessionsForActivityTests.find(row => row.id === 'newer-099')!;
+  workout.fields.routine_id = 'recent-plan';
+};
+if (initialFailure === 'active') markRecentWorkout();
 
 const report = (id: string, level: number, headline: string) => ({
   id, week_start: '2026-11-28', week_end: '2026-12-04', headline, summary: 'Synthetic report.',
@@ -39,12 +58,14 @@ const report = (id: string, level: number, headline: string) => ({
   avatar_suggestion: { avatar_id: 'hombre-35-54', level },
 });
 let currentReport = report('saved', 1, 'Saved synthetic report');
-if (appEnvironment === 'qa') {
+if (appEnvironment === 'qa' || options.has('staleReport')) {
   currentReport.week_start = '2026-11-14';
   currentReport.week_end = '2026-11-20';
 }
+let generations = 0;
 const level = () => archive.exercises.length === 20 ? 2 : 1;
 export async function generateWeeklyReportFn() {
+  document.body.dataset.reportGenerations = String(++generations);
   currentReport = report('regenerated', level(), 'Regenerated synthetic report');
   return { data: { report: currentReport } };
 }
@@ -59,7 +80,8 @@ export async function apply(reportId: string) {
 const value = (row: Row, key: unknown) => key === '__id__' ? row.id : row.fields[String(key)];
 function snapshot({ path, constraints }: Query) {
   const list = path.at(-1);
-  let rows = list === 'workout_sessions' ? [...sessions]
+  let rows = list === 'workout_sessions' ? [...sessionsForActivityTests]
+    : list === 'routines' ? [...routines]
     : list === 'weekly_reports' ? [{ id: currentReport.id, fields: currentReport }] : [];
   if (constraints.find(item => item.kind === 'orderBy')?.args[0] === 'date') {
     rows = rows.filter(row => typeof row.fields.date === 'string').sort((a, b) =>
@@ -79,9 +101,21 @@ function snapshot({ path, constraints }: Query) {
 }
 
 export const getDocs = async (ref: Query) => snapshot(ref);
-export const getDoc = async () => ({ exists: () => false });
-const listeners = new Set<() => void>();
-export function onSnapshot(ref: Query, next: (data: ReturnType<typeof snapshot>) => void) {
+export const getDocsFromServer = async (ref: Query) => {
+  if (options.has('failPointsRefresh') && generations && queryKind(ref) === 'history') {
+    document.body.dataset.pointsRefreshFailed = 'true';
+    throw new Error('Synthetic points read failure');
+  }
+  return snapshot(ref);
+};
+export const getDoc = async ({ path }: Query) => {
+  const session = path.at(-2) === 'workout_sessions' && sessionsForActivityTests.find(row => row.id === path.at(-1));
+  return session ? { exists: () => true, id: session.id, data: () => structuredClone(session.fields) }
+    : { exists: () => false };
+};
+const listeners = new Map<() => void, { kind: string; fail: () => void }>();
+export function onSnapshot(ref: Query, next: (data: ReturnType<typeof snapshot>) => void,
+  error: (failure: Error) => void) {
   let previous: string | undefined;
   const notify = () => {
     const data = snapshot(ref);
@@ -91,19 +125,45 @@ export function onSnapshot(ref: Query, next: (data: ReturnType<typeof snapshot>)
       next(data);
     }
   };
-  listeners.add(notify);
-  queueMicrotask(() => { if (listeners.has(notify)) notify(); });
+  const kind = queryKind(ref);
+  const fail = () => {
+    listeners.delete(notify);
+    error(new Error('Synthetic subscription failure'));
+  };
+  listeners.set(notify, { kind, fail });
+  queueMicrotask(() => {
+    if (!listeners.has(notify)) return;
+    if (initialFailure === kind) fail();
+    else notify();
+  });
   return () => { listeners.delete(notify); };
 }
 
 window.addEventListener('complete-archived-exercise', () => {
   archive.exercises.push(exercise(true));
-  for (const notify of listeners) notify();
+  for (const notify of listeners.keys()) notify();
 });
 window.addEventListener('complete-draft-without-notification', () => {
   draft.exercises[0] = exercise(true);
 });
 window.addEventListener('complete-undated-draft', () => {
   undatedDraft.exercises[0] = exercise(true);
-  for (const notify of listeners) notify();
+  for (const notify of listeners.keys()) notify();
+});
+
+window.addEventListener('fail-archived-history', () => {
+  for (const listener of listeners.values()) {
+    if (listener.kind === 'archive') listener.fail();
+  }
+});
+window.addEventListener('publish-recent-workout', () => {
+  markRecentWorkout();
+  for (const notify of listeners.keys()) notify();
+});
+window.addEventListener('publish-active-draft', () => {
+  // The undated draft updates only the active query and leaves the history cursor intact.
+  sessionsForActivityTests.push({ id: 'resumable-draft', fields: { ...draft,
+    ...(archiveFailure ? { date: undefined } : {}),
+  } });
+  for (const notify of listeners.keys()) notify();
 });
