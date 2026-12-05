@@ -144,7 +144,7 @@ test('applying one report invalidates another with the same date and base', asyn
   await assert.rejects(() => apply(third));
 });
 
-test('Firebase sends only the saved report ID and the sheet transaction retains accepted metadata', async () => {
+test('Firebase applies by saved report ID and the sheet transaction retains accepted metadata', async () => {
   data.set('tac_demo_mode', '0');
   firestoreProfile = { age: 60, training_avatar: { avatar_id: 'hombre-55-69', level: 3 } };
   try {
@@ -152,7 +152,10 @@ test('Firebase sends only the saved report ID and the sheet transaction retains 
     const first = { reportId: 'valid-report' };
     const second = { reportId: 'stale-report' };
     await saveTrainingAvatar('synthetic', first);
-    assert.deepEqual(callableRequest, { name: 'apply_training_avatar', data: first });
+    assert.deepEqual(callableRequest, {
+      name: 'generate_weekly_report',
+      data: { action: 'apply_training_avatar', reportId: first.reportId },
+    });
     const accepted = structuredClone(firestoreProfile);
     await assert.rejects(() => saveTrainingAvatar('synthetic', second));
     assert.deepEqual(firestoreProfile, accepted);
