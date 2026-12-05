@@ -281,6 +281,26 @@ class WeeklyReportIntegrationTests(unittest.TestCase):
         self.assertEqual(saved["applied_report_id"], fresh["id"])
         self.assertEqual(db.docs[profile_path], {**before, "training_avatar": saved})
 
+    def test_partial_points_history_preserves_the_weekly_report_without_an_avatar_suggestion(self):
+        from google.api_core.exceptions import ServiceUnavailable
+
+        db = FakeDB()
+
+        def partial_history(*_):
+            yield Snapshot({"date": "2020-01-01", "exercises": []})
+            raise ServiceUnavailable("The next page could not be read")
+
+        def invoke(messages):
+            self.assertNotIn("Include avatar_suggestion", messages[0].content)
+            return SimpleNamespace(content=json.dumps(narrative()))
+
+        with patch.object(self.main, "_avatar_workout_history", partial_history), \
+                patch.object(self.main, "make_llm", return_value=SimpleNamespace(invoke=invoke)):
+            report = self.main._generate_weekly_report("synthetic", db, stats())
+        self.assertEqual(report["headline"], narrative()["headline"])
+        self.assertNotIn("avatar_suggestion", report)
+        self.assertNotIn("avatar_base_level", db.writes[0][1])
+
     def test_weekly_avatar_uses_compact_signals_in_the_existing_call_and_only_saves_report(self):
         from test_training_avatar import reading
 

@@ -524,6 +524,17 @@ test('Firebase QA shows avatars and keeps weekly report regeneration manual', as
 const pointsUnavailable = (page: Page) => page.getByRole('region', { name: 'Your points', exact: true })
   .getByText("We couldn't load your points.", { exact: true });
 
+test('Firebase waits for the server to confirm cached points before allowing an avatar suggestion', async ({ page }) => {
+  await firebaseDashboard(page, 'production', '?archiveFromCache');
+  await expect(page.getByText('Saved synthetic report', { exact: true })).toBeVisible();
+  const apply = page.getByRole('button', { name: 'Apply', exact: true });
+  await expect(apply).toBeDisabled();
+  await expect(page.getByText('95 points', { exact: true })).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event('confirm-archive-from-server')));
+  await expect(page.getByText('95 points', { exact: true })).toBeVisible();
+  await expect(apply).toBeEnabled();
+});
+
 test('Firebase Today can resume a draft delivered after the first history listener fails', async ({ page }) => {
   await firebaseDashboard(page, 'production', '?initialFailure=history');
   await expect(pointsUnavailable(page)).toBeVisible();
@@ -573,3 +584,14 @@ for (const mode of ['automatic', 'manual QA'] as const) {
     await expect(page.locator('body')).toHaveAttribute('data-report-generations', '1');
   });
 }
+
+test('Firebase keeps Apply disabled when a live total arrives during a failed report refresh', async ({ page }) => {
+  await firebaseDashboard(page, 'production', '?failPointsRefresh&publishDuringRefresh');
+  const regenerate = page.getByRole('button', { name: 'Regenerate', exact: true });
+  await expect(page.getByText('95 points', { exact: true })).toBeVisible();
+  await regenerate.click();
+  await expect(page.getByText('Regenerated synthetic report', { exact: true })).toBeVisible();
+  await expect(page.getByText('90 points', { exact: true })).toBeVisible();
+  await expect(regenerate).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+});

@@ -6,12 +6,13 @@ import { AvatarReportConflict, canApplyAvatarReport, isAvatarReportId, type Avat
 import type { WeeklyReport } from '../../types/report';
 import TrainingAvatar from './TrainingAvatar';
 
-export default function WeeklyAvatarSuggestion({ report, suggestion, points, decisionKey, controls, onRegenerate, generating }: {
+export default function WeeklyAvatarSuggestion({ report, suggestion, points, decisionKey, controls, onRegenerate, generating, awaitingPoints }: {
   report: WeeklyReport;
   suggestion: AvatarSuggestion;
   points?: number | null;
   onRegenerate: () => Promise<void>;
   generating: boolean;
+  awaitingPoints: boolean;
   decisionKey: string;
   controls: AvatarControls;
 }) {
@@ -39,7 +40,7 @@ export default function WeeklyAvatarSuggestion({ report, suggestion, points, dec
   };
 
   const applied = isAvatarReportId(report.id) && report.id === controls.preference?.applied_report_id;
-  const canApply = canApplyAvatarReport(report, controls.preference, points);
+  const canApply = !awaitingPoints && canApplyAvatarReport(report, controls.preference, points);
   const stale = !applied && (conflict || (!controls.busy && !canApply));
 
   return <Box component="section" aria-label={t('trainingAvatar.suggestion')}>

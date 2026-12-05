@@ -534,14 +534,17 @@ export const getWorkoutPoints = async (uid: string, options?: {
 export const subscribeToWorkoutPoints = (uid: string,
   onUpdate: (sessions: WorkoutSession[], points: number | null, failed: boolean) => void,
 ): Unsubscribe => {
-  type Page = { data?: ReturnType<typeof toWorkoutSessionsPage>; stop: Unsubscribe; failed?: boolean };
+  type Page = { data?: ReturnType<typeof toWorkoutSessionsPage>; stop: Unsubscribe; failed?: boolean; fromCache?: boolean };
   const pages: Page[] = [];
   let active: WorkoutSession[] | undefined;
   let activeFailed = false;
+  let activeFromCache = false;
   let closed = false;
-  const stopActive = onSnapshot(activeWorkoutSessionsQuery(uid), snap => {
+  const listen = { includeMetadataChanges: true };
+  const stopActive = onSnapshot(activeWorkoutSessionsQuery(uid), listen, snap => {
     if (closed) return;
     active = workoutSessionsFromDocs(snap.docs);
+    activeFromCache = snap.metadata.fromCache;
     publish();
   }, () => {
     if (closed) return;
@@ -562,7 +565,7 @@ export const subscribeToWorkoutPoints = (uid: string,
     if ((!first && !firstPage?.failed) || (!active && !activeFailed)) return;
     const recent = uniqueWorkoutSessions(first?.sessions ?? [], active ?? []);
     const failed = activeFailed || pages.some(page => page.failed);
-    if (failed || !first || !active || pages.some(page => !page.data)) {
+    if (failed || !first || !active || activeFromCache || pages.some(page => !page.data || page.fromCache)) {
       onUpdate([...recent.values()], null, failed);
       return;
     }
@@ -578,10 +581,11 @@ export const subscribeToWorkoutPoints = (uid: string,
   function watchPage(index: number, before?: RoutineSessionsCursor) {
     const page: Page = { stop: noop };
     pages.push(page);
-    page.stop = onSnapshot(workoutSessionsPageQuery(uid, before, WORKOUT_POINTS_PAGE_SIZE), snap => {
+    page.stop = onSnapshot(workoutSessionsPageQuery(uid, before, WORKOUT_POINTS_PAGE_SIZE), listen, snap => {
       if (closed || pages[index] !== page) return;
       const previous = page.data?.hasMore ? page.data.cursor : null;
       page.data = toWorkoutSessionsPage(workoutSessionsFromDocs(snap.docs), WORKOUT_POINTS_PAGE_SIZE);
+      page.fromCache = snap.metadata.fromCache;
       const next = page.data.hasMore ? page.data.cursor : null;
       if (previous?.date !== next?.date || previous?.id !== next?.id) {
         // Only cursor changes invalidate the later pages and their subscriptions.

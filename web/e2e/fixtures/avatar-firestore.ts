@@ -8,6 +8,7 @@ type Query = { path: string[]; constraints: Constraint[] };
 const options = new URLSearchParams(window.location.search);
 const initialFailure = options.get('initialFailure');
 const archiveFailure = options.has('archiveFailure');
+let archiveFromCache = options.has('archiveFromCache');
 const queryKind = ({ path, constraints }: Query) => path.at(-1) !== 'workout_sessions' ? 'other'
   : constraints.some(item => item.kind === 'where') ? 'active'
   : constraints.some(item => item.kind === 'startAfter') ? 'archive' : 'history';
@@ -104,6 +105,10 @@ export const getDocs = async (ref: Query) => snapshot(ref);
 export const getDocsFromServer = async (ref: Query) => {
   if (options.has('failPointsRefresh') && generations && queryKind(ref) === 'history') {
     document.body.dataset.pointsRefreshFailed = 'true';
+    if (options.has('publishDuringRefresh')) {
+      archive.exercises.pop();
+      for (const notify of listeners.keys()) notify();
+    }
     throw new Error('Synthetic points read failure');
   }
   return snapshot(ref);
@@ -114,21 +119,27 @@ export const getDoc = async ({ path }: Query) => {
     : { exists: () => false };
 };
 const listeners = new Map<() => void, { kind: string; fail: () => void }>();
-export function onSnapshot(ref: Query, next: (data: ReturnType<typeof snapshot>) => void,
-  error: (failure: Error) => void) {
+type SnapshotNext = (data: ReturnType<typeof snapshot>) => void;
+type SnapshotError = (failure: Error) => void;
+export function onSnapshot(ref: Query, settings: { includeMetadataChanges: boolean } | SnapshotNext,
+  callback?: SnapshotNext | SnapshotError, onError?: SnapshotError) {
+  const next = typeof settings === 'function' ? settings : callback as SnapshotNext;
+  const error = typeof settings === 'function' ? callback as SnapshotError | undefined : onError;
+  const kind = queryKind(ref);
   let previous: string | undefined;
   const notify = () => {
     const data = snapshot(ref);
-    const serialized = JSON.stringify(data.docs.map(doc => [doc.id, doc.data()]));
+    data.metadata.fromCache = archiveFromCache && kind === 'archive';
+    const metadata = typeof settings !== 'function' && settings.includeMetadataChanges ? data.metadata : undefined;
+    const serialized = JSON.stringify([data.docs.map(doc => [doc.id, doc.data()]), metadata]);
     if (serialized !== previous) {
       previous = serialized;
       next(data);
     }
   };
-  const kind = queryKind(ref);
   const fail = () => {
     listeners.delete(notify);
-    error(new Error('Synthetic subscription failure'));
+    error?.(new Error('Synthetic subscription failure'));
   };
   listeners.set(notify, { kind, fail });
   queueMicrotask(() => {
@@ -138,6 +149,11 @@ export function onSnapshot(ref: Query, next: (data: ReturnType<typeof snapshot>)
   });
   return () => { listeners.delete(notify); };
 }
+
+window.addEventListener('confirm-archive-from-server', () => {
+  archiveFromCache = false;
+  for (const notify of listeners.keys()) notify();
+});
 
 window.addEventListener('complete-archived-exercise', () => {
   archive.exercises.push(exercise(true));

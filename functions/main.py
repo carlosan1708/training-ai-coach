@@ -12,6 +12,7 @@ from uuid import uuid4
 import firebase_admin
 from firebase_admin import firestore as fs
 from firebase_functions import https_fn, firestore_fn, options
+from google.api_core.exceptions import GoogleAPIError
 from google.cloud.firestore_v1.base_query import FieldFilter
 from firebase_functions.params import StringParam
 from langchain_core.messages import HumanMessage, AIMessage
@@ -753,7 +754,13 @@ def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
 
     from lib.training_avatar import allowed_avatar_ids, avatar_base, avatar_options, avatar_points_level, avatar_suggestion, valid_avatar
     preference = profile.get("training_avatar")
-    points_level = 1 if valid_avatar(preference) else avatar_points_level(_avatar_workout_history(uid, db))
+    points_level = 1
+    if not valid_avatar(preference):
+        try:
+            points_level = avatar_points_level(_avatar_workout_history(uid, db))
+        except GoogleAPIError:
+            # A partial points history cannot provide a base for this suggestion.
+            points_level = None
     fallback_avatar, avatar_levels, avatar_signals = avatar_options(profile, stats.get("avatar_signals"), points_level)
     avatar_ids = allowed_avatar_ids(profile, fallback_avatar)
     report_stats = {key: value for key, value in stats.items() if key != "avatar_signals"}
@@ -766,7 +773,7 @@ def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
         "assign health meaning, or invent measurements or targets. "
         + json.dumps({"current": fallback_avatar, "allowed_ids": avatar_ids,
                       "allowed_levels": avatar_levels, "directions": avatar_signals})
-    ) if avatar_signals or len(avatar_ids) > 1 else ""
+    ) if points_level is not None and (avatar_signals or len(avatar_ids) > 1) else ""
 
     prompt = (
         "You are the user's strength & health coach writing their weekly report.\n\n"
@@ -816,13 +823,16 @@ def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
         **narrative,
         **({"workout_recap": short_recap, "workout_recap_language": language}
            if has_exercise_work and 0 < len(recap_words) <= 30 and len(short_recap) <= 200 else {}),
-        "avatar_suggestion": avatar_suggestion(
-            output.get("avatar_suggestion") if isinstance(output, dict) else None,
-            fallback_avatar, avatar_levels, avatar_ids),
-        "avatar_base": avatar_base(preference),
-        "avatar_base_level": fallback_avatar["level"],
         "stats": {k: v for k, v in report_stats.items() if k != "session_details"},
     }
+    if points_level is not None:
+        report.update({
+            "avatar_suggestion": avatar_suggestion(
+                output.get("avatar_suggestion") if isinstance(output, dict) else None,
+                fallback_avatar, avatar_levels, avatar_ids),
+            "avatar_base": avatar_base(preference),
+            "avatar_base_level": fallback_avatar["level"],
+        })
     db.collection(f"users/{uid}/weekly_reports").add(
         {**report, "created_at": fs.SERVER_TIMESTAMP}, document_id=report["id"]
     )

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Alert,
@@ -49,6 +49,7 @@ export default function WeeklyReportCard({ onReport, avatarControls, avatarPoint
   const { currentUser } = useAuthStore();
 
   const [report, setReport] = useState<WeeklyReport | null>(null);
+  const [reportAwaitingPoints, setReportAwaitingPoints] = useState<WeeklyReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState('');
@@ -58,6 +59,19 @@ export default function WeeklyReportCard({ onReport, avatarControls, avatarPoint
   const hasAvatarControls = !!avatarControls;
   const isActiveAccount = () => useAuthStore.getState().currentUser?.uid === uid;
 
+  const showGeneratedReport = useCallback(async (next: WeeklyReport, active: () => boolean) => {
+    if (!active()) return;
+    const refresh = hasAvatarControls ? refreshAvatarPoints : undefined;
+    setReportAwaitingPoints(refresh ? next : null);
+    setReport(next);
+    try {
+      await refresh?.();
+      if (active()) setReportAwaitingPoints(current => current === next ? null : current);
+    } catch {
+      // Keep the narrative visible while the suggestion awaits a verified refresh.
+    }
+  }, [hasAvatarControls, refreshAvatarPoints]);
+
   const generate = async () => {
     if (!uid) return;
     setGenerating(true);
@@ -66,10 +80,7 @@ export default function WeeklyReportCard({ onReport, avatarControls, avatarPoint
       if (hasAvatarControls) await waitForWorkoutAutosaves(uid);
       if (!isActiveAccount()) return;
       const result = await generateWeeklyReportFn({});
-      if (!isActiveAccount()) return;
-      setReport(result.data.report);
-      // The dashboard invalidates its points total if the refresh fails.
-      if (hasAvatarControls) await refreshAvatarPoints?.().catch(() => {});
+      await showGeneratedReport(result.data.report, isActiveAccount);
     } catch (failure) {
       if (isActiveAccount()) setError(t(isQaAiPaused(failure) ? 'redesign.qa.aiPaused' : 'report.error'));
     } finally {
@@ -118,9 +129,7 @@ export default function WeeklyReportCard({ onReport, avatarControls, avatarPoint
         if (hasAvatarControls) await waitForWorkoutAutosaves(uid);
         if (!active()) return;
         const result = await generateWeeklyReportFn({});
-        if (!active()) return;
-        setReport(result.data.report);
-        if (hasAvatarControls) await refreshAvatarPoints?.().catch(() => {});
+        await showGeneratedReport(result.data.report, active);
       } catch (failure) {
         if (active()) setError(t(isQaAiPaused(failure) ? 'redesign.qa.aiPaused' : 'report.error'));
       } finally {
@@ -128,7 +137,7 @@ export default function WeeklyReportCard({ onReport, avatarControls, avatarPoint
       }
     })();
     return () => { cancelled = true; };
-  }, [uid, t, manualQa, hasAvatarControls, refreshAvatarPoints]);
+  }, [uid, t, manualQa, hasAvatarControls, showGeneratedReport]);
 
   if (loading) return null;
 
@@ -245,7 +254,8 @@ export default function WeeklyReportCard({ onReport, avatarControls, avatarPoint
 
           {avatarControls && visibleSuggestion && decisionKey && <WeeklyAvatarSuggestion key={decisionKey}
             report={report} suggestion={suggestion} points={avatarPoints} decisionKey={decisionKey}
-            controls={avatarControls} onRegenerate={generate} generating={generating} />}
+            controls={avatarControls} onRegenerate={generate} generating={generating}
+            awaitingPoints={reportAwaitingPoints === report} />}
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>
       </CardContent>
