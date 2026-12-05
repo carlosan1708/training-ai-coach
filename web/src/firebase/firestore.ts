@@ -62,10 +62,10 @@ export const setProfile = async (uid: string, data: Partial<UserProfile>) => {
 export const saveTrainingAvatar = async (uid: string, change: AvatarChange) => {
   if (isDemoMode()) return demoDb.saveTrainingAvatar(uid, change);
   if (typeof change !== 'string') {
-    const apply = httpsCallable<{ reportId: string }, { preference: AvatarPreference }>(
-      functions, 'apply_training_avatar',
+    const apply = httpsCallable<{ action: 'apply_training_avatar'; reportId: string }, { preference: AvatarPreference }>(
+      functions, 'generate_weekly_report',
     );
-    return (await apply(change)).data.preference;
+    return (await apply({ action: 'apply_training_avatar', reportId: change.reportId })).data.preference;
   }
   const ref = doc(db, 'users', uid, 'profile', 'data');
   return runTransaction(db, async transaction => {

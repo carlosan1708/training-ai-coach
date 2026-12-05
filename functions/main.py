@@ -831,9 +831,17 @@ def _generate_weekly_report(uid: str, db, stats: dict | None = None) -> dict:
 
 @https_fn.on_call(memory=AI_MEMORY, service_account=AI_RUNTIME_SERVICE_ACCOUNT, timeout_sec=300)
 def generate_weekly_report(req: https_fn.CallableRequest) -> dict:
-    """Weekly report — the client calls this on login when the last report is stale."""
-    set_ai_user(require_approved(req))
-    return {"report": _generate_weekly_report(req.auth.uid, fs.client())}
+    """Generate a weekly report or apply a suggestion from a saved report."""
+    uid = require_approved(req)
+    data = req.data
+    if isinstance(data, dict) and data.get("action") == "apply_training_avatar":
+        report_id = data.get("reportId")
+        if not isinstance(report_id, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,64}", report_id):
+            raise https_fn.HttpsError(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "Invalid avatar report ID.")
+        return {"preference": _apply_training_avatar(uid, fs.client(), report_id)}
+
+    set_ai_user(uid)
+    return {"report": _generate_weekly_report(uid, fs.client())}
 
 
 def _apply_training_avatar(uid, db, report_id):
@@ -860,15 +868,6 @@ def _apply_training_avatar(uid, db, report_id):
         )
 
     return apply(db.transaction())
-
-
-@https_fn.on_call()
-def apply_training_avatar(req: https_fn.CallableRequest) -> dict:
-    uid = require_approved(req)
-    report_id = req.data.get("reportId") if isinstance(req.data, dict) else None
-    if not isinstance(report_id, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,64}", report_id):
-        raise https_fn.HttpsError(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "Invalid avatar report ID.")
-    return {"preference": _apply_training_avatar(uid, fs.client(), report_id)}
 
 
 # ─── analyze_meal_photo ───────────────────────────────────────────────────────

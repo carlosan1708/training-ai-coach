@@ -17,8 +17,7 @@ class FirebasePythonDiscoveryTests(unittest.TestCase):
         spec = discovery_manifest("training-coach-qa-20261017")
         validate_qa_manifest(spec)
         endpoints = spec["endpoints"]
-        self.assertEqual(len(endpoints), 36)
-        self.assertIn("callableTrigger", endpoints["apply_training_avatar"])
+        self.assertEqual(len(endpoints), 35)
         self.assertNotIn("usage_cleanup", endpoints)
         for name, value in endpoints.items():
             with self.subTest(endpoint=name):
@@ -37,7 +36,7 @@ class FirebasePythonDiscoveryTests(unittest.TestCase):
     def test_production_cli_discovery_retains_existing_scheduler_and_scaling_defaults(self):
         spec = discovery_manifest("ai-training-coach-6880b")
         endpoints = spec["endpoints"]
-        self.assertEqual(len(endpoints), 37)
+        self.assertEqual(len(endpoints), 36)
         self.assertIn("scheduleTrigger", endpoints["usage_cleanup"])
         for name, value in endpoints.items():
             with self.subTest(endpoint=name):

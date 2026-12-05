@@ -461,7 +461,9 @@ async function firebaseDashboard(page: Page, environment: 'production' | 'qa', s
   await page.route(url => url.pathname.endsWith('/firebase_functions.js'), route => route.fulfill({
     contentType: 'application/javascript', body: `
       export const httpsCallable = (_, name) => async data => {
-        if (name !== 'apply_training_avatar') throw new Error('Unexpected callable: ' + name);
+        if (name !== 'generate_weekly_report' || data.action !== 'apply_training_avatar') {
+          throw new Error('Unexpected callable action: ' + name + '/' + data.action);
+        }
         const { apply } = await import('/e2e/fixtures/avatar-firestore.ts');
         return apply(data.reportId);
       };

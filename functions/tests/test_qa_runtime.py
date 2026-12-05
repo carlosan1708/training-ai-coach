@@ -48,7 +48,7 @@ class QaRuntimeTests(unittest.TestCase):
         script = "import json,main; print(json.dumps({n:{'min':f.__firebase_endpoint__.minInstances,'max':f.__firebase_endpoint__.maxInstances,'concurrency':f.__firebase_endpoint__.concurrency} for n,f in vars(main).items() if hasattr(f,'__firebase_endpoint__')}))"
         result = subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).resolve().parents[1], env={**os.environ, **self.qa()}, capture_output=True, text=True, check=True, timeout=30)
         endpoints = json.loads(result.stdout.strip().splitlines()[-1])
-        self.assertEqual(len(endpoints), 36)
+        self.assertEqual(len(endpoints), 35)
         self.assertNotIn("usage_cleanup", endpoints)
         self.assertTrue(all(value == {"min": 0, "max": 1, "concurrency": 1} for value in endpoints.values()), endpoints)
 

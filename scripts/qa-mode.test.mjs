@@ -107,8 +107,8 @@ test('already-deleting QA function is awaited without a duplicate delete', async
 });
 
 test('function deployment preflight requires the real SDK-reviewed endpoint count, no schedule and exact caps', () => {
-  const expected = { projectId: config.projectId, endpoints: 36, minInstances: 0, maxInstances: 1, concurrency: 1, scheduledFunctions: 0 };
+  const expected = { projectId: config.projectId, endpoints: 35, minInstances: 0, maxInstances: 1, concurrency: 1, scheduledFunctions: 0 };
   const preflight = value => preflightQaManifest(config, { existsImpl: () => true, spawnImpl: () => ({ status: 0, stdout: JSON.stringify(value) }) });
   assert.deepEqual(preflight(expected), expected);
-  for (const change of [{ endpoints: 35 }, { endpoints: 37 }, { scheduledFunctions: 1 }, { maxInstances: 60 }, { projectId: 'other-qa-project' }]) assert.throws(() => preflight({ ...expected, ...change }));
+  for (const change of [{ endpoints: 36 }, { scheduledFunctions: 1 }, { maxInstances: 60 }, { projectId: 'other-qa-project' }]) assert.throws(() => preflight({ ...expected, ...change }));
 });

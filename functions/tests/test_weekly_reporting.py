@@ -4,6 +4,7 @@ import copy
 import json
 import unittest
 from datetime import date
+from inspect import unwrap
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -261,7 +262,21 @@ class WeeklyReportIntegrationTests(unittest.TestCase):
         with patch.object(self.main, "make_llm", return_value=model):
             fresh = self.main._generate_weekly_report(uid, db, stats())
         db.docs[f"users/{uid}/weekly_reports/{fresh['id']}"] = db.writes[-1][1]
-        saved = self.main._apply_training_avatar(uid, db, fresh["id"])
+        db.docs[f"user_status/{uid}"] = {"status": "approved"}
+        call = unwrap(self.main.generate_weekly_report)
+        request = SimpleNamespace(auth=SimpleNamespace(uid=uid), data={
+            "action": "apply_training_avatar", "reportId": fresh["id"],
+        })
+        with patch.object(self.main.fs, "client", return_value=db), \
+                patch.object(self.main, "_generate_weekly_report") as generate:
+            with self.assertRaises(HttpsError) as anonymous:
+                call(SimpleNamespace(auth=None, data=request.data))
+            self.assertEqual(anonymous.exception.code, FunctionsErrorCode.UNAUTHENTICATED)
+            with self.assertRaises(HttpsError) as unapproved:
+                call(SimpleNamespace(auth=SimpleNamespace(uid="unapproved"), data=request.data))
+            self.assertEqual(unapproved.exception.code, FunctionsErrorCode.PERMISSION_DENIED)
+            saved = call(request)["preference"]
+            generate.assert_not_called()
         self.assertEqual(saved["level"], 2)
         self.assertEqual(saved["applied_report_id"], fresh["id"])
         self.assertEqual(db.docs[profile_path], {**before, "training_avatar": saved})
