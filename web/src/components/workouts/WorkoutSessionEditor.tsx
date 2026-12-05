@@ -96,6 +96,9 @@ export default function WorkoutSessionEditor({ open, session, defaultUnit, savin
       value: { ...exercise.value, target_sets: exercise.value.sets.length + 1, sets: [...exercise.value.sets, {
         reps: exercise.value.sets.at(-1)?.reps ?? exercise.value.target_reps ?? 10,
         weight_kg: exercise.value.sets.at(-1)?.weight_kg ?? exercise.value.target_weight_kg ?? 0,
+        ...(exercise.value.target_duration_sec != null ? {
+          duration_sec: exercise.value.sets.at(-1)?.duration_sec || exercise.value.target_duration_sec,
+        } : {}),
         done: false,
       }] },
     } : exercise));
@@ -130,7 +133,8 @@ export default function WorkoutSessionEditor({ open, session, defaultUnit, savin
     else if (!exercises.length) failure = 'emptyWorkout';
     else if (exercises.some(({ value }) => !value.sets.length || value.sets.some(set =>
       !Number.isFinite(set.reps) || !Number.isInteger(set.reps) || set.reps < 0
-      || !Number.isFinite(set.weight_kg) || set.weight_kg < 0))) failure = 'invalidSets';
+      || !Number.isFinite(set.weight_kg) || set.weight_kg < 0
+      || (set.duration_sec != null && (!Number.isInteger(set.duration_sec) || set.duration_sec < (set.done ? 1 : 0)))))) failure = 'invalidSets';
     setValidationError(failure);
     if (failure) return;
     onSave({
@@ -191,17 +195,17 @@ export default function WorkoutSessionEditor({ open, session, defaultUnit, savin
               </Button>
             </Stack>
             <ExerciseAutocomplete label={t('sessionEditor.exerciseName')} value={exercise.name} disabled={saving} required
-              gifUrl={exercise.gif_url} images={exercise.images}
+              gifUrl={exercise.gif_url} images={exercise.images} libraryId={exercise.library_id}
               onChange={name => updateExercise(exerciseIndex, {
                 name, ...(name !== exercise.name ? { library_id: undefined, gif_url: undefined, images: undefined } : {}),
               })}
               onSelect={selected => updateExercise(exerciseIndex, {
                 name: selected.name, library_id: selected.id, images: [...selected.images], gif_url: undefined,
               })} />
-            <LoadBasisControl exercise={exercise} disabled={saving}
+            {exercise.target_duration_sec == null && <><LoadBasisControl exercise={exercise} disabled={saving}
               hint={session.status === 'active' ? t('loadBasis.activeChoiceHint') : undefined} onChange={basis =>
               updateExercise(exerciseIndex, classifyRecordedLoad(exercise, basis))} />
-            <LoadBasisGuidance exercise={exercise} />
+            <LoadBasisGuidance exercise={exercise} /></>}
             <TextField label={t('sessionEditor.exerciseNotes')} value={exercise.notes ?? ''} disabled={saving} fullWidth size="small" multiline
               onChange={event => updateExercise(exerciseIndex, { notes: event.target.value })} />
             {!exercise.sets.length && <Alert severity="info">{t('sessionEditor.noSets')}</Alert>}
@@ -216,14 +220,17 @@ export default function WorkoutSessionEditor({ open, session, defaultUnit, savin
                     {t('common.delete')}
                   </Button>
                 </Stack>
-                <TextField label={t('sessionEditor.reps')} type="number" value={Number.isFinite(set.reps) ? set.reps : ''}
+                {exercise.target_duration_sec != null ? <TextField label={t('exerciseSearch.durationSeconds')} type="number"
+                  value={set.duration_sec ?? exercise.target_duration_sec} disabled={saving} fullWidth size="small"
+                  onChange={event => updateSet(exerciseIndex, setIndex, { duration_sec: Number(event.target.value) })}
+                  slotProps={{ htmlInput: { min: 1, step: 1 } }} /> : <><TextField label={t('sessionEditor.reps')} type="number" value={Number.isFinite(set.reps) ? set.reps : ''}
                   disabled={saving} fullWidth size="small" onChange={event => updateSet(exerciseIndex, setIndex, {
                     reps: event.target.value === '' ? Number.NaN : Number(event.target.value),
                   })} slotProps={{ htmlInput: { min: 0, step: 1, inputMode: 'numeric' } }} />
                 <WeightField label={t('sessionEditor.weight')} valueKg={Number.isFinite(set.weight_kg) ? set.weight_kg : undefined}
                   unit={getExerciseWeightUnit(profile, exercise)} disabled={saving}
                   onUnitChange={weight_unit => updateExercise(exerciseIndex, { weight_unit, weight_unit_override: true })}
-                  onChange={kilograms => updateSet(exerciseIndex, setIndex, { weight_kg: kilograms ?? Number.NaN })} />
+                  onChange={kilograms => updateSet(exerciseIndex, setIndex, { weight_kg: kilograms ?? Number.NaN })} /></>}
                 <FormControlLabel sx={{ minHeight: 44, m: 0 }} label={t('sessionEditor.done')}
                   control={<Checkbox checked={Boolean(set.done)} disabled={saving}
                     onChange={event => updateSet(exerciseIndex, setIndex, { done: event.target.checked })} />} />

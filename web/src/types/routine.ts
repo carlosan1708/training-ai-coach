@@ -27,13 +27,15 @@ export interface RoutineExercise extends LoadConvention {
   equipment?: string;
   sets: number;
   reps: number;
+  /** Prescribed seconds per set. Null is an explicit repetition prescription. */
+  duration_sec?: number | null;
   weight_kg?: number | null;
   /** Preferred entry/display unit; weight_kg remains the canonical value. */
   weight_unit?: WeightUnit;
   /** Set only by a manual unit toggle; older generated units follow the profile. */
   weight_unit_override?: boolean;
   /** Last saved working values. Completion flags are never carried forward. */
-  set_defaults?: Pick<SessionSet, 'reps' | 'weight_kg'>[];
+  set_defaults?: Pick<SessionSet, 'reps' | 'weight_kg' | 'duration_sec'>[];
   /** Changes when the user explicitly changes the routine prescription. */
   targets_revision?: string;
   /** Session that last supplied these working defaults (used when discarding a draft). */
@@ -81,6 +83,7 @@ export interface Routine {
 export interface SessionSet {
   reps: number;
   weight_kg: number;
+  duration_sec?: number;
   done: boolean;
 }
 
@@ -134,6 +137,7 @@ export interface SessionExercise extends LoadConvention {
   library_id?: string;
   target_sets: number;
   target_reps: number;
+  target_duration_sec?: number;
   target_weight_kg?: number | null;
   rest_sec?: number;
   /** AI adjustment vs previous session. */

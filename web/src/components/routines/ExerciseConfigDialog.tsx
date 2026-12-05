@@ -9,6 +9,8 @@ import {
   Grid,
   Stack,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from '@mui/material';
 import ExerciseGif from '../ExerciseGif';
@@ -21,6 +23,7 @@ import type { RecordedExerciseReference } from '../../lib/exerciseDefaults';
 import { useProfileStore } from '../../store/profileStore';
 import { getExerciseWeightUnit } from '../../lib/units';
 import type { RoutineExercise } from '../../types/routine';
+import { exerciseDisplayName, exerciseTerm, suggestedExerciseDuration } from '../../lib/exerciseLibrary';
 
 interface Props {
   open: boolean;
@@ -38,9 +41,10 @@ const DEFAULTS: RoutineExercise = { name: '', sets: 3, reps: 10 };
 
 /** Configure sets / reps / weight / rest for a routine exercise. */
 export default function ExerciseConfigDialog({ open, initial, recordedReference, editableName, onClose, onSave }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const profile = useProfileStore(state => state.profile);
   const [ex, setEx] = useState<RoutineExercise>(DEFAULTS);
+  const [timed, setTimed] = useState(false);
   const [adoptedReference, setAdoptedReference] = useState(false);
 
   // Re-seed the form each time the dialog opens (render-time state adjustment)
@@ -48,9 +52,13 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
   if (open !== wasOpen) {
     setWasOpen(open);
     setAdoptedReference(false);
-    if (open) setEx({ ...DEFAULTS, ...(initial ?? {}),
+    if (open) {
+      const duration = initial?.duration_sec === undefined && initial ? suggestedExerciseDuration(initial.name) : initial?.duration_sec;
+      setTimed(duration != null && duration > 0);
+      setEx({ ...DEFAULTS, ...(initial ?? {}), ...(duration !== undefined ? { duration_sec: duration } : {}),
       ...(!initial?.id && !initial?.targets_revision && !initial?.set_defaults && initial?.weight_kg == null
         ? { load_basis: initial?.load_basis ?? suggestedLoadBasis(initial ?? DEFAULTS) } : {}) });
+    }
   }
 
   const set = (field: keyof RoutineExercise, value: unknown) =>
@@ -88,10 +96,11 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
     ].map(previous => previous.trim()).filter(previous => previous && previous !== name))];
     const unit = editorUnit;
     const changedReps = ex.reps !== initial?.reps;
+    const changedDuration = (ex.duration_sec ?? null) !== (initial?.duration_sec ?? null);
     const changedWeight = ((ex.weight_kg ?? 0) !== (initial?.weight_kg ?? 0)
       || typeof ex.weight_kg === 'number' && initial?.weight_kg == null)
       && !(adoptedReference && ex.weight_kg === recordedReference?.sets[0]?.weight_kg);
-    const changedValues = changedReps || changedWeight;
+    const changedValues = changedReps || changedWeight || changedDuration;
     const changedTargets = changedValues || ex.sets !== initial?.sets
       || ex.weight_unit !== initial?.weight_unit
       || Boolean(ex.weight_unit_override) !== Boolean(initial?.weight_unit_override)
@@ -108,22 +117,23 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
       ...(changedTargets ? { targets_revision: crypto.randomUUID() } : {}),
       ...(changedValues ? { set_defaults: Array.from({ length: ex.sets }, (_, index) => {
         const previous = ex.set_defaults?.[index] ?? ex.set_defaults?.at(-1);
-        return { reps: changedReps ? ex.reps : previous?.reps ?? ex.reps,
-          weight_kg: changedWeight ? ex.weight_kg ?? 0 : previous?.weight_kg ?? ex.weight_kg ?? 0 };
+        if (timed && ex.duration_sec != null) return { reps: 0, weight_kg: 0, duration_sec: ex.duration_sec };
+        return { reps: changedReps || changedDuration ? ex.reps : previous?.reps ?? ex.reps,
+          weight_kg: changedWeight || changedDuration ? ex.weight_kg ?? 0 : previous?.weight_kg ?? ex.weight_kg ?? 0 };
       }) } : {}),
     });
   };
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>{editableName ? t('routines.customExercise') : ex.name}</DialogTitle>
+      <DialogTitle>{editableName ? t('routines.customExercise') : exerciseDisplayName(ex.name, i18n.resolvedLanguage, ex.library_id)}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
           {!editableName && <Stack direction="row" spacing={2} alignItems="center">
             <ExerciseGif gifUrl={ex.gif_url} images={ex.images} size={96} />
             {ex.muscle_group && (
               <Typography variant="body2" color="text.secondary" sx={{ textTransform: 'capitalize' }}>
-                {ex.muscle_group}
+                {exerciseTerm(ex.muscle_group, i18n.resolvedLanguage)}
               </Typography>
             )}
           </Stack>}
@@ -133,7 +143,7 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
               <ExerciseAutocomplete
                 label={t('routines.exerciseName')}
                 value={ex.name}
-                gifUrl={ex.gif_url} images={ex.images}
+                gifUrl={ex.gif_url} images={ex.images} libraryId={ex.library_id}
                 onChange={name => setEx(previous => {
                   if (previous.name === name) return previous;
                   const next = { ...previous, name };
@@ -145,16 +155,20 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
                   delete next.equipment;
                   return next;
                 })}
-                onSelect={exercise => setEx(previous => {
+                onSelect={exercise => {
+                  const duration = suggestedExerciseDuration(exercise.name, exercise.category);
+                  setTimed(duration != null);
+                  setEx(previous => {
                   const next = { ...previous, name: exercise.name, library_id: exercise.id,
-                    images: [...exercise.images], instructions: exercise.instructions.slice(0, 4) };
+                    images: [...exercise.images], instructions: exercise.instructions.slice(0, 4), duration_sec: duration ?? null };
                   delete next.gif_url;
                   if (exercise.primaryMuscles[0]) next.muscle_group = exercise.primaryMuscles[0];
                   else delete next.muscle_group;
                   if (exercise.equipment) next.equipment = exercise.equipment;
                   else delete next.equipment;
                   return next;
-                })}
+                  });
+                }}
                 required
               />
               <TextField
@@ -169,6 +183,16 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
             </>
           )}
 
+          <ToggleButtonGroup exclusive size="small" value={timed ? 'time' : 'reps'} aria-label={t('exerciseSearch.tracking')}
+            onChange={(_, mode: 'time' | 'reps' | null) => {
+              if (!mode) return;
+              setTimed(mode === 'time');
+              set('duration_sec', mode === 'time' ? suggestedExerciseDuration(ex.name) ?? 30 : null);
+            }}>
+            <ToggleButton value="reps">{t('exerciseSearch.byReps')}</ToggleButton>
+            <ToggleButton value="time">{t('exerciseSearch.byTime')}</ToggleButton>
+          </ToggleButtonGroup>
+          {!timed && <>
           <LoadBasisControl exercise={ex} hint={t('loadBasis.changeHint')}
             onChange={basis => setEx(previous => ({ ...previous, load_basis: basis,
               load_basis_review_required: previous.load_basis_review_required || previous.load_basis !== basis,
@@ -178,6 +202,7 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
           {ex.load_basis_review_required && <Button variant="outlined" sx={{ minHeight: 44 }}
             disabled={!validLoadBasis(ex.load_basis) || !recordedReference?.sets.length}
             onClick={confirmRecordedWeights}>{t('loadBasis.useRecordedWeights')}</Button>}
+          </>}
           <Grid container spacing={1}>
             <Grid size={{ xs: 6 }}>
               <TextField
@@ -190,10 +215,10 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
             </Grid>
             <Grid size={{ xs: 6 }}>
               <TextField
-                label={t('exerciseLog.reps')}
+                label={t(timed ? 'exerciseSearch.durationSeconds' : 'exerciseLog.reps')}
                 type="number"
-                value={ex.reps ?? ''}
-                onChange={(e) => numField('reps', e.target.value)}
+                value={(timed ? ex.duration_sec : ex.reps) ?? ''}
+                onChange={(e) => numField(timed ? 'duration_sec' : 'reps', e.target.value)}
                 size="small" fullWidth inputProps={{ min: 1 }}
               />
             </Grid>
@@ -206,12 +231,12 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
                 size="small" fullWidth inputProps={{ min: 0, step: 15 }}
               />
             </Grid>
-            <Grid size={{ xs: 12 }}>
+            {!timed && <Grid size={{ xs: 12 }}>
               <WeightField valueKg={ex.weight_kg ?? ex.set_defaults?.[0]?.weight_kg}
                 unit={editorUnit}
                 onUnitChange={unit => setEx(previous => ({ ...previous, weight_unit: unit, weight_unit_override: true }))}
                 onChange={kilograms => set('weight_kg', kilograms)} />
-            </Grid>
+            </Grid>}
           </Grid>
 
           <TextField
@@ -226,7 +251,9 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
         <Button onClick={onClose}>{t('common.cancel')}</Button>
         <Button
           variant="contained"
-          disabled={!ex.name.trim() || !ex.sets || !ex.reps}
+          disabled={!ex.name.trim() || !ex.sets || (timed
+            ? typeof ex.duration_sec !== 'number' || !Number.isInteger(ex.duration_sec) || ex.duration_sec < 1
+            : !ex.reps)}
           onClick={save}
         >
           {t('common.save')}

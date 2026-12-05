@@ -7,6 +7,7 @@ import {
 } from '@mui/material';
 import ExercisePickerDialog from '../routines/ExercisePickerDialog';
 import type { RoutineExercise, SessionExercise } from '../../types/routine';
+import { exerciseDisplayName } from '../../lib/exerciseLibrary';
 
 interface Props {
   promotion?: SessionExercise;
@@ -21,7 +22,9 @@ function configuredExercise(exercise: SessionExercise): RoutineExercise {
     ...(exercise.library_id ? { library_id: exercise.library_id } : {}),
     sets: exercise.sets.length, reps: exercise.sets[0]?.reps ?? exercise.target_reps,
     weight_kg: exercise.sets[0]?.weight_kg ?? exercise.target_weight_kg ?? 0,
-    set_defaults: exercise.sets.map(set => ({ reps: set.reps, weight_kg: set.weight_kg })),
+    ...(exercise.target_duration_sec != null ? { duration_sec: exercise.target_duration_sec } : {}),
+    set_defaults: exercise.sets.map(set => ({ reps: set.reps, weight_kg: set.weight_kg,
+      ...(set.duration_sec != null ? { duration_sec: set.duration_sec } : {}) })),
     ...(exercise.weight_unit ? { weight_unit: exercise.weight_unit } : {}),
     ...(exercise.weight_unit_override != null ? { weight_unit_override: exercise.weight_unit_override } : {}),
     ...(exercise.targets_revision ? { targets_revision: exercise.targets_revision } : {}),
@@ -34,7 +37,7 @@ function configuredExercise(exercise: SessionExercise): RoutineExercise {
 
 /** Choosing an exercise is a draft; only the final action writes either scope. */
 export default function WorkoutExerciseAdditionDialog({ promotion, dayName, onClose, onSave }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [exercise, setExercise] = useState<RoutineExercise | null>(() => promotion ? configuredExercise(promotion) : null);
   const [permanent, setPermanent] = useState(Boolean(promotion));
   const [saving, setSaving] = useState(false);
@@ -61,7 +64,8 @@ export default function WorkoutExerciseAdditionDialog({ promotion, dayName, onCl
       <DialogTitle id="add-workout-exercise-title">{t(promotion ? 'sessionAdd.promoteTitle' : 'sessionAdd.title')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 0.5 }}>
-          <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{exercise?.name}</Typography>
+          <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{exercise
+            && exerciseDisplayName(exercise.name, i18n.resolvedLanguage, exercise.library_id)}</Typography>
           {promotion ? <Typography>{t('sessionAdd.promoteHint')}</Typography> : <RadioGroup
             aria-label={t('sessionAdd.scope')} value={permanent ? 'routine' : 'session'}
             onChange={(_, value) => setPermanent(value === 'routine')}>

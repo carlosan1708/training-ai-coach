@@ -18,7 +18,10 @@ import ExerciseAutocomplete from '../ExerciseAutocomplete';
 import ExerciseConfigDialog from './ExerciseConfigDialog';
 import {
   loadExerciseLibrary,
+  exerciseDisplayName,
+  exerciseTerm,
   searchExercises,
+  suggestedExerciseDuration,
   type LibraryExercise,
 } from '../../lib/exerciseLibrary';
 import type { RoutineExercise } from '../../types/routine';
@@ -32,7 +35,8 @@ interface Props {
 
 /** Search the exercise library (with demo images) or add a custom exercise. */
 export default function ExercisePickerDialog({ open, onClose, onAdd, replacing }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage;
   const [library, setLibrary] = useState<LibraryExercise[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [search, setSearch] = useState('');
@@ -55,6 +59,7 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing }
 
   const pickLibrary = (ex: LibraryExercise) => {
     setIsCustom(false);
+    const duration = suggestedExerciseDuration(ex.name, ex.category);
     setConfiguring({
       name: ex.name,
       muscle_group: ex.primaryMuscles[0],
@@ -63,6 +68,7 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing }
       library_id: ex.id,
       instructions: ex.instructions.slice(0, 4),
       ...targets,
+      ...(duration != null ? { duration_sec: duration } : {}),
     });
   };
 
@@ -104,10 +110,10 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing }
                 <ExerciseGif images={ex.images} size={56} animate={false} />
                 <ListItemText
                   sx={{ ml: 2 }}
-                  primary={ex.name}
+                  primary={exerciseDisplayName(ex.name, language, ex.id)}
                   secondary={
                     <Typography variant="caption" color="text.secondary" sx={{ textTransform: 'capitalize' }}>
-                      {[ex.primaryMuscles[0], ex.equipment, ex.level].filter(Boolean).join(' · ')}
+                      {[ex.primaryMuscles[0], ex.equipment, ex.level].flatMap(term => term ? [exerciseTerm(term, language)] : []).join(' · ')}
                     </Typography>
                   }
                 />

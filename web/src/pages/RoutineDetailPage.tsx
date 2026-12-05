@@ -3,6 +3,7 @@ import { loadConvention } from '../lib/loadBasis';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { exerciseDisplayName, exerciseTerm } from '../lib/exerciseLibrary';
 import {
   Alert,
   Box,
@@ -66,7 +67,7 @@ import type {
 const today = localDateKey;
 
 export default function RoutineDetailPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const progressView = searchParams.get('view') === 'progress';
@@ -329,12 +330,13 @@ export default function RoutineDetailPage() {
         return;
       }
       const exercises = selectedDay?.exercises ?? savedRoutine.exercises;
+      const repExercises = exercises.flatMap((exercise, index) => exercise.duration_sec == null ? [{ exercise, index }] : []);
       // AI adjustment remains an explicit opt-in after loading saved weights.
       let plan: SessionPlan | null = null;
-      if (adjustWithAi) {
+      if (adjustWithAi && repExercises.length) {
         try {
           const result = await planSessionFn({
-            routine: { name: savedRoutine.name, exercises: exercises.map((exercise, index) => {
+            routine: { name: savedRoutine.name, exercises: repExercises.map(({ exercise, index }) => {
               const defaults = resolveExerciseDefaults(savedRoutine, index, savedSessions, selectedDay?.id);
               return { ...exercise, reps: defaults.sets[0]?.reps ?? exercise.reps,
                 weight_kg: defaults.sets[0]?.weight_kg ?? exercise.weight_kg,
@@ -345,7 +347,8 @@ export default function RoutineDetailPage() {
               && sessionMatchesDay(savedRoutine, session, selectedDay?.id))
               .sort(compareWorkoutSessionsNewestFirst).slice(0, 6).map(session => ({
                 date: session.date,
-                exercises: session.exercises.map(exercise => ({ name: exercise.name, ...loadConvention(exercise), sets: exercise.sets })),
+                exercises: session.exercises.filter(exercise => exercise.target_duration_sec == null)
+                  .map(exercise => ({ name: exercise.name, ...loadConvention(exercise), sets: exercise.sets })),
               })),
           });
           plan = result.data.plan;
@@ -518,21 +521,23 @@ export default function RoutineDetailPage() {
               <Stack direction="row" alignItems="center" sx={{ display: 'grid', gridTemplateColumns: { xs: '56px minmax(0,1fr)', sm: '72px minmax(0,1fr) auto' }, gap: { xs: 1.25, sm: 2 } }}>
                 <Box sx={{ bgcolor: '#f6f3fb', borderRadius: 3, overflow: 'hidden', width: { xs: 56, sm: 72 }, height: { xs: 56, sm: 72 } }}><ExerciseGif gifUrl={ex.gif_url} images={ex.images} size="100%" /></Box>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{ex.name}</Typography>
+                  <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{exerciseDisplayName(ex.name, i18n.resolvedLanguage, ex.library_id)}</Typography>
                   <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
                     <Chip
                       size="small"
-                      label={`${ex.sets}×${firstSet?.reps ?? ex.reps}${firstSet?.weight_kg ? ` · ${formatWeight(firstSet.weight_kg, getExerciseWeightUnit(profile, defaults))}` : ''}`}
+                      label={`${ex.sets}×${ex.duration_sec != null
+                        ? t('exerciseSearch.seconds', { count: firstSet?.duration_sec ?? ex.duration_sec })
+                        : `${firstSet?.reps ?? ex.reps}${firstSet?.weight_kg ? ` · ${formatWeight(firstSet.weight_kg, getExerciseWeightUnit(profile, defaults))}` : ''}`}`}
                     />
                     {ex.rest_sec != null && ex.rest_sec > 0 && (
                       <Chip size="small" variant="outlined" icon={<TimerIcon />} label={`${ex.rest_sec}s`} />
                     )}
                     {ex.muscle_group && (
-                      <Chip size="small" variant="outlined" label={ex.muscle_group} sx={{ textTransform: 'capitalize' }} />
+                      <Chip size="small" variant="outlined" label={exerciseTerm(ex.muscle_group, i18n.resolvedLanguage)} sx={{ textTransform: 'capitalize' }} />
                     )}
                   </Stack>
-                  <LoadBasisGuidance exercise={ex} compact />
-                  {ex.load_basis_review_required && defaults.recorded && <RecordedLoadReference reference={defaults.recorded} />}
+                  {ex.duration_sec == null && <LoadBasisGuidance exercise={ex} compact />}
+                  {ex.duration_sec == null && ex.load_basis_review_required && defaults.recorded && <RecordedLoadReference reference={defaults.recorded} />}
                   {ex.notes && (
                     <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
                       {ex.notes}
@@ -667,7 +672,8 @@ export default function RoutineDetailPage() {
         open={editTarget !== null && !!editedExercise}
         initial={editedExercise?.load_basis_review_required ? { ...editedExercise } : editedExercise ? {
           ...editedExercise,
-          set_defaults: editDefaults?.sets.map(set => ({ reps: set.reps, weight_kg: set.weight_kg })),
+          set_defaults: editDefaults?.sets.map(set => ({ reps: set.reps, weight_kg: set.weight_kg,
+            ...(set.duration_sec != null ? { duration_sec: set.duration_sec } : {}) })),
           reps: editDefaults?.sets[0]?.reps ?? editedExercise.reps,
           weight_kg: editDefaults?.sets[0]?.weight_kg ?? editedExercise.weight_kg,
           weight_unit: getExerciseWeightUnit(profile, editDefaults ?? {}),

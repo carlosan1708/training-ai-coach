@@ -69,9 +69,15 @@ export function validateWorkoutSessionEdit(data: WorkoutSessionEdit) {
   for (const exercise of data.exercises) {
     if (exercise.load_basis != null && !validLoadBasis(exercise.load_basis)) throw new Error('Invalid weight recording convention');
     if (!exercise.name?.trim() || !Array.isArray(exercise.sets) || !exercise.sets.length) throw new Error('Each exercise needs a name and at least one set');
+    if (exercise.target_duration_sec != null && (!Number.isInteger(exercise.target_duration_sec) || exercise.target_duration_sec < 1)) {
+      throw new Error('Exercise duration must be a positive whole number of seconds');
+    }
     for (const set of exercise.sets) {
       if (!Number.isInteger(set.reps) || set.reps < 0 || !Number.isFinite(set.weight_kg) || set.weight_kg < 0 || typeof set.done !== 'boolean') {
         throw new Error('Sets require nonnegative weights and whole-number repetitions');
+      }
+      if (set.duration_sec != null && (!Number.isInteger(set.duration_sec) || set.duration_sec < (set.done ? 1 : 0))) {
+        throw new Error('Set duration must be a valid number of seconds');
       }
     }
   }

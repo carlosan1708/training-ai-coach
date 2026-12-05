@@ -2,6 +2,7 @@ import LoadBasisGuidance from './LoadBasisGuidance';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { exerciseDisplayName } from '../../lib/exerciseLibrary';
 import {
   Accordion, AccordionDetails, AccordionSummary, Box, Button, Chip, Divider,
   Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography,
@@ -108,28 +109,30 @@ export default function WorkoutSessionSummary({ session, preferredUnit, initiall
             const completedSets = sets.map((set, index) => ({ ...set, number: index + 1 })).filter((set) => set.done);
             const unit = configuredUnit ?? exercise.weight_unit ?? preferredUnit;
             const incomplete = sets.length - completedSets.length;
+            const name = exerciseDisplayName(exercise.name, i18n.resolvedLanguage, exercise.library_id);
+            const timed = exercise.target_duration_sec != null || sets.some(set => set.duration_sec != null);
             return (
-              <Box key={`${exercise.name}-${exerciseIndex}`} component="section" aria-label={exercise.name}>
+              <Box key={`${exercise.name}-${exerciseIndex}`} component="section" aria-label={name}>
                 <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0, mb: 0.5 }}>
                   {expanded && Boolean(exercise.gif_url || exercise.images?.length) && <ExerciseGif gifUrl={exercise.gif_url} images={exercise.images} size={56} />}
                   <Typography component="h3" variant="subtitle2" fontWeight={700} sx={{ overflowWrap: 'anywhere', minWidth: 0 }}>
-                    {exercise.name}
+                    {name}
                   </Typography>
                 </Stack>
-                <LoadBasisGuidance exercise={exercise} compact />
+                {!timed && <LoadBasisGuidance exercise={exercise} compact />}
                 {completedSets.length ? (
-                  <Table size="small" aria-label={t('workoutHistory.exerciseSets', { exercise: exercise.name })}
+                  <Table size="small" aria-label={t('workoutHistory.exerciseSets', { exercise: name })}
                     sx={{ tableLayout: 'fixed', '& th, & td': { px: 0.75, py: 1, overflowWrap: 'anywhere' }, '& th': { color: 'text.secondary' } }}>
                     <TableHead><TableRow>
                       <TableCell>{t('workoutHistory.set')}</TableCell>
-                      <TableCell align="right">{t('workoutHistory.reps')}</TableCell>
-                      <TableCell align="right">{t('workoutHistory.weight')}</TableCell>
+                      <TableCell align="right">{t(timed ? 'exerciseSearch.durationSeconds' : 'workoutHistory.reps')}</TableCell>
+                      {!timed && <TableCell align="right">{t('workoutHistory.weight')}</TableCell>}
                     </TableRow></TableHead>
                     <TableBody>{completedSets.map((set) => (
                       <TableRow key={set.number}>
                         <TableCell component="th" scope="row">{set.number}</TableCell>
-                        <TableCell align="right">{Number.isFinite(set.reps) ? set.reps : '—'}</TableCell>
-                        <TableCell align="right">{Number.isFinite(set.weight_kg) ? formatWeight(set.weight_kg, unit) : '—'}</TableCell>
+                        <TableCell align="right">{timed ? set.duration_sec ?? '—' : Number.isFinite(set.reps) ? set.reps : '—'}</TableCell>
+                        {!timed && <TableCell align="right">{Number.isFinite(set.weight_kg) ? formatWeight(set.weight_kg, unit) : '—'}</TableCell>}
                       </TableRow>
                     ))}</TableBody>
                   </Table>

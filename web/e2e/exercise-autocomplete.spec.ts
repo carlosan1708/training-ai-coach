@@ -104,6 +104,39 @@ function expectOtherDataPreserved(after: DemoDb, before: DemoDb) {
     .toEqual(expect.arrayContaining(old.exercise_log.filter(entry => !entry.workout_session_id)));
 }
 
+test('Spanish and English searches find the same treadmill and save a timed set', async ({ page }) => {
+  await seed(page);
+  await page.route(LIBRARY_URL, route => route.fulfill({ json: [{
+    id: 'Walking_Treadmill', name: 'Walking, Treadmill', category: 'cardio', equipment: 'machine',
+    primaryMuscles: ['quadriceps'], secondaryMuscles: [], instructions: [], images: [],
+  }] }));
+  await page.evaluate(() => localStorage.setItem('ui_language', 'es'));
+  await page.goto(`/routines/${ROUTINE_ID}`);
+  await page.getByRole('button', { name: 'Añadir ejercicio', exact: true }).click();
+  const search = page.getByRole('dialog').getByRole('combobox');
+  const option = page.getByRole('option', { name: /Caminar en cinta/ });
+  await search.fill('caminadora');
+  await expect(option).toBeVisible();
+  await search.fill('treadmill');
+  await option.click();
+
+  const configuration = page.getByRole('dialog', { name: 'Caminar en cinta' });
+  const duration = configuration.getByRole('spinbutton', { name: 'Duración (seg)' });
+  await expect(duration).toHaveValue('300');
+  await expect(configuration.getByRole('spinbutton', { name: 'Reps', exact: true })).toHaveCount(0);
+  await duration.fill('120');
+  await configuration.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect.poll(async () => (await readDb(page)).routines[0].exercises.at(-1)?.duration_sec).toBe(120);
+  await page.getByRole('button', { name: 'Empezar entrenamiento', exact: true }).click();
+  await expect(page).toHaveURL(/\/session\//);
+  await page.getByRole('button', { name: 'Caminar en cinta', exact: true }).click();
+  const firstSet = page.getByRole('region', { name: 'Caminar en cinta', exact: true }).getByTestId('workout-set').first();
+  await firstSet.getByRole('spinbutton', { name: 'Duración (seg)' }).fill('105');
+  await firstSet.getByRole('checkbox').check();
+  await expect.poll(async () => (await readDb(page)).sessions.find(session => session.status === 'active')
+    ?.exercises.find(exercise => exercise.library_id === 'Walking_Treadmill')?.sets[0]).toMatchObject({ duration_sec: 105, done: true });
+});
+
 test('historical library additions animate and persist without changing existing sets, units, dates or routine targets', async ({ page }) => {
   const cloud = await seed(page);
   const before = await readDb(page);

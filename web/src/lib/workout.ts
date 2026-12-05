@@ -18,6 +18,9 @@ export const topSetWeight = (sets: SessionSet[]) =>
 export const summarizeSets = (sets: SessionSet[], unit: WeightUnit = 'kg'): string => {
   const done = doneSets(sets);
   if (!done.length) return '—';
+  if (done.some(set => set.duration_sec != null)) {
+    return done.flatMap(set => set.duration_sec != null ? [`${set.duration_sec} s`] : []).join(' / ');
+  }
   const top = topSetWeight(sets);
   const reps = done.map((s) => s.reps).join('/');
   return top > 0 ? `${done.length}×${reps} @ ${formatWeight(top, unit)}` : `${done.length}×${reps} BW`;

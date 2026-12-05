@@ -5,7 +5,7 @@ import { compareWorkoutSessionsNewestFirst } from './sessionOrder';
 import { timestampMillis } from './workoutTime';
 
 const nameKey = (name: string) => name.trim().toLocaleLowerCase();
-type SetDefault = Pick<SessionSet, 'reps' | 'weight_kg'>;
+type SetDefault = Pick<SessionSet, 'reps' | 'weight_kg' | 'duration_sec'>;
 const validSets = (sets: SetDefault[] | undefined) => sets?.filter(set =>
   Number.isFinite(set.reps) && Number.isFinite(set.weight_kg));
 
@@ -209,6 +209,7 @@ export function resolveExerciseDefaults(
     const foreignWeight = foreignWeights?.[index] ?? foreignWeights?.at(-1);
     return { reps: saved?.reps ?? exercise.reps,
       weight_kg: exercise.load_basis_review_required ? 0 : foreignWeight?.weight_kg ?? saved?.weight_kg ?? exercise.weight_kg ?? 0,
+      ...(exercise.duration_sec != null ? { duration_sec: saved?.duration_sec || exercise.duration_sec } : {}),
       done: false };
   });
   const explicitDefaults = !!exercise.targets_revision || !!savedDefaults?.length || !!exercise.defaults_session_id;
@@ -235,6 +236,7 @@ export function carrySessionDefaults(
   const nextExercises = exercises.map((exercise, index) => {
     const saved = matchingExercise(exercise, index, session.exercises);
     if (!saved || saved.targets_revision !== exercise.targets_revision) return exercise;
+    if ((exercise.duration_sec ?? undefined) !== saved.target_duration_sec) return exercise;
     if (exercise.library_id && saved.library_id && exercise.library_id !== saved.library_id) return exercise;
     const confirmed = isRecordedLoadConfirmed(saved);
     if (saved.load_basis !== exercise.load_basis && !confirmed) return exercise;
@@ -245,9 +247,11 @@ export function carrySessionDefaults(
     if (!defaults?.length) return exercise;
     const oldDefaults = validSets(exercise.set_defaults);
     const sameSets = oldDefaults?.length === defaults.length
-      ? defaults.every((set, i) => set.reps === oldDefaults[i].reps && set.weight_kg === oldDefaults[i].weight_kg)
+      ? defaults.every((set, i) => set.reps === oldDefaults[i].reps && set.weight_kg === oldDefaults[i].weight_kg
+        && set.duration_sec === oldDefaults[i].duration_sec)
       : !oldDefaults?.length && defaults.length === exercise.sets
-        && defaults.every(set => set.reps === exercise.reps && set.weight_kg === (exercise.weight_kg ?? 0));
+        && defaults.every(set => set.reps === exercise.reps && set.weight_kg === (exercise.weight_kg ?? 0)
+          && set.duration_sec === (exercise.duration_sec ?? undefined));
     const sameUnit = !saved.weight_unit || (saved.weight_unit === exercise.weight_unit
       && Boolean(saved.weight_unit_override) === Boolean(exercise.weight_unit_override));
     const sameConvention = !exercise.load_basis_review_required && (!confirmed || (
@@ -257,7 +261,8 @@ export function carrySessionDefaults(
     changed = true;
     return {
       ...exercise,
-      ...(!sameSets ? { set_defaults: defaults.map(set => ({ reps: set.reps, weight_kg: set.weight_kg })) } : {}),
+      ...(!sameSets ? { set_defaults: defaults.map(set => ({ reps: set.reps, weight_kg: set.weight_kg,
+        ...(set.duration_sec != null ? { duration_sec: set.duration_sec } : {}) })) } : {}),
       ...(saved.weight_unit ? { weight_unit: saved.weight_unit,
         weight_unit_override: Boolean(saved.weight_unit_override) } : {}),
       ...(confirmed ? { load_basis: saved.load_basis, load_basis_confirmed: true,

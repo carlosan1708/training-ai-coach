@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Autocomplete, Box, Button, CircularProgress, Stack, TextField, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import ExerciseGif from './ExerciseGif';
-import { loadExerciseLibrary, matchExercise, searchExercises, type LibraryExercise } from '../lib/exerciseLibrary';
+import { exerciseDisplayName, exerciseTerm, loadExerciseLibrary, matchExercise, searchExercises, type LibraryExercise } from '../lib/exerciseLibrary';
 
 export interface ExerciseAutocompleteProps {
   value: string;
@@ -11,15 +11,18 @@ export interface ExerciseAutocompleteProps {
   required?: boolean;
   gifUrl?: string;
   images?: string[];
+  libraryId?: string;
   onChange: (name: string) => void;
   onSelect: (exercise: LibraryExercise) => void;
   helperText?: string;
 }
 
 /** Search and preview without attaching library metadata until an explicit selection. */
-export default function ExerciseAutocomplete({ value, label, disabled, required, gifUrl, images,
+export default function ExerciseAutocomplete({ value, label, disabled, required, gifUrl, images, libraryId,
   onChange, onSelect, helperText }: ExerciseAutocompleteProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage;
+  const describe = useCallback((exercise: LibraryExercise) => exerciseDisplayName(exercise.name, language, exercise.id), [language]);
   const [library, setLibrary] = useState<LibraryExercise[] | null>(null);
   const [requested, setRequested] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -42,7 +45,9 @@ export default function ExerciseAutocomplete({ value, label, disabled, required,
   const matching = useMemo(() => library && value.trim() ? matchExercise(library, value) : null, [library, value]);
   const selection = selected?.name === value ? selected : null;
   const preview = highlighted ?? (existingMedia ? null : selection);
-  const previewName = preview?.name ?? (existingMedia ? value : matching?.name ?? value);
+  const previewName = preview ? describe(preview) : existingMedia ? exerciseDisplayName(value, language, libraryId)
+    : matching ? describe(matching) : value;
+  const inputName = selection ? describe(selection) : libraryId ? exerciseDisplayName(value, language, libraryId) : value;
   const previewGif = preview ? undefined : gifUrl;
   const previewImages = preview?.images ?? (existingMedia ? images : matching?.images);
   const hasPreview = Boolean(previewGif || previewImages?.length);
@@ -52,10 +57,10 @@ export default function ExerciseAutocomplete({ value, label, disabled, required,
 
   // Preview changes must not resync MUI's keyboard highlight against a new options list.
   const input = useMemo(() => <Autocomplete<LibraryExercise, false, false, true>
-      freeSolo fullWidth disabled={disabled} value={selection} inputValue={value}
+      freeSolo fullWidth disabled={disabled} value={selection} inputValue={inputName}
       options={options} filterOptions={items => items} clearOnBlur={false} openOnFocus
       loading={loading} loadingText={t('exerciseSearch.loading')} noOptionsText={t('exerciseSearch.noResults')}
-      getOptionLabel={option => typeof option === 'string' ? option : option.name}
+      getOptionLabel={option => typeof option === 'string' ? option : describe(option)}
       getOptionKey={option => typeof option === 'string' ? option : option.id}
       isOptionEqualToValue={(option, chosen) => option.id === chosen.id}
       onOpen={() => setRequested(true)} onClose={() => setHighlighted(null)}
@@ -73,9 +78,9 @@ export default function ExerciseAutocomplete({ value, label, disabled, required,
         return <Box component="li" key={key} {...optionProps} sx={{ gap: 1.25, minWidth: 0, minHeight: 64 }}>
           <ExerciseGif images={exercise.images} size={48} animate={false} alt="" />
           <Box sx={{ minWidth: 0 }}>
-            <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{exercise.name}</Typography>
+            <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{describe(exercise)}</Typography>
             <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-              {[exercise.primaryMuscles[0], exercise.equipment].filter(Boolean).join(' · ')}
+              {[exercise.primaryMuscles[0], exercise.equipment].flatMap(term => term ? [exerciseTerm(term, language)] : []).join(' · ')}
             </Typography>
           </Box>
         </Box>;
@@ -86,7 +91,7 @@ export default function ExerciseAutocomplete({ value, label, disabled, required,
         slotProps={{ input: { ...params.InputProps, endAdornment: <>
           {loading && <CircularProgress color="inherit" size={16} />}{params.InputProps.endAdornment}
         </> } }} />}
-    />, [disabled, selection, value, options, loading, t, label, required, helperText, onChange, onSelect]);
+    />, [disabled, selection, inputName, options, loading, t, label, required, helperText, onChange, onSelect, language, describe]);
 
   return <Stack spacing={1.25} sx={{ minWidth: 0, width: '100%' }}>
     {input}

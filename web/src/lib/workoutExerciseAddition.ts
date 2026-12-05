@@ -105,6 +105,7 @@ export function prepareWorkoutExerciseAddition(exercise: RoutineExercise): Routi
   delete configured.defaults_session_id;
   if (!configured.name || !Number.isInteger(configured.sets) || configured.sets < 1
     || !Number.isInteger(configured.reps) || configured.reps < 0
+    || (configured.duration_sec != null && (!Number.isInteger(configured.duration_sec) || configured.duration_sec < 1))
     || (configured.weight_kg != null && (!Number.isFinite(configured.weight_kg) || configured.weight_kg < 0))
     || (configured.rest_sec != null && (!Number.isFinite(configured.rest_sec) || configured.rest_sec < 0))) {
     throw new Error('An exercise needs a name, positive whole-number sets and valid working values');
@@ -157,6 +158,8 @@ function sessionExercise(exercise: RoutineExercise, index: number, permanent: bo
   const defaults = exercise.set_defaults;
   const sets = Array.from({ length: exercise.sets }, (_, position) => {
     const saved = defaults?.[position] ?? defaults?.at(-1);
+    if (exercise.duration_sec != null) return { reps: 0, weight_kg: 0,
+      duration_sec: saved?.duration_sec || exercise.duration_sec, done: false };
     return { reps: saved?.reps ?? exercise.reps, weight_kg: saved?.weight_kg ?? exercise.weight_kg ?? 0, done: false };
   });
   return {
@@ -170,6 +173,7 @@ function sessionExercise(exercise: RoutineExercise, index: number, permanent: bo
     ...(exercise.images ? { images: [...exercise.images] } : {}),
     ...(exercise.library_id ? { library_id: exercise.library_id } : {}),
     ...(exercise.rest_sec != null ? { rest_sec: exercise.rest_sec } : {}),
+    ...(exercise.duration_sec != null ? { target_duration_sec: exercise.duration_sec } : {}),
     target_sets: exercise.sets, target_reps: sets[0].reps, target_weight_kg: sets[0].weight_kg, sets,
   };
 }
@@ -228,7 +232,9 @@ export function buildWorkoutExerciseAddition(
     ...configured, name: existing.name, sets: existing.sets.length,
     reps: existing.target_reps, weight_kg: existing.target_weight_kg ?? existing.sets[0]?.weight_kg ?? 0,
     targets_revision: existing.targets_revision || configured.targets_revision,
-    set_defaults: existing.sets.map(set => ({ reps: set.reps, weight_kg: set.weight_kg })),
+    ...(existing.target_duration_sec != null ? { duration_sec: existing.target_duration_sec } : {}),
+    set_defaults: existing.sets.map(set => ({ reps: set.reps, weight_kg: set.weight_kg,
+      ...(set.duration_sec != null ? { duration_sec: set.duration_sec } : {}) })),
     ...(existing.weight_unit ? { weight_unit: existing.weight_unit } : {}),
     ...(existing.weight_unit_override != null ? { weight_unit_override: existing.weight_unit_override } : {}),
     ...(existing.notes != null ? { notes: existing.notes } : {}),
@@ -287,7 +293,9 @@ export function buildWorkoutExerciseSubstitution(
   const rest = configured.rest_sec ?? original.rest_sec;
   const replacement: SessionExercise = {
     name: configured.name, ...loadConvention(configured), routine_defaults_excluded: true,
-    target_sets: remaining, target_reps: configured.reps, target_weight_kg: configured.weight_kg ?? 0,
+    target_sets: remaining, target_reps: configured.duration_sec != null ? 0 : configured.reps,
+    target_weight_kg: configured.duration_sec != null ? 0 : configured.weight_kg ?? 0,
+    ...(configured.duration_sec != null ? { target_duration_sec: configured.duration_sec } : {}),
     ...(original.weight_unit ? { weight_unit: original.weight_unit } : {}),
     ...(original.weight_unit_override != null ? { weight_unit_override: original.weight_unit_override } : {}),
     ...(configured.notes ? { notes: configured.notes } : {}),
@@ -296,7 +304,9 @@ export function buildWorkoutExerciseSubstitution(
     ...(configured.library_id ? { library_id: configured.library_id } : {}),
     ...(rest != null ? { rest_sec: rest } : {}),
     ...(reason.trim() ? { ai_note: reason.trim() } : {}),
-    sets: Array.from({ length: remaining }, () => ({ reps: configured.reps, weight_kg: configured.weight_kg ?? 0, done: false })),
+    sets: Array.from({ length: remaining }, () => configured.duration_sec != null
+      ? { reps: 0, weight_kg: 0, duration_sec: configured.duration_sec, done: false }
+      : { reps: configured.reps, weight_kg: configured.weight_kg ?? 0, done: false }),
   };
   const exercises = [...saved.exercises];
   exercises.splice(exerciseIndex, 1, ...(completed.length ? [retained, replacement] : [replacement]));
@@ -383,6 +393,7 @@ export function buildWorkoutExerciseSubstitutionChanges(
     loadConvention(configured), configured.weight_unit ?? null, Boolean(configured.weight_unit_override),
     configured.set_defaults ?? null, configured.rest_sec ?? null, configured.notes ?? null,
     configured.gif_url ?? null, configured.images ?? null, reason.trim(),
+    ...(configured.duration_sec != null ? [configured.duration_sec] : []),
   ]);
   const requests = { ...(saved.exercise_substitutions ?? {}) };
   const applied = Object.prototype.hasOwnProperty.call(requests, requestId) ? requests[requestId] : undefined;

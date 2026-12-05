@@ -1,3 +1,5 @@
+import spanishNames from './exerciseNames.es.json';
+
 /**
  * Free, open-source exercise demo library (yuhonas/free-exercise-db, public domain).
  * ~870 exercises, each with two photo frames that we animate like a GIF.
@@ -56,6 +58,42 @@ const normalize = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+const translations: Readonly<Record<string, string>> = spanishNames;
+const legacyTranslations = new Map(Object.entries(translations).map(([id, name]) => [normalize(id), name]));
+const spanishTerms: Readonly<Record<string, string>> = {
+  abdominals: 'abdominales', abductors: 'abductores', adductors: 'aductores', biceps: 'bíceps', calves: 'pantorrillas',
+  chest: 'pecho', forearms: 'antebrazos', glutes: 'glúteos', hamstrings: 'isquiotibiales', lats: 'dorsales',
+  'lower back': 'lumbares', 'middle back': 'espalda media', neck: 'cuello', quadriceps: 'cuádriceps', shoulders: 'hombros',
+  traps: 'trapecios', triceps: 'tríceps', bands: 'bandas', barbell: 'barra', 'body only': 'peso corporal', cable: 'polea',
+  dumbbell: 'mancuerna', 'exercise ball': 'pelota de ejercicio', 'e-z curl bar': 'barra Z', 'foam roll': 'rodillo de espuma',
+  kettlebells: 'pesas rusas', machine: 'máquina', 'medicine ball': 'balón medicinal', other: 'otro',
+  beginner: 'principiante', intermediate: 'intermedio', expert: 'avanzado',
+};
+const aliases: Readonly<Record<string, string>> = {
+  Walking_Treadmill: 'caminadora caminata en cinta caminar en cinta cinta de correr treadmill walking',
+  Running_Treadmill: 'correr en caminadora correr en cinta trotadora cinta de correr treadmill running',
+  Plank: 'plancha abdominal abdominal isométrico plank',
+  Pushups: 'flexiones lagartijas push ups',
+};
+
+export const exerciseDisplayName = (name: string, language?: string, libraryId?: string) =>
+  language?.startsWith('es') ? (libraryId ? translations[libraryId] : legacyTranslations.get(normalize(name))) ?? name : name;
+
+export const exerciseTerm = (term: string, language?: string) =>
+  language?.startsWith('es') ? spanishTerms[term.toLowerCase()] ?? term : term;
+
+export function suggestedExerciseDuration(name: string, category?: string): number | undefined {
+  const key = normalize(name);
+  if (category === 'cardio' || /\b(treadmill|elliptical|stationary bike|caminadora|trotadora|eliptica|bicicleta estatica)\b/.test(key)
+    || /\b(cinta de correr|caminar en cinta|correr en cinta)\b/.test(key)) return 300;
+  if (!/\b(push ?ups?|rows?|crunches|jacks|twists|rotations?|raises?)\b/.test(key)
+    && /\b(plank|plancha|hold|isometric|isometrico|wall sit|dead hang)\b/.test(key)) return 30;
+  return undefined;
+}
+
+const searchableNames = (exercise: LibraryExercise) => [exercise.name, translations[exercise.id], aliases[exercise.id]]
+  .filter(Boolean).map(normalize);
+
 /** Simple ranked substring/word search for the picker UI. */
 export const searchExercises = (
   list: LibraryExercise[],
@@ -64,22 +102,18 @@ export const searchExercises = (
 ): LibraryExercise[] => {
   const q = normalize(rawQuery);
   if (!q) return list.slice(0, max);
-  const words = q.split(' ');
+  const words = q.split(' ').filter(word => !['de', 'en', 'con', 'la', 'el', 'the', 'with', 'on'].includes(word));
 
   const scored: { ex: LibraryExercise; score: number }[] = [];
   for (const ex of list) {
-    const name = normalize(ex.name);
-    const muscles = ex.primaryMuscles.join(' ').toLowerCase();
-    let score = 0;
-    if (name === q) score = 100;
-    else if (name.startsWith(q)) score = 80;
-    else if (name.includes(q)) score = 60;
-    else {
-      const hits = words.filter((w) => name.includes(w)).length;
-      if (hits === words.length) score = 40 + hits;
-      else if (hits > 0) score = hits * 5;
-      if (muscles.includes(q)) score += 10;
-    }
+    const muscles = normalize(ex.primaryMuscles.flatMap(muscle => [muscle, exerciseTerm(muscle, 'es')]).join(' '));
+    const score = Math.max(...searchableNames(ex).map(name => {
+      if (name === q) return 100;
+      if (name.startsWith(q)) return 80;
+      if (name.includes(q)) return 60;
+      const hits = words.filter(word => name.includes(word)).length;
+      return (hits && hits === words.length ? 40 + hits : hits * 5) + (muscles.includes(q) ? 10 : 0);
+    }));
     if (score > 0) scored.push({ ex, score });
   }
   scored.sort((a, b) => b.score - a.score || a.ex.name.length - b.ex.name.length);
@@ -118,15 +152,13 @@ export const matchExercise = (
   let best: LibraryExercise | null = null;
   let bestScore = 0;
   for (const ex of list) {
-    const name = normalize(ex.name);
-    let score = 0;
-    if (name === q) return ex;
-    if (name.includes(q) || q.includes(name)) score = 50;
-    const nameWords = new Set(name.split(' '));
-    const hits = words.filter((w) => nameWords.has(w)).length;
-    score += hits * 10;
-    // Prefer matches that don't add extra qualifiers
-    score -= Math.abs(name.length - q.length) * 0.1;
+    const names = searchableNames(ex);
+    if (names.includes(q)) return ex;
+    const score = Math.max(...names.map(name => {
+      const nameWords = new Set(name.split(' '));
+      const hits = words.filter(word => nameWords.has(word)).length;
+      return (name.includes(q) || q.includes(name) ? 50 : 0) + hits * 10 - Math.abs(name.length - q.length) * 0.1;
+    }));
     if (score > bestScore) {
       bestScore = score;
       best = ex;

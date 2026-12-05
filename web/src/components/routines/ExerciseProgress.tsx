@@ -14,6 +14,7 @@ interface ProgressSet {
   number: number;
   reps: number;
   weightKg: number;
+  duration?: number;
 }
 
 interface ProgressPoint extends LoadConvention {
@@ -47,13 +48,15 @@ export default function ExerciseProgress({ sessions, exerciseName, exerciseId, p
       const exercise = findSessionExercise(session, exerciseName, { id: exerciseId, previousNames, legacyNames, legacyOnly, movementNames, movementLibraryId });
       if (!exercise) return [];
       const sets = exercise.sets.flatMap((set, index) => set.done && Number.isFinite(set.reps) && set.reps >= 0
-        ? [{ number: index + 1, reps: set.reps, weightKg: set.weight_kg }] : []);
+        ? [{ number: index + 1, reps: set.reps, weightKg: set.weight_kg, duration: set.duration_sec }] : []);
       if (!sets.length) return [];
       return [{ id: session.id, date: session.date, load_basis: exercise.load_basis, load_basis_review_required: exercise.load_basis_review_required, unit: preferredWorkoutUnit ?? exercise.weight_unit ?? defaultWeightUnit,
         sets, repetitions: Object.fromEntries(sets.map(set => [set.number, set.reps])) }];
     }), [sessions, exerciseName, exerciseId, previousNames, legacyNames, legacyOnly, movementNames, movementLibraryId, defaultWeightUnit, preferredWorkoutUnit]);
   const latest = points.at(-1);
-  const setNumbers = [...new Set(points.flatMap(point => point.sets.map(set => set.number)))].sort((a, b) => a - b);
+  const timed = Boolean(latest?.sets.some(set => set.duration != null));
+  const chartPoints = points.filter(point => point.sets.some(set => set.duration != null) === timed);
+  const setNumbers = [...new Set(chartPoints.flatMap(point => point.sets.map(set => set.number)))].sort((a, b) => a - b);
   const shortDate = (date: string) => new Intl.DateTimeFormat(i18n.language, { day: 'numeric', month: 'short' })
     .format(new Date(`${date}T12:00:00`));
 
@@ -64,14 +67,14 @@ export default function ExerciseProgress({ sessions, exerciseName, exerciseId, p
     {!latest ? <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
       {t('exerciseProgress.empty')}
     </Typography> : <>
-      <LoadBasisGuidance exercise={latest} compact />
-      {points.some(point => !point.load_basis || point.load_basis_review_required || point.load_basis !== latest.load_basis) && <Typography variant="body2" color="text.secondary">{t('loadBasis.mixed')}</Typography>}
+      {!timed && <LoadBasisGuidance exercise={latest} compact />}
+      {!timed && chartPoints.some(point => !point.load_basis || point.load_basis_review_required || point.load_basis !== latest.load_basis) && <Typography variant="body2" color="text.secondary">{t('loadBasis.mixed')}</Typography>}
       <Stack direction="row" flexWrap="wrap" alignItems="center" gap={1} sx={{ mt: 1, mb: 1.5 }}>
         <Typography variant="body2" color="text.secondary">
           {t('exerciseProgress.latest')} · {latest.date}
         </Typography>
-        <Chip size="small" variant="outlined" label={t('exerciseProgress.total', {
-          count: latest.sets.reduce((sum, set) => sum + set.reps, 0),
+        <Chip size="small" variant="outlined" label={t(timed ? 'exerciseSearch.seconds' : 'exerciseProgress.total', {
+          count: latest.sets.reduce((sum, set) => sum + (timed ? set.duration ?? 0 : set.reps), 0),
         })} />
       </Stack>
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(90px, 1fr))', gap: 1 }}>
@@ -81,12 +84,13 @@ export default function ExerciseProgress({ sessions, exerciseName, exerciseId, p
           <Typography variant="caption" color="text.secondary">
             {t('exerciseProgress.set', { number: set.number })}
           </Typography>
-          <Typography variant="h6" fontWeight={600}>{t('exerciseProgress.reps', { count: set.reps })}</Typography>
-          <Typography variant="body2" color="text.secondary">{formatWeight(set.weightKg, latest.unit)}</Typography>
+          <Typography variant="h6" fontWeight={600}>{t(timed ? 'exerciseSearch.seconds' : 'exerciseProgress.reps',
+            { count: timed ? set.duration : set.reps })}</Typography>
+          {!timed && <Typography variant="body2" color="text.secondary">{formatWeight(set.weightKg, latest.unit)}</Typography>}
         </Box>)}
       </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, mb: 1 }}>
-        {points.length === 1 ? t('exerciseProgress.oneSession') : t('exerciseProgress.compare')}
+        {chartPoints.length === 1 ? t('exerciseProgress.oneSession') : t('exerciseProgress.compare')}
       </Typography>
       <Stack direction="row" flexWrap="wrap" gap={1.5} sx={{ mb: 1 }}>
         {setNumbers.map((number, index) => <Stack key={number} direction="row" spacing={0.5} alignItems="center">
@@ -95,7 +99,7 @@ export default function ExerciseProgress({ sessions, exerciseName, exerciseId, p
         </Stack>)}
       </Stack>
       <ResponsiveContainer width="100%" height={210}>
-        <LineChart data={points} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+        <LineChart data={chartPoints} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
           <CartesianGrid strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey="id" tickFormatter={id => shortDate(points.find(point => point.id === id)!.date)} fontSize={12} />
           <YAxis allowDecimals={false} domain={[0, 'auto']} fontSize={12} width={30} />
@@ -104,15 +108,17 @@ export default function ExerciseProgress({ sessions, exerciseName, exerciseId, p
             if (!active || !point) return null;
             return <Box sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 1, p: 1.5 }}>
               <Typography variant="body2" fontWeight={600} sx={{ mb: 0.5 }}>{point.date}</Typography>
-              <LoadBasisGuidance exercise={point} compact />
+              {!timed && <LoadBasisGuidance exercise={point} compact />}
               {point.sets.map(set => <Typography key={set.number} variant="body2">
-                {t('exerciseProgress.set', { number: set.number })}: {t('exerciseProgress.reps', { count: set.reps })}
-                {' · '}{formatWeight(set.weightKg, point.unit)}
+                {t('exerciseProgress.set', { number: set.number })}: {t(timed ? 'exerciseSearch.seconds' : 'exerciseProgress.reps',
+                  { count: timed ? set.duration : set.reps })}
+                {!timed && ` · ${formatWeight(set.weightKg, point.unit)}`}
               </Typography>)}
             </Box>;
           }} />
           {setNumbers.map((number, index) => <Line key={number} type="linear"
-            dataKey={(point: ProgressPoint) => point.repetitions[number] ?? null}
+            dataKey={(point: ProgressPoint) => timed ? point.sets.find(set => set.number === number)?.duration ?? null
+              : point.repetitions[number] ?? null}
             name={t('exerciseProgress.set', { number })} stroke={colors[index % colors.length]}
             strokeWidth={2} dot={{ r: 4 }} activeDot={{ r: 6 }} connectNulls={false} isAnimationActive={false} />)}
         </LineChart>

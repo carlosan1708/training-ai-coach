@@ -70,11 +70,13 @@ export function buildWorkoutExercises(
   const exercises = day?.exercises ?? routine.exercises;
   return exercises.map((exercise, exerciseIndex) => {
     const defaults = resolveExerciseDefaults(routine, exerciseIndex, sessions, day?.id);
-    const planned = plan?.exercises.find(candidate => candidate.name.toLowerCase() === exercise.name.toLowerCase());
+    const duration = exercise.duration_sec ?? undefined;
+    const planned = duration == null
+      ? plan?.exercises.find(candidate => candidate.name.toLowerCase() === exercise.name.toLowerCase()) : undefined;
     const weightUnit = getExerciseWeightUnit(profile, defaults);
     const sets = planned?.sets ?? exercise.sets;
-    const reps = planned?.reps ?? defaults.sets[0]?.reps ?? exercise.reps;
-    const weight = planned?.weight_kg ?? defaults.sets[0]?.weight_kg ?? 0;
+    const reps = duration != null ? 0 : planned?.reps ?? defaults.sets[0]?.reps ?? exercise.reps;
+    const weight = duration != null ? 0 : planned?.weight_kg ?? defaults.sets[0]?.weight_kg ?? 0;
     return {
       name: exercise.name, ...loadConvention(exercise),
       ...(exercise.id ? { routine_exercise_id: exercise.id } : {}),
@@ -89,11 +91,14 @@ export function buildWorkoutExercises(
       ...(exercise.rest_sec != null ? { rest_sec: exercise.rest_sec } : {}),
       target_sets: sets,
       target_reps: reps,
+      ...(duration != null ? { target_duration_sec: duration } : {}),
       target_weight_kg: weight,
       ...(planned?.change ? { change: planned.change } : {}),
       ...(planned?.note ? { ai_note: planned.note } : {}),
       ...(defaults.previous ? { last_summary: summarizeSets(defaults.previous.sets, weightUnit) } : {}),
-      sets: Array.from({ length: sets }, (_, index) => ({
+      sets: Array.from({ length: sets }, (_, index) => duration != null ? {
+        reps: 0, weight_kg: 0, duration_sec: defaults.sets[index]?.duration_sec ?? duration, done: false,
+      } : ({
         reps: planned ? reps : defaults.sets[index]?.reps ?? reps,
         weight_kg: planned ? weight : defaults.sets[index]?.weight_kg ?? weight,
         done: false,

@@ -60,6 +60,7 @@ import ExerciseSubstitutionDialog from '../components/workouts/ExerciseSubstitut
 import TodayExerciseReplacementDialog from '../components/workouts/TodayExerciseReplacementDialog';
 import WorkoutExerciseAdditionDialog from '../components/workouts/WorkoutExerciseAdditionDialog';
 import { doneSets } from '../lib/workout';
+import { exerciseDisplayName } from '../lib/exerciseLibrary';
 import { trackWorkoutAutosave } from '../lib/workoutAutosaves';
 import { earnsExercisePoints, hasCompletedExercise, POINTS_PER_EXERCISE } from '../lib/workoutPoints';
 import { toKilograms, formatWeight, formatWeightValue, getWorkoutWeightUnit, getExerciseWeightUnit, type WeightUnit } from '../lib/units';
@@ -250,16 +251,20 @@ export default function WorkoutSessionPage() {
     } finally { structureBusy.current = false; setAddingExercise(false); }
   };
 
-  const updateSet = (exIdx: number, setIdx: number, field: 'reps' | 'weight_kg' | 'done', value: number | boolean) => {
+  const updateSet = (exIdx: number, setIdx: number, field: 'reps' | 'weight_kg' | 'duration_sec' | 'done', value: number | boolean) => {
     const exercise = sessionRef.current?.exercises[exIdx];
     const set = exercise?.sets[setIdx];
     if (!exercise || !set) return;
+    if (field === 'done' && value === true && exercise.target_duration_sec != null
+      && (set.duration_sec ?? exercise.target_duration_sec) <= 0) return;
     const updated = mutate((prev) => ({
       ...prev,
       exercises: prev.exercises.map((ex, i) =>
         i !== exIdx ? ex : {
           ...ex, ...(field === 'weight_kg' ? { load_basis_review_required: false } : {}),
-          sets: ex.sets.map((s, j) => (j !== setIdx ? s : { ...s, [field]: value })),
+          sets: ex.sets.map((s, j) => (j !== setIdx ? s : {
+            ...s, [field]: value, ...(field === 'duration_sec' && value === 0 ? { done: false } : {}),
+          })),
         }
       ),
     }));
@@ -307,6 +312,7 @@ export default function WorkoutSessionPage() {
           sets: [...ex.sets, {
             reps: last?.reps ?? ex.target_reps,
             weight_kg: last?.weight_kg ?? ex.target_weight_kg ?? 0,
+            ...(ex.target_duration_sec != null ? { duration_sec: last?.duration_sec ?? ex.target_duration_sec } : {}),
             done: false,
           }],
         };
@@ -601,7 +607,7 @@ interface CardProps {
   unit: WeightUnit;
   readOnly: boolean;
   disabled: boolean;
-  onSetChange: (setIdx: number, field: 'reps' | 'weight_kg' | 'done', value: number | boolean) => void;
+  onSetChange: (setIdx: number, field: 'reps' | 'weight_kg' | 'duration_sec' | 'done', value: number | boolean) => void;
   onNotesChange: (notes: string) => void;
   onAddSet: () => void;
   onRemoveSet: (setIdx: number) => void;
@@ -616,7 +622,9 @@ interface CardProps {
 }
 
 function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disabled, onSetChange, onNotesChange, onAddSet, onRemoveSet, onUnitChange, onBasisChange, onReplaceToday, onSubstitute, onSaveInRoutine, canMoveUp, canMoveDown, onMove }: CardProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const name = exerciseDisplayName(ex.name, i18n.resolvedLanguage, ex.library_id);
+  const timed = ex.target_duration_sec != null;
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const detailsId = useId();
   const statusId = `${detailsId}-status`;
@@ -626,14 +634,14 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
   const equivalentUnit: WeightUnit = unit === 'kg' ? 'lb' : 'kg';
 
   return (
-    <Card component="section" aria-label={ex.name} variant="outlined" sx={{ borderColor: allDone ? '#77c6a7' : 'divider', borderTop: '3px solid', borderTopColor: allDone ? 'success.main' : '#d8c4fa' }}>
-      {!readOnly && <Box component="h2" aria-label={ex.name} sx={{ m: 0 }}>
-        <CardActionArea type="button" aria-label={ex.name} aria-describedby={statusId} aria-expanded={expanded}
+    <Card component="section" aria-label={name} variant="outlined" sx={{ borderColor: allDone ? '#77c6a7' : 'divider', borderTop: '3px solid', borderTopColor: allDone ? 'success.main' : '#d8c4fa' }}>
+      {!readOnly && <Box component="h2" aria-label={name} sx={{ m: 0 }}>
+        <CardActionArea type="button" aria-label={name} aria-describedby={statusId} aria-expanded={expanded}
           aria-controls={detailsId} data-testid="workout-exercise-toggle"
           onClick={() => setExpanded(value => !value)} sx={{ display: 'flex', alignItems: 'center', textAlign: 'left', gap: 1.25, px: 2, py: 1, minHeight: 64 }}>
           <ExerciseGif gifUrl={ex.gif_url} images={ex.images} size={48} alt="" />
           <Box component="span" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
-            <Typography component="span" display="block" fontSize="1.125rem" fontWeight={750}>{ex.name}</Typography>
+            <Typography component="span" display="block" fontSize="1.125rem" fontWeight={750}>{name}</Typography>
             <Typography id={statusId} component="span" display="block" variant="body2" color={allDone ? 'success.dark' : 'text.secondary'}>
               {done ? t('workoutSessionUx.setProgress', { done, total: ex.sets.length })
                 : t('workoutSessionUx.exercisePending', { count: ex.sets.length })}
@@ -647,19 +655,20 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
           <Stack direction="row" spacing={1.5} alignItems="center">
             {readOnly && <ExerciseGif gifUrl={ex.gif_url} images={ex.images} size={48} />}
             <Box sx={{ flex: 1, minWidth: 0 }}>
-              {readOnly && <Typography component="h2" fontWeight={750} sx={{ overflowWrap: 'anywhere', mb: 0.75 }}>{ex.name}</Typography>}
+              {readOnly && <Typography component="h2" fontWeight={750} sx={{ overflowWrap: 'anywhere', mb: 0.75 }}>{name}</Typography>}
               <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
                 <Chip
                   size="small"
                   sx={{ maxWidth: '100%', height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', py: 0.5 } }}
-                  label={`${t('routines.target')}: ${ex.target_sets}×${ex.target_reps}${
-                    ex.target_weight_kg ? ` · ${formatWeight(ex.target_weight_kg, unit)}` : ''}`}
+                  label={`${t('routines.target')}: ${ex.target_sets}×${timed
+                    ? t('exerciseSearch.seconds', { count: ex.target_duration_sec }) : ex.target_reps}${
+                    !timed && ex.target_weight_kg ? ` · ${formatWeight(ex.target_weight_kg, unit)}` : ''}`}
                 />
                 {!!ex.rest_sec && ex.rest_sec > 0 && <Chip size="small" variant="outlined" icon={<TimerIcon />}
                   label={t('workoutSessionUx.rest', { seconds: ex.rest_sec })} />}
                 {ex.change && changeIcon[ex.change]}
               </Stack>
-              {!!ex.target_weight_kg && <Typography variant="caption" color="text.secondary">
+              {!timed && !!ex.target_weight_kg && <Typography variant="caption" color="text.secondary">
                 {t('workoutSessionUx.targetEquivalent', { weight: formatWeight(ex.target_weight_kg, equivalentUnit) })}
               </Typography>}
               {ex.ai_note && (
@@ -677,7 +686,7 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
             </Box>
           </Stack>
 
-          <LoadBasisGuidance exercise={ex} compact={!ex.load_basis_review_required && !!ex.load_basis} />
+          {!timed && <LoadBasisGuidance exercise={ex} compact={!ex.load_basis_review_required && !!ex.load_basis} />}
           {!readOnly && ex.routine_addition && <Chip size="small" variant="outlined" sx={{ alignSelf: 'flex-start' }}
             label={t(ex.routine_defaults_excluded ? 'sessionAdd.onlyThisWorkout' : 'sessionAdd.inRoutine')} />}
           {!readOnly && !allDone && <Button variant="outlined" onClick={onReplaceToday} disabled={disabled}
@@ -701,9 +710,14 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
                   checkedIcon={<CheckCircleIcon color="success" />}
                 />}
               {readOnly ? <Stack direction="row" spacing={2} alignItems="baseline" flexWrap="wrap" useFlexGap sx={{ gridColumn: 2, gridRow: 1 }}>
-                <Typography fontWeight={600}>{formatWeight(set.weight_kg, unit)} × {set.reps}</Typography>
-                <Typography variant="caption" color="text.secondary">≈ {formatWeight(set.weight_kg, equivalentUnit)}</Typography>
-              </Stack> : <Box sx={{ display: 'contents' }}>
+                <Typography fontWeight={600}>{timed ? t('exerciseSearch.seconds', { count: set.duration_sec ?? ex.target_duration_sec })
+                  : `${formatWeight(set.weight_kg, unit)} × ${set.reps}`}</Typography>
+                {!timed && <Typography variant="caption" color="text.secondary">≈ {formatWeight(set.weight_kg, equivalentUnit)}</Typography>}
+              </Stack> : timed ? <TextField type="number" size="small" disabled={disabled}
+                sx={{ gridColumn: '2 / -1' }} label={t('exerciseSearch.durationSeconds')}
+                value={set.duration_sec ?? ex.target_duration_sec}
+                onChange={event => onSetChange(setIdx, 'duration_sec', Math.max(0, Math.trunc(Number(event.target.value))))}
+                slotProps={{ htmlInput: { min: 1, step: 1 } }} /> : <Box sx={{ display: 'contents' }}>
                 <SessionWeightInput
                   valueKg={set.weight_kg}
                   unit={unit}
@@ -719,7 +733,7 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
                   usageAction="reps_edited"
                 />
               </Box>}
-              {!readOnly && <Typography variant="caption" color="text.secondary" sx={{ gridColumn: '2 / -1', lineHeight: 1.2 }}>
+              {!readOnly && !timed && <Typography variant="caption" color="text.secondary" sx={{ gridColumn: '2 / -1', lineHeight: 1.2 }}>
                 ≈ {formatWeight(set.weight_kg, equivalentUnit)}
               </Typography>}
               {!readOnly && <FormControlLabel label={t(set.done ? 'workoutSessionUx.setSaved' : 'workoutSessionUx.saveSet')}
@@ -766,10 +780,10 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
               onClick={onSaveInRoutine}>{t('sessionAdd.saveInRoutine')}</Button>}
           </Stack>}
 
-          {!readOnly && <Button variant="text" startIcon={<AutoFixHighIcon />} sx={{ alignSelf: 'flex-start', minHeight: 44 }}
+          {!readOnly && !timed && <Button variant="text" startIcon={<AutoFixHighIcon />} sx={{ alignSelf: 'flex-start', minHeight: 44 }}
             disabled={disabled || allDone} onClick={onSubstitute}>{t('workoutTools.substitute')}</Button>}
 
-          {!readOnly && <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+          {!readOnly && !timed && <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
             <Typography variant="body2" color="text.secondary">{t('workoutSessionUx.machineUnit')}</Typography>
             <ToggleButtonGroup value={unit} exclusive disabled={disabled} size="small"
               aria-label={t('workoutSessionUx.unitFor', { exercise: ex.name })}
@@ -779,7 +793,7 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
             </ToggleButtonGroup>
           </Stack>}
 
-          {!readOnly && <LoadBasisControl exercise={ex} disabled={disabled} onChange={onBasisChange}
+          {!readOnly && !timed && <LoadBasisControl exercise={ex} disabled={disabled} onChange={onBasisChange}
             hint={t('loadBasis.activeChoiceHint')} />}
 
             <Stack direction="row" gap={1} flexWrap="wrap">
