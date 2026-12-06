@@ -1,6 +1,7 @@
 {
   "progression": {
     "title": "Weekly recap",
+    "advice": { "weight": "Try a little more weight", "reps": "Try one more rep per set" },
     "exercises": "See exercises",
     "done": "What you did",
     "pending": "What was left unfinished",
@@ -19,6 +20,11 @@
     "approve": "Approve and save",
     "replace": "Replace exercise",
     "replaceNamed": "Replace {{exercise}}",
+    "replaceAction": "Replace",
+    "replacePermanentHint": "This replacement is saved to this day of the routine for future workouts.",
+    "replaceError": "The exercise could not be saved. Try again or reopen the routine if it has changed.",
+    "draftHint": "This is a draft. Edit the exercises and save the routine when it’s ready.",
+    "discard": "Discard draft",
     "measurementTitle": "Measurements used",
     "sources": { "pdf": "PDF report", "text": "Free-text measurements", "image": "Image report" },
     "unspecifiedSource": "Source not specified",

@@ -119,6 +119,40 @@ async function expectOriginalProgress(page: Page) {
   await expect(chart.getByRole('group', { name: 'Set 2', exact: true }).getByText('9 reps', { exact: true })).toBeVisible();
 }
 
+test('replace a routine exercise in its day without changing draft or completed workouts', async ({ page }) => {
+  const first = { id: 'day-a', name: 'Day A', exercises: [exercise()] };
+  const second = { id: 'day-b', name: 'Day B', exercises: [exercise('Other day press', 'other-press')] };
+  const history = { ...session('previous', '2026-10-16'), day_id: first.id };
+  const draft: WorkoutSession = { ...session('draft', '2026-10-18'), status: 'active', day_id: first.id };
+  await seed(page, { id: ROUTINE_ID, name: 'Evolving training plan', days: [first, second],
+    exercises: [...first.exercises, ...second.exercises] }, [history, draft]);
+  const before = await stored(page);
+  await exerciseCard(page, ORIGINAL).getByRole('button', { name: `Replace ${ORIGINAL}`, exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Replace exercise' });
+  await picker.getByRole('combobox').fill('Replacement press');
+  await picker.getByRole('button', { name: /Add custom/ }).click();
+  const config = page.getByRole('dialog', { name: 'Custom exercise' });
+  await expect(config.getByText(/saved to this day.*future workouts/)).toBeVisible();
+  await config.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(exerciseCard(page, 'Replacement press')).toBeVisible();
+  await page.reload();
+  await expect(exerciseCard(page, 'Replacement press')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Resume workout' })).toBeVisible();
+
+  const after = await stored(page);
+  const updated = after.routines[0];
+  expect(updated.days?.[0].exercises[0]).toMatchObject({ id: EXERCISE_ID, name: 'Replacement press',
+    sets: 2, reps: 10, progress_previous_exercises: [{ name: ORIGINAL }] });
+  expect(updated.days?.[0].exercises[0].weight_kg ?? 0).toBe(0);
+  expect(updated.days?.[1]).toEqual(second);
+  expect(updated.exercises).toEqual(updated.days?.flatMap(day => day.exercises));
+  expect(after.sessions).toEqual(before.sessions);
+  expect(after.logs).toEqual(before.logs);
+  await page.getByRole('button', { name: 'View progress', exact: true }).click();
+  await selectProgressExercise(page, ORIGINAL, true);
+  await expectOriginalProgress(page);
+});
+
 async function expectHistoryUnchanged(page: Page, before: DemoDb) {
   const after = await stored(page);
   expect(after.sessions).toEqual(before.sessions);
@@ -308,6 +342,7 @@ test('converting a named flat legacy workout retains first-day ownership when a 
   await expect(dialog).toBeHidden();
   const first = (await stored(page)).routines[0].days![0];
   expect(first.includes_legacy_sessions).toBe(true);
+  await expect(page.getByRole('tab', { name: oldName, exact: true, selected: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Day 1', exact: true }).click();
   await renameDay(page, 'Inherited foundation');
   await page.getByRole('button', { name: 'View progress', exact: true }).click();

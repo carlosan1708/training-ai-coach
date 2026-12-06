@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Box,
@@ -29,12 +29,13 @@ import type { RoutineExercise } from '../../types/routine';
 interface Props {
   open: boolean;
   onClose: () => void;
-  onAdd: (exercise: RoutineExercise) => void;
+  onAdd: (exercise: RoutineExercise) => void | Promise<void>;
   replacing?: RoutineExercise;
+  saveHint?: string;
 }
 
 /** Search the exercise library (with demo images) or add a custom exercise. */
-export default function ExercisePickerDialog({ open, onClose, onAdd, replacing }: Props) {
+export default function ExercisePickerDialog({ open, onClose, onAdd, replacing, saveHint }: Props) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage;
   const [library, setLibrary] = useState<LibraryExercise[] | null>(null);
@@ -42,6 +43,9 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing }
   const [search, setSearch] = useState('');
   const [configuring, setConfiguring] = useState<RoutineExercise | null>(null);
   const [isCustom, setIsCustom] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const saveLock = useRef(false);
   const targets = { sets: replacing?.sets ?? 3, reps: replacing?.reps ?? 10,
     ...(replacing?.rest_sec != null ? { rest_sec: replacing.rest_sec } : {}) };
 
@@ -77,9 +81,20 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing }
     setConfiguring({ name: search.trim(), ...targets });
   };
 
-  const handleSave = (ex: RoutineExercise) => {
-    setConfiguring(null);
-    onAdd(ex);
+  const handleSave = async (ex: RoutineExercise) => {
+    if (saveLock.current) return;
+    saveLock.current = true;
+    setSaving(true);
+    setSaveFailed(false);
+    try {
+      await onAdd(ex);
+      setConfiguring(null);
+    } catch {
+      setSaveFailed(true);
+    } finally {
+      saveLock.current = false;
+      setSaving(false);
+    }
   };
 
   return (
@@ -127,7 +142,10 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing }
         open={!!configuring}
         initial={configuring}
         editableName={isCustom}
-        onClose={() => setConfiguring(null)}
+        saving={saving}
+        saveHint={saveHint}
+        saveError={saveFailed ? t('trainingPlan.replaceError') : undefined}
+        onClose={() => { setSaveFailed(false); setConfiguring(null); }}
         onSave={handleSave}
       />
     </>

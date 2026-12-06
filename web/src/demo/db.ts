@@ -18,7 +18,7 @@ import { acceptAvatarReport, AvatarReportConflict, isAvatarReportId, selectAvata
 import { workoutPoints } from '../lib/workoutPoints';
 import type { WeightUnit } from '../lib/units';
 import { buildEditedSessionLog, buildEditedSessionRoutine, buildWorkoutSessionEdit } from '../lib/sessionHistoryChanges';
-import { assertWorkoutAdditionsPreserved, buildWorkoutExerciseAddition, buildWorkoutExerciseSubstitutionChanges, exercisesWithChangedDefaults, prepareWorkoutExerciseAddition } from '../lib/workoutExerciseAddition';
+import { assertWorkoutAdditionsPreserved, buildRoutineExerciseReplacement, buildWorkoutExerciseAddition, buildWorkoutExerciseSubstitutionChanges, exercisesWithChangedDefaults, prepareWorkoutExerciseAddition } from '../lib/workoutExerciseAddition';
 
 export const DB_KEY = 'tac_demo_db';
 export const DEMO_UID = 'demo-user';
@@ -184,6 +184,18 @@ export const updateRoutine = (id: string, data: Partial<Omit<Routine, 'id'>>) =>
     r.id === id ? { ...r, ...data, updated_at: Date.now() } : r
   );
   write(db);
+};
+
+export const replaceRoutineExercise = (id: string, dayId: string | undefined, index: number,
+  expected: RoutineExercise, configured: RoutineExercise): Routine => {
+  const db = read();
+  const routine = db.routines?.find(item => item.id === id);
+  if (!routine) throw new Error('The routine no longer exists');
+  const changes = buildRoutineExerciseReplacement(routine, dayId, index, expected, configured);
+  const next = { ...routine, ...changes, updated_at: Date.now() };
+  db.routines = db.routines.map(item => item === routine ? next : item);
+  write(db);
+  return next;
 };
 
 export const deleteRoutine = (id: string) => {

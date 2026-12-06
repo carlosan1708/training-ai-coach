@@ -228,7 +228,7 @@ for (const format of ['flat', 'multi-day']) {
 test('starts with last saved weights by default and can cancel without changing history or logs', async ({ page }) => {
   await enterDemo(page);
   await page.goto('/routines/demo-routine-upper');
-  await expect(page.getByRole('checkbox', { name: 'Adjust with AI', exact: true })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Adjust this workout with AI', exact: true })).not.toBeChecked();
   const before = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!));
   const routine = before.routines.find((r: { id: string }) => r.id === 'demo-routine-upper');
   await page.getByRole('button', { name: 'Start Workout', exact: true }).tap();

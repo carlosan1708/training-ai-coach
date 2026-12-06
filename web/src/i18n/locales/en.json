@@ -307,7 +307,7 @@
     "addDay": "Add day",
     "defaultDayName": "Day {{number}}",
     "emptyDay": "No exercises in this day yet. Add an exercise to get started.",
-    "adjustWithAi": "Adjust with AI",
+    "adjustWithAi": "Adjust this workout with AI",
     "startingSession": "Starting workout...",
     "cancelSession": "Cancel workout",
     "cancelSessionTitle": "Cancel this workout?",

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  Alert,
   Button,
   Dialog,
   DialogActions,
@@ -33,6 +34,9 @@ interface Props {
   recordedReference?: RecordedExerciseReference;
   /** Allow editing name / custom GIF URL (custom exercises). */
   editableName?: boolean;
+  saving?: boolean;
+  saveHint?: string;
+  saveError?: string;
   onClose: () => void;
   onSave: (exercise: RoutineExercise) => void;
 }
@@ -40,7 +44,7 @@ interface Props {
 const DEFAULTS: RoutineExercise = { name: '', sets: 3, reps: 10 };
 
 /** Configure sets / reps / weight / rest for a routine exercise. */
-export default function ExerciseConfigDialog({ open, initial, recordedReference, editableName, onClose, onSave }: Props) {
+export default function ExerciseConfigDialog({ open, initial, recordedReference, editableName, saving, saveHint, saveError, onClose, onSave }: Props) {
   const { t, i18n } = useTranslation();
   const profile = useProfileStore(state => state.profile);
   const [ex, setEx] = useState<RoutineExercise>(DEFAULTS);
@@ -125,7 +129,7 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
   };
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
+    <Dialog open={open} onClose={saving ? undefined : onClose} fullWidth maxWidth="xs">
       <DialogTitle>{editableName ? t('routines.customExercise') : exerciseDisplayName(ex.name, i18n.resolvedLanguage, ex.library_id)}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
@@ -245,18 +249,20 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
             onChange={(e) => set('notes', e.target.value)}
             size="small" fullWidth multiline
           />
+          {saveHint && <Typography variant="body2" color="text.secondary">{saveHint}</Typography>}
+          {saveError && <Alert severity="error">{saveError}</Alert>}
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('common.cancel')}</Button>
+        <Button onClick={onClose} disabled={saving}>{t('common.cancel')}</Button>
         <Button
           variant="contained"
-          disabled={!ex.name.trim() || !ex.sets || (timed
+          disabled={saving || !ex.name.trim() || !ex.sets || (timed
             ? typeof ex.duration_sec !== 'number' || !Number.isInteger(ex.duration_sec) || ex.duration_sec < 1
             : !ex.reps)}
           onClick={save}
         >
-          {t('common.save')}
+          {t(saving ? 'redesign.profile.saving' : 'common.save')}
         </Button>
       </DialogActions>
     </Dialog>

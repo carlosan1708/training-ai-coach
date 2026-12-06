@@ -5,6 +5,48 @@ import { enterDemo, waitForDemoWeeklyReport } from './helpers';
 
 test.use({ timezoneId: 'America/Costa_Rica' });
 
+test('routine cards recommend progression only with two comparable logged workouts', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-02T17:00:00Z') });
+  await enterDemo(page);
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
+    const routine = { id: 'weekly-advice', name: 'Weekly advice', exercises: [
+      { id: 'press', name: 'Practice press', sets: 2, reps: 8, load_basis: 'total' as const },
+      { id: 'push-ups', name: 'Push-ups', sets: 2, reps: 8 },
+      { id: 'row', name: 'Practice row', sets: 2, reps: 8, load_basis: 'total' as const },
+      { id: 'pull', name: 'Assisted pull-up', sets: 2, reps: 8, load_basis: 'total' as const },
+      { id: 'plank', name: 'Plank', sets: 2, reps: 0, duration_sec: 30 },
+      { id: 'new', name: 'New exercise', sets: 2, reps: 8 },
+    ] };
+    data.routines = [routine];
+    data.sessions = ['2026-11-23', '2026-11-30'].map((date, index) => ({
+      id: date, date, routine_id: routine.id, routine_name: routine.name, status: 'completed',
+      exercises: routine.exercises.slice(0, -1).map(exercise => ({
+        name: exercise.name, routine_exercise_id: exercise.id, target_sets: 2, target_reps: exercise.reps,
+        ...(exercise.load_basis ? { load_basis: exercise.load_basis, load_basis_confirmed: true } : {}),
+        sets: Array.from({ length: 2 }, () => ({ reps: exercise.reps, weight_kg: exercise.load_basis ? 40 : 0,
+          done: exercise.id !== 'row' || index === 0, ...(exercise.duration_sec ? { duration_sec: exercise.duration_sec } : {}) })),
+      })),
+    }));
+    localStorage.setItem('tac_demo_db', JSON.stringify(data));
+  });
+  await page.goto('/routines/weekly-advice');
+  const card = (name: string) => page.locator('.MuiCard-root')
+    .filter({ has: page.getByRole('button', { name: `Replace ${name}`, exact: true }) });
+  const weight = 'Try a little more weight';
+  const reps = 'Try one more rep per set';
+  await expect(card('Practice press').getByText(weight, { exact: true })).toBeVisible();
+  await expect(card('Push-ups').getByText(reps, { exact: true })).toBeVisible();
+  await expect(page.getByText(weight, { exact: true })).toHaveCount(1);
+  await expect(page.getByText(reps, { exact: true })).toHaveCount(1);
+
+  await page.clock.setSystemTime(new Date('2026-12-08T17:00:00Z'));
+  await page.reload();
+  await expect(card('Practice press')).toBeVisible();
+  await expect(page.getByText(weight, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(reps, { exact: true })).toHaveCount(0);
+});
+
 test('weekly recap stays short after seven days and keeps workout details one tap away', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.clock.install({ time: new Date('2026-12-02T17:00:00Z') });

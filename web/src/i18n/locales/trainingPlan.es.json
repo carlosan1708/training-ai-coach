@@ -1,6 +1,7 @@
 {
   "progression": {
     "title": "Resumen semanal",
+    "advice": { "weight": "Prueba con un poco más de peso", "reps": "Prueba una repetición más por serie" },
     "exercises": "Ver ejercicios",
     "done": "Lo que hiciste",
     "pending": "Lo que quedó pendiente",
@@ -17,8 +18,13 @@
     "name": "Nombre del plan",
     "rhythm": "{{days}} días por semana · {{minutes}} min por sesión",
     "approve": "Aprobar y guardar",
-    "replace": "Cambiar ejercicio",
-    "replaceNamed": "Cambiar {{exercise}}",
+    "replace": "Sustituir ejercicio",
+    "replaceNamed": "Sustituir {{exercise}}",
+    "replaceAction": "Sustituir",
+    "replacePermanentHint": "La sustitución se guarda en este día de la rutina para tus próximos entrenamientos.",
+    "replaceError": "No se pudo guardar el ejercicio. Intenta de nuevo o vuelve a abrir la rutina si cambió.",
+    "draftHint": "Este es un borrador. Ajusta los ejercicios y guarda la rutina cuando esté lista.",
+    "discard": "Descartar borrador",
     "measurementTitle": "Mediciones usadas",
     "sources": { "pdf": "Informe PDF", "text": "Mediciones en texto libre", "image": "Informe en imagen" },
     "unspecifiedSource": "Fuente sin especificar",

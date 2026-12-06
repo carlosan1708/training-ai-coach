@@ -307,7 +307,7 @@
     "addDay": "Añadir día",
     "defaultDayName": "Día {{number}}",
     "emptyDay": "Este día aún no tiene ejercicios. Añade uno para empezar.",
-    "adjustWithAi": "Ajustar con IA",
+    "adjustWithAi": "Ajustar esta sesión con IA",
     "startingSession": "Iniciando entrenamiento...",
     "cancelSession": "Cancelar entrenamiento",
     "cancelSessionTitle": "¿Cancelar este entrenamiento?",

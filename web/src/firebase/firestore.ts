@@ -42,7 +42,7 @@ import { compareWorkoutSessionsNewestFirst } from '../lib/sessionOrder';
 import { workoutPoints } from '../lib/workoutPoints';
 import { workoutSwapOverrides } from '../lib/trainingSchedule';
 import { buildEditedSessionLog, buildEditedSessionRoutine, buildWorkoutSessionEdit, validateWorkoutSessionEdit } from '../lib/sessionHistoryChanges';
-import { assertWorkoutAdditionsPreserved, buildWorkoutExerciseAddition, buildWorkoutExerciseSubstitutionChanges, exercisesWithChangedDefaults, prepareWorkoutExerciseAddition } from '../lib/workoutExerciseAddition';
+import { assertWorkoutAdditionsPreserved, buildRoutineExerciseReplacement, buildWorkoutExerciseAddition, buildWorkoutExerciseSubstitutionChanges, exercisesWithChangedDefaults, prepareWorkoutExerciseAddition } from '../lib/workoutExerciseAddition';
 
 const noop = () => {};
 
@@ -341,6 +341,22 @@ export const updateRoutine = async (
     { ...data, updated_at: serverTimestamp() },
     { merge: true }
   );
+};
+
+export const replaceRoutineExercise = async (uid: string, routineId: string, dayId: string | undefined,
+  index: number, expected: RoutineExercise, exercise: RoutineExercise): Promise<Routine> => {
+  const configured = prepareWorkoutExerciseAddition(exercise);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() =>
+    normalizeRoutine(demoDb.replaceRoutineExercise(routineId, dayId, index, expected, configured)));
+  const ref = doc(db, 'users', uid, 'routines', routineId);
+  return runTransaction(db, async transaction => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists()) throw new Error('The routine no longer exists');
+    const routine = { ...snapshot.data(), id: snapshot.id } as Routine;
+    const changes = buildRoutineExerciseReplacement(routine, dayId, index, expected, configured);
+    transaction.update(ref, { ...changes, updated_at: serverTimestamp() });
+    return normalizeRoutine({ ...routine, ...changes });
+  });
 };
 
 export const deleteRoutine = async (uid: string, routineId: string) => {

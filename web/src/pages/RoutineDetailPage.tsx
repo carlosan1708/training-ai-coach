@@ -1,9 +1,7 @@
-import LoadBasisGuidance, { RecordedLoadReference } from '../components/workouts/LoadBasisGuidance';
 import { loadConvention } from '../lib/loadBasis';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { exerciseDisplayName, exerciseTerm } from '../lib/exerciseLibrary';
 import {
   Alert,
   Box,
@@ -26,15 +24,11 @@ import {
   Tab,
   Tabs,
   TextField,
-  Tooltip,
   Typography,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
-import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
-import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import TimerIcon from '@mui/icons-material/Timer';
 import HistoryIcon from '@mui/icons-material/History';
@@ -43,11 +37,11 @@ import FitnessCenterIcon from '@mui/icons-material/FitnessCenter';
 import { useAuthStore } from '../store/authStore';
 import { useProfileStore } from '../store/profileStore';
 import {
-  getRoutine, updateRoutine, getRoutineSessionsPage, getActiveWorkoutSessions, addWorkoutSession,
+  getRoutine, updateRoutine, replaceRoutineExercise, getRoutineSessionsPage, getActiveWorkoutSessions, addWorkoutSession,
 } from '../firebase/firestore';
 import type { RoutineSessionsCursor } from '../firebase/firestore';
 import { planWorkoutSessionFn as planSessionFn } from '../firebase/callables';
-import ExerciseGif from '../components/ExerciseGif';
+import RoutineExerciseCard from '../components/routines/RoutineExerciseCard';
 import ExercisePickerDialog from '../components/routines/ExercisePickerDialog';
 import ExerciseConfigDialog from '../components/routines/ExerciseConfigDialog';
 import ExerciseProgress from '../components/routines/ExerciseProgress';
@@ -58,6 +52,7 @@ import { localDateKey } from '../lib/dates';
 import { findRecordedExerciseReference, resolveExerciseDefaults, sessionMatchesDay } from '../lib/exerciseDefaults';
 import { compareWorkoutSessionsNewestFirst } from '../lib/sessionOrder';
 import { getScheduledWeekdays } from '../lib/trainingSchedule';
+import { weeklyProgression } from '../lib/weeklyProgression';
 import { routineProgressChoices } from '../lib/routineProgress';
 import { buildWorkoutExercises, prepareSavedWorkout } from '../lib/startWorkout';
 import type {
@@ -67,7 +62,7 @@ import type {
 const today = localDateKey;
 
 export default function RoutineDetailPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const progressView = searchParams.get('view') === 'progress';
@@ -89,8 +84,7 @@ export default function RoutineDetailPage() {
   const selectedDay = routine?.days?.find(day => day.id === selectedDayId) ?? routine?.days?.[0];
   const exercises = selectedDay?.exercises ?? routine?.exercises ?? [];
 
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [pickerDayId, setPickerDayId] = useState<string | undefined>(undefined);
+  const [picker, setPicker] = useState<{ dayId?: string; replacement?: { index: number; exercise: RoutineExercise } } | null>(null);
   const [editTarget, setEditTarget] = useState<{ dayId?: string; index: number; exerciseId?: string } | null>(null);
   const [metaOpen, setMetaOpen] = useState(false);
   const [metaName, setMetaName] = useState('');
@@ -181,6 +175,9 @@ export default function RoutineDetailPage() {
     [sessions, routine, selectedDay]
   );
   const progressChoices = routineProgressChoices(exercises, completed);
+  const date = today();
+  const recommendations = useMemo(() => routine ? weeklyProgression(routine, sessions, date, selectedDay?.id) : [],
+    [routine, sessions, date, selectedDay?.id]);
   const chartExercise = progressChoices.find(choice => choice.key === requestedChartExercise)
     ?? progressChoices[0];
   const activeSession = useMemo(
@@ -226,11 +223,16 @@ export default function RoutineDetailPage() {
     }
   };
 
-  const addExercise = (ex: RoutineExercise) => {
-    if (!routine) return;
-    const targetExercises = pickerDayId
-      ? routine.days?.find(day => day.id === pickerDayId)?.exercises : routine.exercises;
-    if (targetExercises) saveExercises([...targetExercises, ex], pickerDayId);
+  const savePickedExercise = async (ex: RoutineExercise) => {
+    if (!routine || !currentUser || !picker) return;
+    const { dayId, replacement } = picker;
+    if (replacement) {
+      setRoutine(await replaceRoutineExercise(currentUser.uid, routine.id, dayId, replacement.index, replacement.exercise, ex));
+    } else {
+      const target = dayId ? routine.days?.find(day => day.id === dayId)?.exercises : routine.exercises;
+      if (target) await saveExercises([...target, ex], dayId);
+    }
+    setPicker(null);
   };
 
   const updateExercise = (ex: RoutineExercise) => {
@@ -456,8 +458,7 @@ export default function RoutineDetailPage() {
         {!progressView && <>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
           <Button variant="outlined" startIcon={<AddIcon />} onClick={() => {
-            setPickerDayId(getCurrentDay()?.id);
-            setPickerOpen(true);
+            setPicker({ dayId: getCurrentDay()?.id });
           }}
             sx={{ minHeight: 44, flex: 1 }}>
             {t('routines.addExercise')}
@@ -512,63 +513,21 @@ export default function RoutineDetailPage() {
         </Typography>
         {exercises.length === 0 && <Alert severity="info">{t('routines.emptyDay')}</Alert>}
 
-        {exercises.map((ex, idx) => {
-          const defaults = resolveExerciseDefaults(routine, idx, sessions, selectedDay?.id);
-          const firstSet = defaults.sets[0];
-          return (
-          <Card key={`${ex.name}-${idx}`} variant="outlined">
-            <CardContent sx={{ '&:last-child': { pb: 2 } }}>
-              <Stack direction="row" alignItems="center" sx={{ display: 'grid', gridTemplateColumns: { xs: '56px minmax(0,1fr)', sm: '72px minmax(0,1fr) auto' }, gap: { xs: 1.25, sm: 2 } }}>
-                <Box sx={{ bgcolor: '#f6f3fb', borderRadius: 3, overflow: 'hidden', width: { xs: 56, sm: 72 }, height: { xs: 56, sm: 72 } }}><ExerciseGif gifUrl={ex.gif_url} images={ex.images} size="100%" /></Box>
-                <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{exerciseDisplayName(ex.name, i18n.resolvedLanguage, ex.library_id)}</Typography>
-                  <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
-                    <Chip
-                      size="small"
-                      label={`${ex.sets}×${ex.duration_sec != null
-                        ? t('exerciseSearch.seconds', { count: firstSet?.duration_sec ?? ex.duration_sec })
-                        : `${firstSet?.reps ?? ex.reps}${firstSet?.weight_kg ? ` · ${formatWeight(firstSet.weight_kg, getExerciseWeightUnit(profile, defaults))}` : ''}`}`}
-                    />
-                    {ex.rest_sec != null && ex.rest_sec > 0 && (
-                      <Chip size="small" variant="outlined" icon={<TimerIcon />} label={`${ex.rest_sec}s`} />
-                    )}
-                    {ex.muscle_group && (
-                      <Chip size="small" variant="outlined" label={exerciseTerm(ex.muscle_group, i18n.resolvedLanguage)} sx={{ textTransform: 'capitalize' }} />
-                    )}
-                  </Stack>
-                  {ex.duration_sec == null && <LoadBasisGuidance exercise={ex} compact />}
-                  {ex.duration_sec == null && ex.load_basis_review_required && defaults.recorded && <RecordedLoadReference reference={defaults.recorded} />}
-                  {ex.notes && (
-                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                      {ex.notes}
-                    </Typography>
-                  )}
-                </Box>
-                <Stack direction="row" sx={{ gridColumn: { xs: '1 / -1', sm: 'auto' }, justifyContent: 'flex-end' }}>
-                <Stack direction={{ xs: 'row', sm: 'column' }}>
-                  <IconButton aria-label={t('common.moveUp')} size="small" onClick={() => moveExercise(ex, idx, -1)} disabled={idx === 0}>
-                    <KeyboardArrowUpIcon fontSize="small" />
-                  </IconButton>
-                  <IconButton aria-label={t('common.moveDown')} size="small" onClick={() => moveExercise(ex, idx, 1)} disabled={idx === exercises.length - 1}>
-                    <KeyboardArrowDownIcon fontSize="small" />
-                  </IconButton>
-                </Stack>
-                <Stack direction={{ xs: 'row', sm: 'column' }}>
-                  <IconButton aria-label={t('common.edit')} size="small" onClick={() => openExerciseEditor(ex, idx)}>
-                    <EditIcon fontSize="small" />
-                  </IconButton>
-                  <Tooltip title={t('exerciseLog.remove')}>
-                    <IconButton size="small" color="error" aria-label={t('exerciseLog.remove')} onClick={() => removeExercise(ex, idx)}>
-                      <DeleteIcon fontSize="small" />
-                    </IconButton>
-                  </Tooltip>
-                </Stack>
-                </Stack>
-              </Stack>
-            </CardContent>
-          </Card>
-          );
-        })}
+        {exercises.map((exercise, index) => <RoutineExerciseCard
+          key={exercise.id ?? `${exercise.name}-${index}`}
+          exercise={exercise}
+          defaults={resolveExerciseDefaults(routine, index, sessions, selectedDay?.id)}
+          advice={recommendations[index]}
+          canMoveUp={index > 0}
+          canMoveDown={index < exercises.length - 1}
+          onMove={delta => moveExercise(exercise, index, delta)}
+          onEdit={() => openExerciseEditor(exercise, index)}
+          onReplace={() => {
+            const target = getCurrentExercise(exercise, index);
+            if (target) setPicker({ dayId: target.day?.id, replacement: { index: target.index, exercise } });
+          }}
+          onRemove={() => removeExercise(exercise, index)}
+        />)}
         </>}
 
         {/* ── Progress ── */}
@@ -662,11 +621,13 @@ export default function RoutineDetailPage() {
           </DialogActions>
         </Box>
       </Dialog>
-      <ExercisePickerDialog
-        open={pickerOpen}
-        onClose={() => setPickerOpen(false)}
-        onAdd={(ex) => { setPickerOpen(false); addExercise(ex); }}
-      />
+      {picker && <ExercisePickerDialog
+        open
+        replacing={picker.replacement?.exercise}
+        saveHint={picker.replacement ? t('trainingPlan.replacePermanentHint') : undefined}
+        onClose={() => setPicker(null)}
+        onAdd={savePickedExercise}
+      />}
 
       <ExerciseConfigDialog
         open={editTarget !== null && !!editedExercise}

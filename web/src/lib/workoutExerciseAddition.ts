@@ -350,6 +350,45 @@ function replaceConfiguration(
     : { exercises: replace(routine.exercises) };
 }
 
+function replacementHistory(owner: RoutineExercise | undefined, configured: RoutineExercise) {
+  const previousNames = [...new Set([
+    ...(owner?.previous_names ?? []), ...(configured.previous_names ?? []), ...(owner ? [owner.name] : []),
+  ].filter(name => name && name !== configured.name))];
+  const previousExercises = [...(owner?.progress_previous_exercises ?? [])];
+  if (owner && (owner.name !== configured.name || owner.library_id !== configured.library_id)) {
+    const earlierNames = new Set(previousExercises.flatMap(previous => [previous.name, ...(previous.previous_names ?? [])]));
+    const aliases = owner.previous_names?.filter(name => !earlierNames.has(name));
+    previousExercises.push({ name: owner.name, ...(owner.library_id ? { library_id: owner.library_id } : {}),
+      ...(aliases?.length ? { previous_names: aliases } : {}) });
+  }
+  return {
+    ...(previousNames.length ? { previous_names: previousNames } : {}),
+    ...(previousExercises.length ? { progress_previous_exercises: previousExercises } : {}),
+  };
+}
+
+/** Replace one current prescription without rewriting any workout snapshots. */
+export function buildRoutineExerciseReplacement(routine: Routine, dayId: string | undefined, index: number,
+  expected: RoutineExercise, configured: RoutineExercise): Partial<Routine> {
+  const day = routine.days?.find(candidate => candidate.id === dayId);
+  if ((dayId || routine.days?.length) && !day) throw new Error('The training day no longer exists');
+  const exercises = day?.exercises ?? routine.exercises;
+  const position = expected.id ? exercises.findIndex(candidate => candidate.id === expected.id) : index;
+  const owner = exercises[position];
+  const all = routine.days?.length ? routine.days.flatMap(candidate => candidate.exercises ?? []) : exercises;
+  const replacementId = configured.id;
+  const id = expected.id ?? replacementId;
+  if (!owner || !replacementId || owner.id !== expected.id || owner.name !== expected.name
+    || owner.library_id !== expected.library_id || owner.targets_revision !== expected.targets_revision
+    || (!expected.id && metadataSignature(owner) !== metadataSignature(expected))
+    || all.some(candidate => candidate !== owner && candidate.id === id)) {
+    throw new Error('The routine exercise changed before the replacement could be saved');
+  }
+  return replaceConfiguration(routine, {
+    ...configured, id, ...replacementHistory(owner, configured), targets_revision: `substitution:${replacementId}`,
+  }, day, position);
+}
+
 /** A later draft discard must restore this explicitly accepted template, including its new identity. */
 function rebaseSubstitutionBackup(
   before: Routine, current: Routine, original: RoutineExercise, replacement: RoutineExercise,
@@ -455,23 +494,12 @@ export function buildWorkoutExerciseSubstitutionChanges(
       throw new Error('The alternative exercise id already belongs to the routine');
     }
     const fullSets = owner?.sets ?? source.target_sets;
-    const previousNames = [...new Set([
-      ...(owner?.previous_names ?? []), ...(configured.previous_names ?? []), ...(owner ? [owner.name] : []),
-    ].filter(name => name && name !== configured.name))];
     const weightUnit = configured.weight_unit ?? original.weight_unit ?? owner?.weight_unit;
     const unitOverride = configured.weight_unit != null ? configured.weight_unit_override
       : original.weight_unit != null ? original.weight_unit_override : owner?.weight_unit_override;
-    const previousExercises = [...(owner?.progress_previous_exercises ?? [])];
-    if (owner && (owner.name !== configured.name || owner.library_id !== configured.library_id)) {
-      const earlierNames = new Set(previousExercises.flatMap(previous => [previous.name, ...(previous.previous_names ?? [])]));
-      const aliases = owner.previous_names?.filter(name => !earlierNames.has(name));
-      previousExercises.push({ name: owner.name, ...(owner.library_id ? { library_id: owner.library_id } : {}),
-        ...(aliases?.length ? { previous_names: aliases } : {}) });
-    }
     permanentConfig = prepareWorkoutExerciseAddition({
       ...configured, id: stableId, sets: fullSets, targets_revision: `substitution:${requestId}`,
-      ...(previousNames.length ? { previous_names: previousNames } : {}),
-      ...(previousExercises.length ? { progress_previous_exercises: previousExercises } : {}),
+      ...replacementHistory(owner, configured),
       ...(weightUnit ? { weight_unit: weightUnit } : {}),
       ...(unitOverride != null ? { weight_unit_override: unitOverride } : {}),
       ...(configured.rest_sec == null && (owner?.rest_sec ?? original.rest_sec) != null

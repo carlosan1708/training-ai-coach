@@ -15,6 +15,7 @@ test('plan uses the selected goal and time and waits for approval after an exerc
   await page.getByRole('spinbutton', { name: 'Minutes per session' }).fill('20');
   await page.getByRole('button', { name: 'Generate', exact: true }).click();
   const review = page.getByRole('dialog', { name: 'Review your training plan' });
+  await expect(review.getByText('This is a draft.', { exact: false })).toBeVisible();
   await expect(review.getByText('2 days per week · 20 min per session', { exact: true }).first()).toBeVisible();
   await expect(review.getByText(/Weight · .* kg · \d{4}-\d{2}-\d{2}/)).toBeVisible();
   expect((await stored()).routines).toEqual(before.routines);
@@ -24,7 +25,11 @@ test('plan uses the selected goal and time and waits for approval after an exerc
   await picker.getByRole('combobox').fill('Synthetic step-up');
   await picker.getByRole('button', { name: /Add custom/ }).click();
   await page.getByRole('dialog', { name: 'Custom exercise' }).getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(review.getByText('Synthetic step-up · 2 × 12', { exact: true })).toBeVisible();
+  const firstDay = review.getByRole('region', { name: 'Day 1', exact: true });
+  const replacement = firstDay.locator('.MuiCard-root').filter({ hasText: 'Synthetic step-up' });
+  await expect(replacement.getByText('2×12', { exact: true })).toBeVisible();
+  await replacement.getByRole('button', { name: 'Move down', exact: true }).click();
+  await expect(firstDay.locator('.MuiCard-root').nth(1)).toContainText('Synthetic step-up');
   expect((await stored()).routines).toEqual(before.routines);
 
   await review.getByRole('button', { name: 'Approve and save' }).click();
@@ -34,7 +39,7 @@ test('plan uses the selected goal and time and waits for approval after an exerc
   expect(after.routines).toHaveLength(before.routines.length + 1);
   expect(after.routines[0].training_plan).toEqual({ goal: 'endurance', days_per_week: 2, minutes_per_session: 20 });
   expect(after.routines[0].days).toHaveLength(2);
-  expect(after.routines[0].days?.[0].exercises[0].name).toBe('Synthetic step-up');
+  expect(after.routines[0].days?.[0].exercises[1].name).toBe('Synthetic step-up');
   expect(after.routines.slice(1)).toEqual(before.routines);
   expect(after.sessions).toEqual(before.sessions);
   expect(after.logs).toEqual(before.logs);

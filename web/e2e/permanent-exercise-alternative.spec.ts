@@ -118,7 +118,8 @@ function expectHistoryPreserved(after: DemoDb, before: DemoDb, finished = false)
 
 async function preview(page: Page, spanish = false) {
   await revealTrainingOptions(page);
-  await page.getByRole('region', { name: 'Bench Press', exact: true }).getByRole('button', {
+  const exerciseName = spanish ? 'Press de banca con barra y agarre medio' : 'Bench Press';
+  await page.getByRole('region', { name: exerciseName, exact: true }).getByRole('button', {
     name: spanish ? 'Buscar alternativa con IA' : 'Find an alternative with AI', exact: true,
   }).click();
   const dialog = page.getByRole('dialog', { name: spanish ? 'Alternativas de ejercicio' : 'Exercise alternatives', exact: true });

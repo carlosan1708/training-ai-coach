@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField, Typography, useMediaQuery, type Theme } from '@mui/material';
 import { generateRoutineFn } from '../../firebase/callables';
 import { addRoutine } from '../../firebase/firestore';
 import { isQaAiPaused } from '../../lib/aiErrors';
@@ -10,6 +10,7 @@ import { useProfileStore } from '../../store/profileStore';
 import { trainingGoals, type GeneratedRoutine, type RoutineDay, type RoutineExercise, type TrainingPlanMeasurement, type TrainingPlanMeasurementSource, type TrainingPlanPreferences } from '../../types/routine';
 import ExerciseConfigDialog from './ExerciseConfigDialog';
 import ExercisePickerDialog from './ExercisePickerDialog';
+import RoutineExerciseCard from './RoutineExerciseCard';
 
 type Draft = { id: string; name: string; description: string; days: RoutineDay[]; measurements: TrainingPlanMeasurement[]; sources: TrainingPlanMeasurementSource[] };
 type Selection = { day: number; exercise: number; mode: 'edit' | 'replace' | 'add' };
@@ -34,6 +35,7 @@ async function prepareDraft(generated: GeneratedRoutine, measurements: TrainingP
 
 export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Props) {
   const { t, i18n } = useTranslation();
+  const smallScreen = useMediaQuery((theme: Theme) => theme.breakpoints.down('sm'));
   const profile = useProfileStore(state => state.profile);
   const [preferences, setPreferences] = useState<TrainingPlanPreferences>({
     goal: profile?.training_goal ?? 'general', days_per_week: profile?.training_days_per_week ?? 3,
@@ -92,17 +94,21 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
   };
 
   return <>
-    <Dialog open fullWidth maxWidth={draft ? 'sm' : 'xs'} onClose={() => !busy && !selection && onClose()} aria-labelledby="training-plan-title">
+    <Dialog open fullWidth fullScreen={!!draft && smallScreen} maxWidth={draft ? 'md' : 'xs'}
+      onClose={(_, reason) => { if (!busy && !selection && (!draft || reason !== 'backdropClick')) onClose(); }}
+      aria-labelledby="training-plan-title">
       <DialogTitle id="training-plan-title">{t(draft ? 'trainingPlan.review' : 'routines.generateAi')}</DialogTitle>
       <DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
         {draft ? <>
+          <Typography variant="body2" color="text.secondary">{t('trainingPlan.draftHint')}</Typography>
           <TextField fullWidth label={t('trainingPlan.name')} value={draft.name} disabled={!!busy} slotProps={{ htmlInput: { maxLength: 80 } }}
             onChange={event => setDraft({ ...draft, name: event.target.value })} />
           <Stack direction="row" gap={1} flexWrap="wrap">
             <Chip label={t(`onboarding.exercise.goalOptions.${preferences.goal}`)} />
             <Chip label={t('trainingPlan.rhythm', { days: preferences.days_per_week, minutes: preferences.minutes_per_session })} />
           </Stack>
-          {draft.description && <Typography variant="body2">{draft.description}</Typography>}
+          <TextField fullWidth multiline minRows={2} label={t('routines.description')} value={draft.description} disabled={!!busy}
+            onChange={event => setDraft({ ...draft, description: event.target.value })} />
           <Box>
             <Typography variant="subtitle2">{t('trainingPlan.measurementTitle')}</Typography>
             {draft.measurements.length ? draft.measurements.map(metric => <Typography key={metric.key} variant="body2" color="text.secondary">
@@ -125,18 +131,19 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
             sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1.5 }}>
             <Typography id={`plan-day-${day.id}`} component="h3" variant="subtitle1" fontWeight={700}>{day.name}</Typography>
             {300 + 30 * (day.exercises.length - 1) + day.exercises.reduce((seconds, exercise) => seconds
-              + exercise.sets * Math.max(30, exercise.reps * 3) + (exercise.sets - 1) * (exercise.rest_sec ?? 60), 0)
+              + exercise.sets * (exercise.duration_sec ?? Math.max(30, exercise.reps * 3)) + (exercise.sets - 1) * (exercise.rest_sec ?? 60), 0)
               > preferences.minutes_per_session * 60 && <Alert severity="warning">{t('trainingPlan.overTime')}</Alert>}
-            {day.exercises.map((exercise, index) => <Box key={exercise.id} sx={{ borderTop: 1, borderColor: 'divider', pt: 1 }}>
-              <Typography variant="body2" fontWeight={650}>{exercise.name} · {exercise.sets} × {exercise.reps}</Typography>
-              {exercise.notes && <Typography variant="caption" color="text.secondary">{exercise.notes}</Typography>}
-              <Stack direction="row" flexWrap="wrap" gap={0.5}>
-                <Button size="small" disabled={!!busy} aria-label={t('trainingPlan.replaceNamed', { exercise: exercise.name })}
-                  onClick={() => setSelection({ day: dayIndex, exercise: index, mode: 'replace' })}>{t('trainingPlan.replace')}</Button>
-                <Button size="small" disabled={!!busy} onClick={() => setSelection({ day: dayIndex, exercise: index, mode: 'edit' })}>{t('common.edit')}</Button>
-                <Button size="small" color="inherit" disabled={!!busy} onClick={() => updateExercises(dayIndex, items => items.filter((_, at) => at !== index))}>{t('common.delete')}</Button>
-              </Stack>
-            </Box>)}
+            {day.exercises.map((exercise, index) => <RoutineExerciseCard key={exercise.id} exercise={exercise}
+              disabled={!!busy} canMoveUp={index > 0} canMoveDown={index < day.exercises.length - 1}
+              onEdit={() => setSelection({ day: dayIndex, exercise: index, mode: 'edit' })}
+              onReplace={() => setSelection({ day: dayIndex, exercise: index, mode: 'replace' })}
+              onRemove={() => updateExercises(dayIndex, items => items.filter((_, at) => at !== index))}
+              onMove={delta => updateExercises(dayIndex, items => {
+                const next = [...items];
+                const destination = index + delta;
+                [next[index], next[destination]] = [next[destination], next[index]];
+                return next;
+              })} />)}
             <Button size="small" sx={{ alignSelf: 'start' }} disabled={!!busy} onClick={() => setSelection({ day: dayIndex, exercise: -1, mode: 'add' })}>{t('routines.addExercise')}</Button>
           </Stack>)}
         </> : <>
@@ -161,7 +168,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
         {error && <Alert severity="error">{t(error)}</Alert>}
       </Stack></DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap' }}>
-        <Button onClick={onClose} disabled={!!busy}>{t('common.cancel')}</Button>
+        <Button onClick={onClose} disabled={!!busy}>{t(draft ? 'trainingPlan.discard' : 'common.cancel')}</Button>
         {draft && <Button disabled={!!busy} onClick={() => { setDraft(null); setError(''); }}>{t('onboarding.back')}</Button>}
         <Button variant="contained" onClick={draft ? save : generate} startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
           disabled={!!busy || (draft ? !draft.name.trim() || draft.days.some(day => !day.exercises.length) : !validMinutes)}>
@@ -169,7 +176,8 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
         </Button>
       </DialogActions>
     </Dialog>
-    {selection?.mode === 'edit' && target && <ExerciseConfigDialog open initial={target} onClose={() => setSelection(null)} onSave={applyExercise} />}
+    {selection?.mode === 'edit' && target && <ExerciseConfigDialog open initial={target} editableName={!target.library_id}
+      onClose={() => setSelection(null)} onSave={applyExercise} />}
     {selection && selection.mode !== 'edit' && <ExercisePickerDialog open replacing={selection.mode === 'replace' ? target ?? undefined : undefined}
       onClose={() => setSelection(null)} onAdd={applyExercise} />}
   </>;
