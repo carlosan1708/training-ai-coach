@@ -49,6 +49,8 @@
       "change": "Change PIN or password",
       "current": "Current PIN or password",
       "newPin": "New PIN or password",
+      "showCredential": "Show {{label}}",
+      "hideCredential": "Hide {{label}}",
       "changed": "Your new PIN or password is saved.",
       "changeError": "We couldn’t save it. Check your current PIN or password and try again.",
       "addPerson": "Create profile without email",

@@ -76,9 +76,10 @@ test('the administrator opens the selected person’s profile without switching 
   await create.getByLabel('Person’s name').fill('Sample member');
   await create.getByLabel(/^Username/).fill('sample-member');
   await create.getByLabel(/^New PIN or password/).fill('7');
-  await create.getByLabel('Confirm new PIN or password').fill('Mismatching-99');
+  const confirmation = create.getByLabel(/^Confirm new PIN or password(?:\s*\*)?$/);
+  await confirmation.fill('Mismatching-99');
   await expect(create.getByRole('button', { name: 'Save access' })).toBeDisabled();
-  await create.getByLabel('Confirm new PIN or password').fill('7');
+  await confirmation.fill('7');
   await expect(create.getByRole('button', { name: 'Save access' })).toBeEnabled();
 });
 

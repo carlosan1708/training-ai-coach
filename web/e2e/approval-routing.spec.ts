@@ -63,3 +63,31 @@ test('an account switch waits for access belonging to the new user', async ({ pa
   await page.getByRole('button', { name: 'Deliver current account access', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Current route', exact: true })).toHaveText('/pending-approval');
 });
+
+test('a member can reveal the new PIN through the Spanish confirmation and close it', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('ui_language', 'es'));
+  await openAccessHarness(page, 'pinProfile=1');
+  await page.route('**/change_account_pin', route => route.fulfill({ json: { result: { changed: true } } }));
+  const change = page.getByRole('button', { name: 'Cambiar PIN o contraseña', exact: true });
+  await change.click();
+  const dialog = page.getByRole('dialog', { name: 'Cambiar PIN o contraseña' });
+  const newPin = dialog.getByLabel(/^PIN o contraseña nueva(?:\s*\*)?$/);
+  await dialog.getByLabel('PIN o contraseña actual', { exact: true }).fill('5');
+  await newPin.fill('7');
+  await dialog.getByLabel(/^Confirma el PIN o la contraseña(?:\s*\*)?$/).fill('7');
+  const show = dialog.getByRole('button', { name: 'Mostrar PIN o contraseña nueva' });
+  await show.click();
+  await expect(newPin).toHaveAttribute('type', 'text');
+  await dialog.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(dialog.getByText('Se guardó tu nuevo PIN o contraseña.')).toBeVisible();
+  await expect(newPin).toHaveAttribute('type', 'password');
+  await show.click();
+  await expect(newPin).toHaveValue('7');
+  await expect(newPin).toHaveAttribute('type', 'text');
+  await dialog.getByRole('button', { name: 'Ocultar PIN o contraseña nueva' }).click();
+  await expect(newPin).toHaveAttribute('type', 'password');
+  await dialog.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await change.click();
+  await expect(newPin).toHaveValue('');
+});

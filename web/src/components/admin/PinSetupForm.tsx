@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Alert, Button, Stack, TextField } from '@mui/material';
 import { setUpPinAccess, type Person } from '../../firebase/access';
 import PinCredentialFields from '../PinCredentialFields';
+import PinTextField from '../PinTextField';
 
 export default function PinSetupForm({ person, onCreated }: { person?: Person; onCreated?: (username: string) => void }) {
   const { t } = useTranslation();
@@ -15,7 +16,10 @@ export default function PinSetupForm({ person, onCreated }: { person?: Person; o
   const [busy, setBusy] = useState(false);
   const valid = (person || name.trim()) && /^[a-z0-9][a-z0-9_.-]{0,39}$/i.test(username.trim())
     && !!pin && pin === confirmation;
-  if (savedUsername) return <Alert severity="success">{t('access.pin.ready', { username: savedUsername })}</Alert>;
+  if (savedUsername) return <Stack spacing={2}>
+    <Alert severity="success">{t('access.pin.ready', { username: savedUsername })}</Alert>
+    <PinTextField readOnly label={t('access.pin.newPin')} value={pin} autoComplete="off" />
+  </Stack>;
 
   return <Stack component="form" spacing={1.5} onSubmit={event => {
     event.preventDefault();
@@ -24,7 +28,7 @@ export default function PinSetupForm({ person, onCreated }: { person?: Person; o
     void Promise.resolve().then(() => setUpPinAccess({
       ...(person ? { uid: person.uid } : { displayName: name.trim() }), username: username.trim(), pin,
     })).then(result => {
-      setPin(''); setConfirmation(''); setSavedUsername(result.username);
+      setConfirmation(''); setSavedUsername(result.username);
       onCreated?.(result.username);
     }).catch((failure: { message?: string; code?: string }) => setError(failure.message === 'access.pin.demo'
       ? 'access.pin.demo' : failure.code?.endsWith('already-exists') ? 'access.pin.taken' : 'access.pin.error'))

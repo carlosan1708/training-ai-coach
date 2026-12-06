@@ -1,5 +1,5 @@
-import { TextField } from '@mui/material';
 import { useTranslation } from 'react-i18next';
+import PinTextField from './PinTextField';
 
 interface Props {
   pin: string;
@@ -13,10 +13,10 @@ export default function PinCredentialFields({ pin, confirmation, disabled, onPin
   const { t } = useTranslation();
   const mismatch = !!confirmation && confirmation !== pin;
   return <>
-    <TextField required label={t('access.pin.newPin')} value={pin} onChange={event => onPinChange(event.target.value)}
-      type="password" autoComplete="new-password" disabled={disabled} />
-    <TextField required label={t('access.pin.confirmPin')} value={confirmation}
-      onChange={event => onConfirmationChange(event.target.value)} type="password" autoComplete="new-password"
+    <PinTextField required label={t('access.pin.newPin')} value={pin} onChange={event => onPinChange(event.target.value)}
+      autoComplete="new-password" disabled={disabled} />
+    <PinTextField required label={t('access.pin.confirmPin')} value={confirmation}
+      onChange={event => onConfirmationChange(event.target.value)} autoComplete="new-password"
       disabled={disabled} error={mismatch} helperText={mismatch ? t('access.pin.mismatch') : undefined} />
   </>;
 }

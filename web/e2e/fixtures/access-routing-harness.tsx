@@ -12,11 +12,13 @@ import { useProfileStore } from '../../src/store/profileStore';
 // Firebase listeners mount; page data stays in the local demo database.
 enableDemoMode();
 const params = new URLSearchParams(window.location.search);
-const initialStatus = params.get('status') === 'rejected' ? 'rejected' : 'pending';
+const pinProfile = params.has('pinProfile');
+const initialStatus = pinProfile ? 'approved' : params.get('status') === 'rejected' ? 'rejected' : 'pending';
 useAuthStore.setState({ currentUser: DEMO_USER, loading: false });
 useAccessStore.setState({ uid: DEMO_USER.uid, isOwner: false, loading: false });
 useProfileStore.setState({
   approvalUid: DEMO_USER.uid, approvalStatus: initialStatus, approvalLoading: false,
+  pinUsername: pinProfile ? 'sample-member' : null,
   profileUid: DEMO_USER.uid, profile: params.has('missingProfile') ? null : getProfile(), profileLoading: false,
 });
 
@@ -44,4 +46,5 @@ export function Harness() {
   </>;
 }
 
-createRoot(document.getElementById('root')!).render(<MemoryRouter initialEntries={[initialStatus === 'rejected' ? '/rejected' : '/pending-approval']}><Harness /></MemoryRouter>);
+const initialRoute = pinProfile ? '/profile' : initialStatus === 'rejected' ? '/rejected' : '/pending-approval';
+createRoot(document.getElementById('root')!).render(<MemoryRouter initialEntries={[initialRoute]}><Harness /></MemoryRouter>);

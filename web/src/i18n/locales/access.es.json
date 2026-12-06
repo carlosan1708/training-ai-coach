@@ -49,6 +49,8 @@
       "change": "Cambiar PIN o contraseña",
       "current": "PIN o contraseña actual",
       "newPin": "PIN o contraseña nueva",
+      "showCredential": "Mostrar {{label}}",
+      "hideCredential": "Ocultar {{label}}",
       "changed": "Se guardó tu nuevo PIN o contraseña.",
       "changeError": "No se pudo guardar. Revisa tu PIN o contraseña actual e inténtalo de nuevo.",
       "addPerson": "Crear perfil sin correo",

@@ -289,6 +289,7 @@
   "common": {
     "loading": "Cargando...",
     "save": "Guardar",
+    "close": "Cerrar",
     "cancel": "Cancelar",
     "delete": "Eliminar",
     "optional": "Opcional",

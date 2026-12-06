@@ -11,6 +11,7 @@ import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded';
 import InsightsRoundedIcon from '@mui/icons-material/InsightsRounded';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LanguageSwitcher from '../components/layout/LanguageSwitcher';
+import PinTextField from '../components/PinTextField';
 import { getPinSignInPreference, setPinSignInPreference, signInWithGoogle, signInWithPin } from '../firebase/auth';
 import { createUserStatus } from '../firebase/firestore';
 import { getDoc, doc } from 'firebase/firestore';
@@ -68,7 +69,7 @@ export default function SplashPage() {
             {showPin ? <Stack component="form" spacing={1.5} onSubmit={event => { event.preventDefault(); void handlePin(); }}>
               <TextField label={t('access.pin.username')} value={username} onChange={event => setUsername(event.target.value)}
                 autoFocus={!savedSignIn.username} autoComplete="username" disabled={loading} fullWidth />
-              <TextField label={t('access.pin.pin')} type="password" value={pin} onChange={event => setPin(event.target.value)}
+              <PinTextField label={t('access.pin.pin')} value={pin} onChange={event => setPin(event.target.value)}
                 autoFocus={!!savedSignIn.username} autoComplete="current-password" disabled={loading} fullWidth />
               <FormControlLabel label={t('access.pin.rememberDevice')} control={<Checkbox checked={remember} disabled={loading}
                 onChange={(_, checked) => { setRemember(checked); setPinSignInPreference(checked); }} />} />

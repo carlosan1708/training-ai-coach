@@ -27,6 +27,7 @@ import { useTrainingAvatar } from '../hooks/useTrainingAvatar';
 import { waitForWorkoutAutosaves } from '../lib/workoutAutosaves';
 import TrainingAvatarSelector from '../components/TrainingAvatarSelector';
 import PinCredentialFields from '../components/PinCredentialFields';
+import PinTextField from '../components/PinTextField';
 
 export default function ProfilePage() {
   const { t, i18n } = useTranslation();
@@ -165,7 +166,10 @@ function ChangePinDialog({ username, onClose }: { username: string; onClose: () 
   if (changed) return <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="change-pin-title">
     <DialogTitle id="change-pin-title">{t('access.pin.change')}</DialogTitle>
     <DialogContent>
-      <Alert severity="success">{t('access.pin.changed')}</Alert>
+      <Stack spacing={2} sx={{ pt: 0.5 }}>
+        <Alert severity="success">{t('access.pin.changed')}</Alert>
+        <PinTextField readOnly label={t('access.pin.newPin')} value={newPin} autoComplete="off" />
+      </Stack>
     </DialogContent>
     <DialogActions><Button onClick={onClose}>{t('common.close')}</Button></DialogActions>
   </Dialog>;
@@ -175,15 +179,15 @@ function ChangePinDialog({ username, onClose }: { username: string; onClose: () 
       if (!valid || busy) return;
       setBusy(true); setError(false);
       void changeAccountPin(username, current, newPin).then(() => {
-        setCurrent(''); setNewPin(''); setConfirmation(''); setChanged(true);
+        setCurrent(''); setConfirmation(''); setChanged(true);
       })
         .catch(() => setError(true)).finally(() => setBusy(false));
     }}>
       <DialogTitle id="change-pin-title">{t('access.pin.change')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 0.5 }}>
-          <TextField label={t('access.pin.current')} value={current} onChange={event => setCurrent(event.target.value)}
-            type="password" autoComplete="current-password" disabled={busy} />
+          <PinTextField label={t('access.pin.current')} value={current} onChange={event => setCurrent(event.target.value)}
+            autoComplete="current-password" disabled={busy} />
           <PinCredentialFields pin={newPin} confirmation={confirmation} disabled={busy} onPinChange={setNewPin} onConfirmationChange={setConfirmation} />
           {error && <Alert severity="error">{t('access.pin.changeError')}</Alert>}
         </Stack>
