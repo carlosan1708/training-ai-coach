@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { enterDemo, TINY_PNG, openWorkoutExercises, confirmWorkoutFinish } from './helpers';
+import { enterDemo, TINY_PNG, completeWorkoutSets, confirmWorkoutFinish } from './helpers';
 
 test.describe('AI coach & daily log', () => {
   test('chat replies with training context', async ({ page }) => {
@@ -53,9 +53,7 @@ test.describe('AI coach & daily log', () => {
     await page.getByText('Lower Body Power').first().click();
     await page.getByRole('button', { name: /Start Workout|Resume workout/ }).click();
     await page.waitForURL('**/session/**', { timeout: 15_000 });
-    await openWorkoutExercises(page);
-    const checks = page.locator('input[type="checkbox"]');
-    for (let i = 0; i < 4; i++) await checks.nth(i).check();
+    await completeWorkoutSets(page, 4);
     await page.getByRole('button', { name: 'Finish workout' }).click();
     await confirmWorkoutFinish(page);
     await expect(page).toHaveURL(/\/dashboard$/);
