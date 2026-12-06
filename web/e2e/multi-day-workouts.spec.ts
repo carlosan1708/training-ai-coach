@@ -248,6 +248,8 @@ test('starts with last saved weights by default and can cancel without changing 
   });
   await expect(firstCompletedSet).toBeVisible();
   await firstCompletedSet.check();
+  const benchToggle = page.getByRole('button', { name: 'Barbell Bench Press - Medium Grip', exact: true });
+  await expect(benchToggle).toHaveAttribute('aria-expanded', 'false');
   const options = page.getByTestId('workout-options');
   await options.locator('summary').click();
   await page.getByRole('button', { name: 'Cancel workout', exact: true }).tap();
@@ -256,6 +258,7 @@ test('starts with last saved weights by default and can cancel without changing 
   await page.screenshot({ path: test.info().outputPath('cancel-workout-mobile.png'), animations: 'disabled' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await confirmation.getByRole('button', { name: 'Keep training', exact: true }).tap();
+  await benchToggle.tap();
   await expect(firstCompletedSet).toBeChecked();
   // A fully acknowledged autosave must be rolled back as well as the queued one.
   await page.getByLabel('kg', { exact: true }).first().fill('34');
