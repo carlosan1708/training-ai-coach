@@ -19,6 +19,7 @@ from lib.exercise_substitution import (
 )
 from lib import openai_client as ai
 from test_measurements import FakeDB
+from test_openai_client import fake_client
 import main
 
 PROJECT = "training-coach-qa-20261017"
@@ -100,7 +101,7 @@ class SubstitutionCallableTests(unittest.TestCase):
         self.outer_user = ai._AI_USER.set(None)
         self.addCleanup(lambda: ai._AI_USER.reset(self.outer_user))
         self.provider = Mock(return_value=SimpleNamespace(status="completed", output_text=json.dumps(alternative())))
-        replacement = patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=self.provider)))
+        replacement = patch.object(ai, "get_client", return_value=fake_client(self.provider))
         replacement.start()
         self.addCleanup(replacement.stop)
         replacement = patch.object(ai, "_record_ai")
@@ -159,8 +160,11 @@ class SubstitutionCallableTests(unittest.TestCase):
         self.assertIn("No jumping", arguments["input"][0]["content"])
         self.usage.assert_called_once_with(True)
         self.assertEqual(self.db.docs["runtime_controls/qa_ai"]["remaining_calls"], 0)
+        budget = self.db.docs["ai_weekly_budgets/u"]
+        self.assertEqual(budget["pending"], {})
+        self.assertGreater(budget["charged"], 0)
         for path in set(before) | set(self.db.docs):
-            if path != "runtime_controls/qa_ai":
+            if path not in {"runtime_controls/qa_ai", "ai_weekly_budgets/u"}:
                 self.assertEqual(self.db.docs.get(path), before.get(path))
 
     def test_bad_model_output_fails_without_saving_a_replacement(self):

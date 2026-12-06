@@ -14,6 +14,7 @@ from firebase_functions import https_fn
 from lib import chat_memory as memory
 from lib import openai_client as ai
 from test_measurements import FakeDB
+from test_openai_client import fake_client
 import main
 
 QA = "training-coach-qa-20261017"
@@ -148,13 +149,13 @@ class ChatMemoryRouteTests(unittest.TestCase):
     def test_actual_graph_remembers_across_sessions_without_a_third_model_call(self):
         quote = "I prefer training early"
         create, captured = self.provider(proposal(quote))
-        with patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=create))):
+        with patch.object(ai, "get_client", return_value=fake_client(create)):
             result = self.call({"message": quote, "sessionId": "first", "messageId": "user-message-1"})
         self.assertEqual((result["reply"], result["memory_status"], create.call_count), ("A helpful response", "saved", 2))
         self.assertEqual(captured[-1]["text"]["format"]["schema"], memory.CHAT_SCHEMA)
         self.assertIs(captured[-1]["store"], False)
         create, captured = self.provider()
-        with patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=create))):
+        with patch.object(ai, "get_client", return_value=fake_client(create)):
             self.call({"message": "When should I train?", "sessionId": "new-session"})
         answer_prompt = captured[-1]["input"][0]["content"]
         self.assertIn(quote, answer_prompt)
@@ -164,7 +165,7 @@ class ChatMemoryRouteTests(unittest.TestCase):
     def test_inflight_answer_cannot_restore_deleted_fact_or_falsely_report_saved(self):
         quote = "I prefer training early"
         create, _ = self.provider(proposal(quote), lambda: self.call({"action": "memory_delete", "all": True, "expectedRevision": 0}))
-        with patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=create))):
+        with patch.object(ai, "get_client", return_value=fake_client(create)):
             result = self.call({"message": quote})
         self.assertEqual(result["memory_status"], "conflict")
         self.assertEqual(self.call({"action": "memory_get"})["facts"], [])
@@ -180,7 +181,7 @@ class ChatMemoryRouteTests(unittest.TestCase):
     def test_failed_persistence_keeps_reply_but_reports_unavailable_without_success(self):
         quote = "I prefer training early"
         create, _ = self.provider(proposal(quote))
-        with patch.object(ai, "get_client", return_value=SimpleNamespace(responses=SimpleNamespace(create=create))), \
+        with patch.object(ai, "get_client", return_value=fake_client(create)), \
                 patch.object(memory, "apply_updates", side_effect=RuntimeError("storage unavailable")):
             result = self.call({"message": quote})
         self.assertEqual((result["reply"], result["memory_status"]), ("A helpful response", "unavailable"))
