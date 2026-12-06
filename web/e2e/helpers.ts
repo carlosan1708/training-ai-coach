@@ -1,4 +1,4 @@
-import { type Page, expect } from '@playwright/test';
+import { type Locator, type Page, expect } from '@playwright/test';
 
 /** Enter demo mode from the landing page, landing on the dashboard. */
 export async function enterDemo(page: Page) {
@@ -34,6 +34,15 @@ export async function openWorkoutExercises(page: Page) {
   await expect(page.getByTestId('workout-options')).toBeVisible();
   for (const exercise of await page.getByTestId('workout-exercise-toggle').all()) {
     if (await exercise.getAttribute('aria-expanded') === 'false') await exercise.click();
+  }
+}
+
+export async function completeWorkoutSets(scope: Page | Locator, count = Infinity) {
+  const rows = await scope.getByTestId('workout-set').all();
+  for (const row of rows.slice(0, count)) {
+    const toggle = row.locator('xpath=ancestor::section[1]').getByTestId('workout-exercise-toggle');
+    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+    await row.getByRole('checkbox').check();
   }
 }
 

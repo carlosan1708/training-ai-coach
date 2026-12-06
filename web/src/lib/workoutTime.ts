@@ -1,5 +1,8 @@
 import type { WorkoutSession } from '../types/routine';
 
+export const MAX_WORKOUT_DURATION_MINUTES = 180;
+export const MAX_WORKOUT_DURATION_SECONDS = MAX_WORKOUT_DURATION_MINUTES * 60;
+
 const validMillis = (value: number): number | null =>
   Number.isFinite(value) && Math.abs(value) <= 8_640_000_000_000_000 ? value : null;
 
@@ -62,7 +65,7 @@ export function elapsedSeconds(session: WorkoutSession, now = Date.now()): numbe
   const start = timestampMillis(session.started_at);
   if (session.status === 'active') {
     if (start === null || validMillis(now) === null || now < start) return null;
-    return Math.floor((now - start) / 1000);
+    return Math.min(MAX_WORKOUT_DURATION_SECONDS, Math.floor((now - start) / 1000));
   }
   const end = timestampMillis(session.completed_at);
   if (start !== null && end !== null) return end >= start ? Math.floor((end - start) / 1000) : null;

@@ -8,6 +8,7 @@ interface Props {
   /** free-exercise-db relative paths — frames are cycled to animate. */
   images?: string[];
   size?: number | string;
+  fit?: 'cover' | 'contain';
   rounded?: number;
   /** Set false to show only the first frame (e.g. list thumbnails). */
   animate?: boolean;
@@ -24,7 +25,7 @@ export default function ExerciseGif(props: Props) {
   return <ExerciseGifSource key={source} {...props} />;
 }
 
-function ExerciseGifSource({ gifUrl, images, size = 72, rounded = 2, animate = true, alt = 'exercise demo' }: Props) {
+function ExerciseGifSource({ gifUrl, images, size = 72, fit = 'cover', rounded = 2, animate = true, alt = 'exercise demo' }: Props) {
   const [frame, setFrame] = useState(0);
   const [failed, setFailed] = useState(false);
 
@@ -73,7 +74,7 @@ function ExerciseGifSource({ gifUrl, images, size = 72, rounded = 2, animate = t
         width: size,
         height: size,
         borderRadius: rounded,
-        objectFit: 'cover',
+        objectFit: fit,
         bgcolor: 'grey.100',
         flexShrink: 0,
       }}

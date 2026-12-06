@@ -15,7 +15,7 @@ import ExerciseAutocomplete from '../ExerciseAutocomplete';
 import { getExerciseWeightUnit, type WeightUnit } from '../../lib/units';
 import { useProfileStore } from '../../store/profileStore';
 import {
-  elapsedSeconds, formatElapsedTime, parseLocalDateTimeInput, toLocalDateTimeInput, timestampMillis,
+  elapsedSeconds, formatElapsedTime, MAX_WORKOUT_DURATION_SECONDS, parseLocalDateTimeInput, toLocalDateTimeInput, timestampMillis,
 } from '../../lib/workoutTime';
 import type { SessionExercise, SessionSet, WorkoutSession, WorkoutSessionEdit } from '../../types/routine';
 
@@ -130,6 +130,8 @@ export default function WorkoutSessionEditor({ open, session, defaultUnit, savin
     else if ((start && (startedAt == null || startedAt < 0))
       || (session.status === 'completed' && end && (completedAt == null || completedAt < 0))) failure = 'invalidTime';
     else if (invalidOrder) failure = 'invalidOrder';
+    else if (changedTimes && startedAt != null && completedAt != null
+      && completedAt - startedAt > MAX_WORKOUT_DURATION_SECONDS * 1000) failure = 'durationLimit';
     else if (!exercises.length) failure = 'emptyWorkout';
     else if (exercises.some(({ value }) => !value.sets.length || value.sets.some(set =>
       !Number.isFinite(set.reps) || !Number.isInteger(set.reps) || set.reps < 0

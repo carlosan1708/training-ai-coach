@@ -274,6 +274,7 @@ export default function WorkoutSessionPage() {
         setPointsNotice({ id: crypto.randomUUID(), sessionId: updated.id });
       }
     }
+    return Boolean(updated);
   };
 
   const applySubstitution = async (alternative: RoutineExercise, reason: string, permanent: boolean) => {
@@ -388,8 +389,7 @@ export default function WorkoutSessionPage() {
       await pendingSave.current.catch(() => {});
       const exercises = session.exercises.map(exercise => ({ ...exercise,
         weight_unit: getExerciseWeightUnit(profile, exercise) }));
-      await completeWorkoutSession(currentUser.uid, sessionId, exercises, defaultUnit, completedAtMs);
-      const completed = { ...session, status: 'completed' as const };
+      const completed = await completeWorkoutSession(currentUser.uid, sessionId, { exercises }, defaultUnit, completedAtMs);
       sessionRef.current = completed;
       setSession(completed);
       savedRevision.current = revision.current;
@@ -607,7 +607,7 @@ interface CardProps {
   unit: WeightUnit;
   readOnly: boolean;
   disabled: boolean;
-  onSetChange: (setIdx: number, field: 'reps' | 'weight_kg' | 'duration_sec' | 'done', value: number | boolean) => void;
+  onSetChange: (setIdx: number, field: 'reps' | 'weight_kg' | 'duration_sec' | 'done', value: number | boolean) => boolean | undefined;
   onNotesChange: (notes: string) => void;
   onAddSet: () => void;
   onRemoveSet: (setIdx: number) => void;
@@ -626,17 +626,26 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
   const name = exerciseDisplayName(ex.name, i18n.resolvedLanguage, ex.library_id);
   const timed = ex.target_duration_sec != null;
   const [expanded, setExpanded] = useState(initiallyExpanded);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   const detailsId = useId();
   const statusId = `${detailsId}-status`;
+  const helpTitleId = `${detailsId}-help`;
   const done = doneSets(ex.sets).length;
   const allDone = hasCompletedExercise(ex);
   const expandedDetails = readOnly || expanded;
   const equivalentUnit: WeightUnit = unit === 'kg' ? 'lb' : 'kg';
+  const toggleSet = (index: number, checked: boolean) => {
+    if (onSetChange(index, 'done', checked) && checked) {
+      setExpanded(false);
+      toggle.current?.focus({ preventScroll: true });
+    }
+  };
 
   return (
     <Card component="section" aria-label={name} variant="outlined" sx={{ borderColor: allDone ? '#77c6a7' : 'divider', borderTop: '3px solid', borderTopColor: allDone ? 'success.main' : '#d8c4fa' }}>
       {!readOnly && <Box component="h2" aria-label={name} sx={{ m: 0 }}>
-        <CardActionArea type="button" aria-label={name} aria-describedby={statusId} aria-expanded={expanded}
+        <CardActionArea ref={toggle} type="button" aria-label={name} aria-describedby={statusId} aria-expanded={expanded}
           aria-controls={detailsId} data-testid="workout-exercise-toggle"
           onClick={() => setExpanded(value => !value)} sx={{ display: 'flex', alignItems: 'center', textAlign: 'left', gap: 1.25, px: 2, py: 1, minHeight: 64 }}>
           <ExerciseGif gifUrl={ex.gif_url} images={ex.images} size={48} alt="" />
@@ -686,6 +695,9 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
             </Box>
           </Stack>
 
+          <Button onClick={() => setHelpOpen(true)} aria-haspopup="dialog" sx={{ alignSelf: 'flex-start', minHeight: 44 }}>
+            {t('workoutSessionUx.exerciseHelp')}
+          </Button>
           {!timed && <LoadBasisGuidance exercise={ex} compact={!ex.load_basis_review_required && !!ex.load_basis} />}
           {!readOnly && ex.routine_addition && <Chip size="small" variant="outlined" sx={{ alignSelf: 'flex-start' }}
             label={t(ex.routine_defaults_excluded ? 'sessionAdd.onlyThisWorkout' : 'sessionAdd.inRoutine')} />}
@@ -703,7 +715,7 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
                 {readOnly && <Checkbox
                   disabled={disabled}
                   checked={set.done}
-                  onChange={(e) => onSetChange(setIdx, 'done', e.target.checked)}
+                  onChange={event => toggleSet(setIdx, event.target.checked)}
                   slotProps={{ input: { 'aria-label': t('workoutSessionUx.completeSet', { number: setIdx + 1, exercise: ex.name }), ...{ 'data-usage-action': 'set_completion_toggled' } } }}
                   sx={{ minWidth: 44, minHeight: 44, gridColumn: readOnly ? 3 : 4, gridRow: 1 }}
                   icon={<CheckCircleIcon color="disabled" />}
@@ -739,7 +751,7 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
               {!readOnly && <FormControlLabel label={t(set.done ? 'workoutSessionUx.setSaved' : 'workoutSessionUx.saveSet')}
                 disabled={disabled} sx={{ gridColumn: '1 / -1', m: 0, minHeight: 48, px: 0.5, borderRadius: 1,
                   bgcolor: set.done ? 'transparent' : 'background.paper', border: 1, borderColor: set.done ? 'transparent' : 'divider' }}
-                control={<Checkbox checked={set.done} onChange={event => onSetChange(setIdx, 'done', event.target.checked)}
+                control={<Checkbox checked={set.done} onChange={event => toggleSet(setIdx, event.target.checked)}
                   slotProps={{ input: { 'aria-label': t('workoutSessionUx.completeSet', { number: setIdx + 1, exercise: ex.name }), ...{ 'data-usage-action': 'set_completion_toggled' } } }}
                   sx={{ minWidth: 48, minHeight: 48 }} checkedIcon={<CheckCircleIcon color="success" />} />} />}
             </Box>
@@ -805,6 +817,17 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
           </WorkoutOptions>}
         </Stack>
       </CardContent>
+      {helpOpen && <Dialog open onClose={() => setHelpOpen(false)} fullWidth maxWidth="xs" aria-labelledby={helpTitleId}>
+        <DialogTitle id={helpTitleId}>{name}</DialogTitle>
+        <DialogContent>
+          {ex.gif_url || ex.images?.length ? <Box sx={{ width: 'min(100%, 55vh)', aspectRatio: '1', mx: 'auto' }}>
+            <ExerciseGif gifUrl={ex.gif_url} images={ex.images} size="100%" fit="contain"
+              alt={t('workoutSessionUx.exerciseDemo', { exercise: name })} />
+          </Box> : <Typography color="text.secondary">{t('workoutSessionUx.noExerciseDemo')}</Typography>}
+          {ex.notes && <Typography sx={{ mt: 1.5, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{ex.notes}</Typography>}
+        </DialogContent>
+        <DialogActions><Button onClick={() => setHelpOpen(false)}>{t('common.close')}</Button></DialogActions>
+      </Dialog>}
     </Card>
   );
 }

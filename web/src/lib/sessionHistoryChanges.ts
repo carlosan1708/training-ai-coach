@@ -5,6 +5,7 @@ import type { WeightUnit } from './units';
 import { carrySessionDefaults } from './exerciseDefaults';
 import { buildSessionLogEntries, exerciseTargetsChanged } from './sessionCompletion';
 import { doneSets, sessionVolume, topSetWeight } from './workout';
+import { MAX_WORKOUT_DURATION_SECONDS, timestampMillis } from './workoutTime';
 import { exercisesWithChangedDefaults, rememberWorkoutExerciseAdditions } from './workoutExerciseAddition';
 
 const sameLegacyEntry = (entry: ExerciseLogEntry, expected: ExerciseLogEntry) =>
@@ -90,6 +91,11 @@ export function buildWorkoutSessionEdit(
 ): WorkoutSession {
   validateWorkoutSessionEdit(data);
   if (saved.status === 'active' && data.completed_at != null) throw new Error('Finish the workout to set its completion time');
+  if (data.started_at != null && data.completed_at != null
+    && data.completed_at - data.started_at > MAX_WORKOUT_DURATION_SECONDS * 1000
+    && (data.started_at !== timestampMillis(saved.started_at) || data.completed_at !== timestampMillis(saved.completed_at))) {
+    throw new Error('Workout duration must be 3 hours or less');
+  }
   const duration = data.started_at != null && data.completed_at != null
     ? Math.floor((data.completed_at - data.started_at) / 1000) : null;
   return {

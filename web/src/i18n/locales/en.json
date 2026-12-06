@@ -511,7 +511,10 @@
     "replaceToday": "Replace for today",
     "replaceTodayHint": "You’ll use {{next}} instead of {{old}} for this workout.",
     "useToday": "Use this exercise today",
-    "saveSet": "Save set",
+    "saveSet": "Complete set",
+    "exerciseHelp": "Exercise help",
+    "exerciseDemo": "Demonstration of {{exercise}}",
+    "noExerciseDemo": "No demonstration is available for this exercise.",
     "setSaved": "Set done",
     "exercisePending_one": "Pending · {{count}} set",
     "exercisePending_other": "Pending · {{count}} sets",
@@ -635,8 +638,18 @@
     "invalidDate": "Enter a valid workout date.",
     "invalidTime": "Enter valid start and completion times, or leave unknown times empty.",
     "invalidOrder": "Completion must be at or after the start time.",
+    "durationLimit": "The workout must be 3 hours or less.",
     "invalidSets": "Every exercise needs at least one set. Reps must be whole numbers and weights must be valid numbers, all zero or greater.",
     "emptyWorkout": "Add at least one exercise before saving."
+  },
+  "pendingWorkout": {
+    "title": "Unfinished workout",
+    "allSets": "Did you complete all the sets?",
+    "yes": "Yes",
+    "no": "No",
+    "duration": "How long was it? (minutes)",
+    "maxDuration": "Max {{count}} min",
+    "save": "Log workout"
   },
   "workoutTime": {
     "title": "Workout time",

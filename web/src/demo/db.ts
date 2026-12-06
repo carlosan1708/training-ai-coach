@@ -11,7 +11,7 @@ import type { ChatSession, Message } from '../types/chat';
 import type { BodyCompositionReportDoc, MealPlanDoc } from '../firebase/firestore';
 import { normalizeRoutine } from '../lib/routine';
 import { carryExerciseNotes, carrySessionDefaults, rememberSessionDefaults, rollbackSessionDefaults } from '../lib/exerciseDefaults';
-import { buildCompletionChanges, exerciseTargetsChanged } from '../lib/sessionCompletion';
+import { buildCompletionChanges, exerciseTargetsChanged, type WorkoutCompletion } from '../lib/sessionCompletion';
 import { compareWorkoutSessionsNewestFirst } from '../lib/sessionOrder';
 import { workoutSwapOverrides } from '../lib/trainingSchedule';
 import { acceptAvatarReport, AvatarReportConflict, isAvatarReportId, selectAvatar, type AvatarChange, type AvatarPreference } from '../lib/trainingAvatar';
@@ -303,15 +303,15 @@ export const updateWorkoutSession = (id: string, data: Partial<Omit<WorkoutSessi
   write(db);
 };
 
-export const completeWorkoutSession = (id: string, exercises: SessionExercise[], defaultUnit: WeightUnit, completedAtMs = Date.now()) => {
+export const completeWorkoutSession = (id: string, completion: WorkoutCompletion, defaultUnit: WeightUnit, completedAtMs = Date.now()) => {
   const db = read();
   const saved = (db.sessions ?? []).find(session => session.id === id);
   if (!saved) throw new Error('Workout session no longer exists');
-  if (saved.status === 'active') assertWorkoutAdditionsPreserved(saved, exercises);
+  if (saved.status === 'active' && 'exercises' in completion) assertWorkoutAdditionsPreserved(saved, completion.exercises);
   const routine = (db.routines ?? []).find(routine => routine.id === saved.routine_id);
-  const changes = buildCompletionChanges(saved, exercises, routine ? normalizeRoutine(routine) : null,
-    db.logs?.[saved.date] ?? null, defaultUnit, completedAtMs, completedAtMs);
-  if (!changes) return;
+  const changes = buildCompletionChanges(saved, completion, routine ? normalizeRoutine(routine) : null,
+    db.logs?.[saved.date] ?? null, defaultUnit, completedAtMs);
+  if (!changes) return saved;
   db.sessions = db.sessions.map(session => session.id === id ? changes.completed : session);
   if (changes.routineData) db.routines = db.routines.map(routine => routine.id === saved.routine_id
     ? { ...routine, ...changes.routineData } : routine);
@@ -320,6 +320,7 @@ export const completeWorkoutSession = (id: string, exercises: SessionExercise[],
   } as DailyLog };
   // One localStorage commit has the same all-or-nothing behavior as Firestore.
   write(db);
+  return changes.completed;
 };
 
 export const editWorkoutSession = (id: string, data: WorkoutSessionEdit, defaultUnit: WeightUnit) => {

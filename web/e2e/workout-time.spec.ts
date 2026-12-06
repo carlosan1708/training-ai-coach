@@ -40,6 +40,7 @@ test('timestamp normalization and elapsed duration preserve recorded start and c
   }
   expect(timestampMillis({ toMillis: () => { throw new Error('Invalid timestamp'); } })).toBeNull();
   expect(elapsedSeconds(session(), Date.parse('2026-10-16T16:59:12.900Z'))).toBe(3552);
+  expect(elapsedSeconds(session(), Date.parse('2026-10-16T23:59:12Z'))).toBe(10800);
   expect(elapsedSeconds(session({ status: 'completed', completed_at: '2026-10-16T16:59:12.900Z' }), 0)).toBe(3552);
   expect(elapsedSeconds(session({ status: 'completed', started_at: null, duration_min: 59 }))).toBe(3540);
   expect(elapsedSeconds(session({ status: 'completed', started_at: null, duration_min: 59, duration_sec: 3552 }))).toBe(3552);
@@ -132,4 +133,65 @@ test('history shows exact completed time and legacy duration without inventing m
   await page.getByRole('menuitem', { name: 'Español' }).click();
   await expect(unknown.getByTestId('workout-elapsed')).toHaveText('Sin registrar');
   await expect(unknown.getByTestId('workout-started')).toHaveText('Sin registrar');
+});
+
+test('Today asks about an unfinished prior-day workout and keeps its original date and partial sets', async ({ page }) => {
+  await enterDemo(page);
+  await page.clock.setFixedTime(new Date('2026-10-16T23:30:00Z'));
+  const draft = session();
+  draft.exercises[0].sets.push({ reps: 8, weight_kg: 45, done: false });
+  await seedSessions(page, [draft]);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Continue workout', exact: true })).toBeVisible();
+  const pending = page.getByRole('region', { name: 'Unfinished workout' });
+  await expect(pending).toHaveCount(0);
+
+  await page.clock.setFixedTime(new Date('2026-10-17T04:15:00Z'));
+  await page.goto('/routines/timed-plan/session/timed-session');
+  await page.getByTestId('workout-options').locator('summary').click();
+  await expect(page.getByTestId('workout-elapsed')).toHaveText('3:00:00');
+  await expect(pending).toHaveCount(0);
+  await page.goto('/dashboard');
+  await expect(pending).toBeVisible();
+  await pending.getByRole('radio', { name: 'No', exact: true }).check();
+  const duration = pending.getByRole('spinbutton', { name: 'How long was it? (minutes)' });
+  const log = pending.getByRole('button', { name: 'Log workout' });
+  await duration.fill('181');
+  await expect(log).toBeDisabled();
+  await duration.fill('42');
+  await log.click();
+  await expect(pending).toHaveCount(0);
+  await page.reload();
+  await expect(pending).toHaveCount(0);
+
+  const data = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!));
+  expect(data.sessions[0]).toMatchObject({
+    id: draft.id, status: 'completed', date: draft.date, duration_sec: 2520, duration_min: 42,
+    completed_at: Date.parse('2026-10-16T16:42:00Z'), exercises: draft.exercises,
+  });
+  expect(data.logs[draft.date].exercise_log).toEqual([
+    expect.objectContaining({ workout_session_id: draft.id, sets: 1, reps: 10, weight_kg: 40 }),
+  ]);
+});
+
+test('Yesterday can be marked fully complete from Today with a three-hour duration', async ({ page }) => {
+  await enterDemo(page);
+  await page.clock.setFixedTime(new Date('2026-10-17T13:00:00Z'));
+  const draft = session();
+  draft.exercises[0].sets.push({ reps: 8, weight_kg: 45, done: false });
+  await seedSessions(page, [draft]);
+  await page.reload();
+  const pending = page.getByRole('region', { name: 'Unfinished workout' });
+  await pending.getByRole('radio', { name: 'Yes', exact: true }).check();
+  await pending.getByRole('spinbutton').fill('180');
+  await pending.getByRole('button', { name: 'Log workout' }).click();
+  await expect(pending).toHaveCount(0);
+  const data = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!));
+  expect(data.sessions[0]).toMatchObject({
+    date: draft.date, status: 'completed', duration_sec: 10800, completed_at: Date.parse('2026-10-16T19:00:00Z'),
+    exercises: [{ ...draft.exercises[0], sets: draft.exercises[0].sets.map(set => ({ ...set, done: true })) }],
+  });
+  expect(data.logs[draft.date].exercise_log).toEqual([
+    expect.objectContaining({ workout_session_id: draft.id, sets: 2 }),
+  ]);
 });

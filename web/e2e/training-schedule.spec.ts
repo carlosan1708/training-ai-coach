@@ -205,20 +205,20 @@ test('a matching Sunday completion fulfills the scheduled workout', async ({ pag
   await expect(page.getByText('Pending', { exact: true })).toHaveCount(0);
 });
 
-test('an unfinished workout takes precedence and resumes its exact session', async ({ page }) => {
+test("today's unfinished workout takes precedence and resumes its exact session", async ({ page }) => {
   await seedSchedule(page);
-  await page.evaluate(() => {
+  await page.evaluate(date => {
     const db = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
     db.sessions.unshift({
       id: 'active-workout', routine_id: 'newer-plan', routine_name: 'Newest unused plan',
-      date: '2026-10-17', status: 'active', started_at: Date.now() - 86_400_000,
+      date, status: 'active', started_at: Date.now() - 60_000,
       exercises: [{
         name: 'Bench Press', target_sets: 1, target_reps: 10, target_weight_kg: 20,
         sets: [{ reps: 10, weight_kg: 20, done: false }],
       }],
     });
     localStorage.setItem('tac_demo_db', JSON.stringify(db));
-  });
+  }, SUNDAY);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Newest unused plan', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Continue workout', exact: true }).click();
@@ -346,7 +346,7 @@ test('choosing another workout already scheduled today preserves both assignment
   expect(after).toEqual(before);
 });
 
-test('a draft older than paginated history is visible and quick start resumes it without duplication', async ({ page }) => {
+test('Today finds a pending draft older than paginated history and can start a separate workout', async ({ page }) => {
   await seedSchedule(page);
   await page.evaluate(({ routineId, dayId, date }) => {
     const db = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
@@ -363,11 +363,15 @@ test('a draft older than paginated history is visible and quick start resumes it
     localStorage.setItem('tac_demo_db', JSON.stringify(db));
   }, { routineId: PREFERRED_ID, dayId: SUNDAY_ID, date: SUNDAY });
   await page.reload();
-  await expect(page.getByText('Workout for 2026-08-01', { exact: true })).toBeVisible();
+  const oldWorkout = page.getByRole('region', { name: 'Unfinished workout' });
+  await expect(oldWorkout).toContainText('Aug 1, 2026');
   await expectCalendarDay(page, `${SUNDAY}: workout pending`);
-  await page.getByRole('button', { name: 'Continue workout', exact: true }).click();
-  await expect(page).toHaveURL(`/routines/${PREFERRED_ID}/session/older-active`);
+  await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/routines/${PREFERRED_ID}/session/(?!older-active$).+`));
   const sessions = await page.evaluate(() => (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).sessions);
-  expect(sessions).toHaveLength(121);
-  expect(sessions.filter(session => session.status === 'active').map(session => session.id)).toEqual(['older-active']);
+  expect(sessions).toHaveLength(122);
+  expect(sessions.filter(session => session.status === 'active')).toEqual([
+    expect.objectContaining({ date: SUNDAY, routine_id: PREFERRED_ID }),
+    expect.objectContaining({ id: 'older-active', date: '2026-08-01' }),
+  ]);
 });

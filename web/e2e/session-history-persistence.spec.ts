@@ -29,19 +29,25 @@ test('completion appends its own provenance and preserves same-name manual and o
   const saved = workout({ status: 'active', completed_at: undefined });
   const manual: ExerciseLogEntry = { exercise: 'Bench Press', sets: 1, reps: 8, weight_kg: 45.359237, notes: 'Manual entry' };
   const other = { ...buildSessionLogEntries(saved, 'kg')[0], workout_session_id: 'another-workout' };
-  const changes = buildCompletionChanges(saved, saved.exercises, null, log([manual, other]), 'kg', 175000, 175000)!;
+  const changes = buildCompletionChanges(saved, { exercises: saved.exercises }, null, log([manual, other]), 'kg', 175000)!;
   expect(changes.completed.duration_sec).toBe(75);
   expect(changes.completed.duration_min).toBe(1);
   expect(changes.dailyLogData?.exercise_log).toEqual([manual, other, ...buildSessionLogEntries(saved, 'kg')]);
-  expect(buildCompletionChanges(changes.completed, saved.exercises, null, log([]), 'kg', 176000)).toBeNull();
+  expect(buildCompletionChanges(changes.completed, { exercises: saved.exercises }, null, log([]), 'kg', 176000)).toBeNull();
 });
 
 test('legacy completion without a known start keeps its duration and never invents a timestamp', () => {
   const saved = workout({ status: 'active', started_at: undefined, duration_sec: undefined, duration_min: 45 });
-  const changes = buildCompletionChanges(saved, saved.exercises, null, null, 'kg', 175000, 175000)!;
+  const changes = buildCompletionChanges(saved, { exercises: saved.exercises }, null, null, 'kg', 175000)!;
   expect(changes.completed.started_at).toBeUndefined();
   expect(changes.completed.duration_min).toBe(45);
   expect(changes.completed.duration_sec).toBeUndefined();
+});
+
+test('manual completion caps both the saved duration and ending timestamp at three hours', () => {
+  const saved = workout({ status: 'active', started_at: 100000 });
+  const changes = buildCompletionChanges(saved, { exercises: saved.exercises }, null, null, 'kg', 20_000_000)!;
+  expect(changes.completed).toMatchObject({ duration_sec: 10800, duration_min: 180, completed_at: 10_900_000 });
 });
 
 test('history edits recalculate exact duration and volume while preserving session identity and status', () => {
@@ -158,7 +164,7 @@ test('invalid edits reject negative loads, fractional reps, impossible dates, an
   }
   expect(() => buildWorkoutSessionEdit(workout({ status: 'active' }), edit(saved), 180000)).toThrow(/Finish the workout/);
   const futureStart = workout({ status: 'active', started_at: 200000 });
-  expect(() => buildCompletionChanges(futureStart, futureStart.exercises, null, null, 'kg', 175000, 175000))
+  expect(() => buildCompletionChanges(futureStart, { exercises: futureStart.exercises }, null, null, 'kg', 175000))
     .toThrow(/after the start/);
 });
 

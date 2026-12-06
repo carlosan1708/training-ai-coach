@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { enterDemo, revealTrainingOptions, openWorkoutExercises, confirmWorkoutFinish, viewSavedWorkoutFromToday } from './helpers';
+import { enterDemo, revealTrainingOptions, openWorkoutExercises, confirmWorkoutFinish, viewSavedWorkoutFromToday, completeWorkoutSets } from './helpers';
 
 test.describe('workout routines', () => {
   test('routines list shows the seeded routines', async ({ page }) => {
@@ -64,7 +64,8 @@ test.describe('workout routines', () => {
     await page.getByRole('checkbox', { name: 'Adjust this workout with AI', exact: true }).check();
     await page.getByRole('button', { name: /Start Workout/ }).click();
     await page.waitForURL('**/session/**', { timeout: 15_000 });
-    await openWorkoutExercises(page);
+    const firstExercise = page.getByTestId('workout-exercise-toggle').first();
+    await firstExercise.click();
 
     // AI plan applied: insight banner + per-exercise adjustment note
     await expect(page.getByText(/progressive overload/)).toBeVisible();
@@ -72,14 +73,15 @@ test.describe('workout routines', () => {
     await expect(page.getByText(/Last time:/).first()).toBeVisible();
 
     // log the first three sets
-    const checks = page.getByTestId('workout-set').getByRole('checkbox');
-    for (let i = 0; i < 3; i++) await checks.nth(i).check();
-    await expect(page.getByText(`3 of ${await checks.count()} sets completed`, { exact: true })).toBeVisible();
+    const sets = page.getByTestId('workout-set');
+    await completeWorkoutSets(page, 3);
+    await expect(page.getByText(`3 of ${await sets.count()} sets completed`, { exact: true })).toBeVisible();
 
     // add a set to the first exercise
-    const before = await checks.count();
+    const before = await sets.count();
+    await firstExercise.click();
     await page.getByRole('button', { name: 'Add set' }).first().click();
-    await expect(checks).toHaveCount(before + 1);
+    await expect(sets).toHaveCount(before + 1);
 
     // Finish opens the exact saved workout, expanded in global history.
     await page.getByRole('button', { name: 'Finish workout' }).click();

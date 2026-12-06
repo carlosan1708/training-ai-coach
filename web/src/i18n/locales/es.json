@@ -511,8 +511,11 @@
     "replaceToday": "Cambiar solo por hoy",
     "replaceTodayHint": "Usarás {{next}} en lugar de {{old}} en este entrenamiento.",
     "useToday": "Usar este ejercicio hoy",
-    "saveSet": "Guardar serie",
-    "setSaved": "Serie hecha",
+    "saveSet": "Completar serie",
+    "setSaved": "Serie completada",
+    "exerciseHelp": "Ayuda con ejercicio",
+    "exerciseDemo": "Demostración de {{exercise}}",
+    "noExerciseDemo": "Este ejercicio no tiene una demostración disponible.",
     "exercisePending_one": "Pendiente · {{count}} serie",
     "exercisePending_other": "Pendiente · {{count}} series",
     "finishWithPending": "Quedan series pendientes",
@@ -635,8 +638,18 @@
     "invalidDate": "Introduce una fecha válida para el entrenamiento.",
     "invalidTime": "Introduce horas de inicio y finalización válidas, o deja vacías las que desconozcas.",
     "invalidOrder": "La finalización debe ser igual o posterior al inicio.",
+    "durationLimit": "El entrenamiento debe durar 3 horas o menos.",
     "invalidSets": "Cada ejercicio necesita al menos una serie. Las repeticiones deben ser números enteros y los pesos deben ser números válidos, todos iguales o mayores que cero.",
     "emptyWorkout": "Añade al menos un ejercicio antes de guardar."
+  },
+  "pendingWorkout": {
+    "title": "Entrenamiento pendiente",
+    "allSets": "¿Completaste todas las series?",
+    "yes": "Sí",
+    "no": "No",
+    "duration": "¿Cuánto duró? (minutos)",
+    "maxDuration": "Máximo {{count}} min",
+    "save": "Registrar sesión"
   },
   "workoutTime": {
     "title": "Tiempo de entrenamiento",

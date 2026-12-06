@@ -36,7 +36,7 @@ import type { Routine, RoutineExercise, SessionExercise, WorkoutSession, Workout
 import type { WeeklyReport } from '../types/report';
 import { normalizeRoutine } from '../lib/routine';
 import { carryExerciseNotes, carrySessionDefaults, rememberSessionDefaults, rollbackSessionDefaults } from '../lib/exerciseDefaults';
-import { buildCompletionChanges, exerciseTargetsChanged } from '../lib/sessionCompletion';
+import { buildCompletionChanges, exerciseTargetsChanged, type WorkoutCompletion } from '../lib/sessionCompletion';
 import type { WeightUnit } from '../lib/units';
 import { compareWorkoutSessionsNewestFirst } from '../lib/sessionOrder';
 import { workoutPoints } from '../lib/workoutPoints';
@@ -737,25 +737,24 @@ export const updateWorkoutSession = async (
 
 /** Save completion, next-workout defaults, counts, and the daily log together. */
 export const completeWorkoutSession = async (
-  uid: string, sessionId: string, exercises: SessionExercise[], defaultUnit: WeightUnit, completedAtMs = Date.now(),
+  uid: string, sessionId: string, completion: WorkoutCompletion, defaultUnit: WeightUnit, completedAtMs = Date.now(),
 ) => {
-  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.completeWorkoutSession(sessionId, exercises, defaultUnit, completedAtMs));
-  const completedAt = Timestamp.fromMillis(completedAtMs);
+  if (isDemoMode()) return demoDb.withDemoDbLock(() => demoDb.completeWorkoutSession(sessionId, completion, defaultUnit, completedAtMs));
   const sessionRef = doc(db, 'users', uid, 'workout_sessions', sessionId);
   return runTransaction(db, async transaction => {
     const snap = await transaction.get(sessionRef);
     if (!snap.exists()) throw new Error('Workout session no longer exists');
     const saved = { ...snap.data(), id: snap.id } as WorkoutSession;
-    if (saved.status === 'completed') return;
-    assertWorkoutAdditionsPreserved(saved, exercises);
+    if (saved.status === 'completed') return saved;
+    if ('exercises' in completion) assertWorkoutAdditionsPreserved(saved, completion.exercises);
     const routineRef = doc(db, 'users', uid, 'routines', saved.routine_id);
     const logRef = doc(db, 'users', uid, 'logs', saved.date);
     const [routine, log] = await Promise.all([transaction.get(routineRef), transaction.get(logRef)]);
-    const changes = buildCompletionChanges(saved, exercises,
+    const changes = buildCompletionChanges(saved, completion,
       routine.exists() ? normalizeRoutine({ ...routine.data(), id: routine.id } as Routine) : null,
       log.exists() ? log.data() as DailyLog : null,
-      defaultUnit, completedAt, completedAtMs);
-    if (!changes) return;
+      defaultUnit, completedAtMs, Timestamp.fromMillis);
+    if (!changes) return saved;
     transaction.update(sessionRef, {
       exercises: changes.completed.exercises,
       status: changes.completed.status,
@@ -766,6 +765,7 @@ export const completeWorkoutSession = async (
     });
     if (changes.routineData) transaction.update(routineRef, changes.routineData);
     if (changes.dailyLogData) transaction.set(logRef, changes.dailyLogData, { merge: true });
+    return changes.completed;
   });
 };
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { enterDemo, openWorkoutExercises, confirmWorkoutFinish } from './helpers';
+import { enterDemo, openWorkoutExercises, confirmWorkoutFinish, completeWorkoutSets } from './helpers';
 import { carrySessionDefaults, resolveExerciseDefaults } from '../src/lib/exerciseDefaults';
 import type { Routine, WorkoutSession } from '../src/types/routine';
 
@@ -50,7 +50,7 @@ for (const language of ['en', 'es']) for (const width of [360, 1280]) {
     await expect(exercise.getByText(language === 'es' ? /Dos mancuernas de 15 lb: anota 15 lb/ : /Two 15 lb dumbbells: enter 15 lb/)).toBeVisible();
     await expect(exercise.getByLabel('lb', { exact: true }).first()).toHaveValue('0');
     for (const input of await exercise.getByLabel('lb', { exact: true }).all()) await input.fill('15');
-    for (const checkbox of await exercise.getByRole('checkbox').all()) await checkbox.check();
+    await completeWorkoutSets(exercise);
     await page.getByRole('button', { name: language === 'es' ? 'Terminar entrenamiento' : 'Finish workout', exact: true }).click();
     await confirmWorkoutFinish(page);
     await expect(page).toHaveURL(/\/dashboard$/);

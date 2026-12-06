@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enterDemo, revealTrainingOptions, openWorkoutExercises, confirmWorkoutFinish } from './helpers';
+import { enterDemo, revealTrainingOptions, openWorkoutExercises, confirmWorkoutFinish, completeWorkoutSets } from './helpers';
 import type { DemoDb } from '../src/demo/db';
 import type { Routine, RoutineExercise, WorkoutSession } from '../src/types/routine';
 import { assertWorkoutAdditionsPreserved, buildWorkoutExerciseSubstitutionChanges } from '../src/lib/workoutExerciseAddition';
@@ -241,7 +241,7 @@ test('a permanent alternative replaces its exact day in place, preserves complet
   await openWorkoutExercises(page);
   const alternative = page.getByRole('region', { name: ALT, exact: true });
   await expect(alternative.getByTestId('workout-set')).toHaveCount(2);
-  for (const checkbox of await alternative.getByRole('checkbox').all()) await checkbox.check();
+  await completeWorkoutSets(alternative);
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await confirmWorkoutFinish(page);
   await expect(page).toHaveURL(/\/dashboard$/);

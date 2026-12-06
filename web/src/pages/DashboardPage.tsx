@@ -6,12 +6,13 @@ import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import { useProfileStore } from '../store/profileStore';
 import { useAuthStore } from '../store/authStore';
 import { useDailyLog } from '../hooks/useDailyLog';
-import { getActiveWorkoutSessions, getRoutines, getWorkoutPoints, getWorkoutSessionsPage, subscribeToWorkoutPoints } from '../firebase/firestore';
-import { localDateKey } from '../lib/dates';
+import { completeWorkoutSession, getActiveWorkoutSessions, getRoutines, getWorkoutPoints, getWorkoutSessionsPage, subscribeToWorkoutPoints } from '../firebase/firestore';
+import { isDateKey, localDateKey } from '../lib/dates';
 import { compareWorkoutSessionsNewestFirst } from '../lib/sessionOrder';
 import { buildWorkoutDaySwap, getScheduledWorkouts, hasRoutineSchedule, selectTrainingRoutine, workoutMatchesSession } from '../lib/trainingSchedule';
 import { startSavedWorkout } from '../lib/startWorkout';
 import { waitForWorkoutAutosaves } from '../lib/workoutAutosaves';
+import { getWorkoutWeightUnit } from '../lib/units';
 import { useTrainingAvatar } from '../hooks/useTrainingAvatar';
 import type { Routine, RoutineDay, WorkoutSession } from '../types/routine';
 import WeeklyReportCard from '../components/dashboard/WeeklyReportCard';
@@ -20,6 +21,7 @@ import WeeklyProgressionCard from '../components/dashboard/WeeklyProgressionCard
 import WorkoutPointsCard from '../components/dashboard/WorkoutPointsCard';
 import GoalForecastCard from '../components/dashboard/GoalForecastCard';
 import NutritionCard from '../components/dashboard/NutritionCard';
+import PendingWorkoutCard from '../components/dashboard/PendingWorkoutCard';
 import { isDemoMode } from '../demo';
 import { DB_KEY } from '../demo/db';
 import { defaultAvatarId } from '../lib/trainingAvatar';
@@ -52,8 +54,13 @@ export default function DashboardPage() {
   const loading = activity.uid !== uid;
   const loadError = !loading && activity.failed;
   useEffect(() => {
-    const timer = window.setInterval(() => setToday(localDateKey()), 60_000);
-    return () => window.clearInterval(timer);
+    const updateDate = () => setToday(localDateKey());
+    const timer = window.setInterval(updateDate, 60_000);
+    window.addEventListener('focus', updateDate);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', updateDate);
+    };
   }, []);
   useEffect(() => {
     if (!uid) return;
@@ -140,7 +147,24 @@ export default function DashboardPage() {
     };
   }, [uid]);
   const sessions = [...(loading ? [] : activity.sessions)].sort(compareWorkoutSessionsNewestFirst);
-  const active = sessions.find(session => session.status === 'active');
+  const drafts = sessions.filter(session => session.status === 'active');
+  const active = drafts.find(session => session.date === today) ?? drafts.find(session => !isDateKey(session.date));
+  const pendingWorkout = drafts.find(session => session.date < today && isDateKey(session.date));
+  const closePendingWorkout = async (session: WorkoutSession, allSetsCompleted: boolean, durationMinutes: number) => {
+    if (!uid) return;
+    await waitForWorkoutAutosaves(uid);
+    if (useAuthStore.getState().currentUser?.uid !== uid) return;
+    const completed = await completeWorkoutSession(uid, session.id,
+      { allSetsCompleted, durationMinutes }, getWorkoutWeightUnit(profile));
+    setActivity(previous => previous.uid === uid ? {
+      ...previous, sessions: previous.sessions.map(workout => workout.id === completed.id ? completed : workout),
+    } : previous);
+    if (isDemoMode()) {
+      void getWorkoutPoints(uid).then(total => {
+        if (useAuthStore.getState().currentUser?.uid === uid) setPoints({ uid, total });
+      }).catch(() => {});
+    }
+  };
   const nextRoutine = loading ? undefined : selectTrainingRoutine(activity.routines, sessions, profile?.preferred_routine_id);
   const scheduled = nextRoutine ? getScheduledWorkouts(nextRoutine, today) : [];
   const completedToday = sessions.filter(session => session.status === 'completed' && session.date === today);
@@ -196,7 +220,7 @@ export default function DashboardPage() {
   const displacedDay = pending[0]?.day;
   const swap = nextRoutine && chosenWorkout?.routine.id === nextRoutine.id && chosenDay
     && !scheduled.some(workout => workout.day?.id === chosenDay.id)
-    && !sessions.some(session => session.status === 'active' && workoutMatchesSession(chosenWorkout, session))
+    && !drafts.some(session => (session.date === today || !isDateKey(session.date)) && workoutMatchesSession(chosenWorkout, session))
     ? buildWorkoutDaySwap(nextRoutine, today, chosenDay.id, displacedDay?.id) : undefined;
   const confirmDay = async (updateSchedule: boolean) => {
     if (!uid || !chosenWorkout || startLock.current) return;
@@ -225,6 +249,9 @@ export default function DashboardPage() {
         <Typography component="h1" variant="h4" sx={{ mt: 0.5 }}>{name ? t('dashboard.welcome', { name }) : t('redesign.nav.today')}</Typography>
       </Box>
 
+      {pendingWorkout && <PendingWorkoutCard key={uid + '/' + pendingWorkout.id} session={pendingWorkout}
+        onComplete={(all, minutes) => closePendingWorkout(pendingWorkout, all, minutes)} />}
+
       <Card variant="outlined">
         <CardContent sx={{ p: 3 }}>
           <Stack spacing={2}>
@@ -237,7 +264,6 @@ export default function DashboardPage() {
               {heroRoutine?.training_plan?.minutes_per_session && <Typography color="text.secondary">
                 {t('redesign.today.workoutMinutes', { count: heroRoutine.training_plan.minutes_per_session })}
               </Typography>}
-              {active && active.date !== today && <Typography sx={{ mt: 0.5 }}>{t('schedule.workoutDate', { date: active.date })}</Typography>}
             </Box>}
             <Button onClick={openTraining} variant="contained" disabled={loading || starting} startIcon={<PlayArrowRoundedIcon />}
               sx={{ minHeight: 56, fontSize: '1rem' }}>{t(starting ? 'routines.startingSession' : actionKey)}</Button>

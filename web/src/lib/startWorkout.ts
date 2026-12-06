@@ -3,7 +3,7 @@ import { addWorkoutSession, getActiveWorkoutSessions, getRoutine, getWorkoutSess
 import type { RoutineSessionsCursor } from '../firebase/firestore';
 import type { Routine, RoutineDay, SessionExercise, SessionPlan, WorkoutSession } from '../types/routine';
 import type { UserProfile } from '../types/user';
-import { localDateKey } from './dates';
+import { isDateKey, localDateKey } from './dates';
 import { findPreviousExercise, findRecordedExerciseReference, resolveExerciseDefaults, sessionMatchesDay } from './exerciseDefaults';
 import { compareWorkoutSessionsNewestFirst } from './sessionOrder';
 import { getExerciseWeightUnit } from './units';
@@ -14,6 +14,7 @@ export async function prepareSavedWorkout(
   uid: string,
   routine: Routine,
   day?: RoutineDay,
+  resumeDate?: string,
 ): Promise<{ routine: Routine; day?: RoutineDay; sessions: WorkoutSession[]; active?: WorkoutSession }> {
   const [savedRoutine, activeSessions] = await Promise.all([
     getRoutine(uid, routine.id),
@@ -26,7 +27,8 @@ export async function prepareSavedWorkout(
   if (day && !savedDay) throw new Error('Routine day unavailable');
 
   const active = [...activeSessions].sort(compareWorkoutSessionsNewestFirst)
-    .find(session => session.status === 'active' && sessionMatchesDay(savedRoutine, session, savedDay?.id));
+    .find(session => session.status === 'active' && (!resumeDate || session.date === resumeDate || !isDateKey(session.date))
+      && sessionMatchesDay(savedRoutine, session, savedDay?.id));
   if (active) return { routine: savedRoutine, day: savedDay, sessions: [], active };
 
   const exercises = savedDay?.exercises ?? savedRoutine.exercises;
@@ -115,7 +117,8 @@ export async function startSavedWorkout(
   profile?: UserProfile | null,
   options?: { oneOff?: boolean; swap?: { displacedDayId?: string } },
 ): Promise<string> {
-  const prepared = await prepareSavedWorkout(uid, routine, day);
+  const date = localDateKey();
+  const prepared = await prepareSavedWorkout(uid, routine, day, date);
   if (prepared.active) return prepared.active.id;
   const { routine: savedRoutine, day: savedDay, sessions } = prepared;
 
@@ -123,7 +126,7 @@ export async function startSavedWorkout(
     routine_id: savedRoutine.id,
     routine_name: savedRoutine.name,
     ...(savedDay ? { day_id: savedDay.id, day_name: savedDay.name } : {}),
-    date: localDateKey(),
+    date,
     status: 'active',
     ...(options?.oneOff ? { one_off: true } : {}),
     exercises: buildWorkoutExercises(savedRoutine, sessions, savedDay, profile),

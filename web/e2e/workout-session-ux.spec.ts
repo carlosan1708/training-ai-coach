@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enterDemo, revealTrainingOptions, confirmWorkoutFinish, openWorkoutExercises } from './helpers';
+import { enterDemo, revealTrainingOptions, confirmWorkoutFinish, openWorkoutExercises, completeWorkoutSets } from './helpers';
 import type { WorkoutSession } from '../src/types/routine';
 
 test.use({ hasTouch: true, viewport: { width: 320, height: 700 } });
@@ -60,15 +60,22 @@ test('switch machines freely, keep partial sets after reopening and replace only
 
   await curlToggle.tap();
   await curl.getByLabel('kg', { exact: true }).fill('22.5');
-  await curl.getByText('Save set', { exact: true }).tap();
+  await curl.getByText('Complete set', { exact: true }).tap();
   await expect(curlToggle).toContainText('1 of 1 sets completed');
-  await curlToggle.tap();
+  await expect(curlToggle).toHaveAttribute('aria-expanded', 'false');
   await benchToggle.tap();
   await expect(benchToggle).toHaveAttribute('aria-expanded', 'true');
   await expect(gif).toBeVisible();
   await expect(bench.locator('img')).toHaveCount(1);
-  await bench.getByTestId('workout-set').nth(1).getByText('Save set', { exact: true }).tap();
+  await bench.getByRole('button', { name: 'Exercise help' }).tap();
+  const help = page.getByRole('dialog', { name: 'Bench Press' });
+  const largeDemo = help.getByRole('img', { name: 'Demonstration of Bench Press' });
+  await expect(largeDemo).toHaveAttribute('src', exerciseGif);
+  expect((await largeDemo.boundingBox())!.width).toBeGreaterThan(160);
+  await help.getByRole('button', { name: 'Close', exact: true }).tap();
+  await bench.getByTestId('workout-set').nth(1).getByText('Complete set', { exact: true }).tap();
   await expect(benchToggle).toContainText('2 of 3 sets completed');
+  await expect(benchToggle).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
   await page.reload();
   await expect(benchToggle).toHaveAttribute('aria-expanded', 'false');
@@ -143,7 +150,7 @@ test('recording takes priority over secondary options and finishing on mobile', 
   expect(after.logs).toEqual(before.logs);
   await page.getByRole('region', { name: 'Cable Curl', exact: true }).getByLabel('kg', { exact: true }).evaluate(element => element.scrollIntoView({ block: 'center' }));
   await page.screenshot({ path: test.info().outputPath('compact-mobile-recording.png') });
-  for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.check();
+  await completeWorkoutSets(page);
   await expect(finish).toHaveClass(/MuiButton-contained/);
   await finish.scrollIntoViewIfNeeded();
   const lastExercise = await page.getByRole('region', { name: 'Cable Curl', exact: true }).boundingBox();
