@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { Alert, Button, Stack, TextField } from '@mui/material';
 import { setUpPinAccess, type Person } from '../../firebase/access';
 import PinCredentialFields from '../PinCredentialFields';
-import { validPinCredential } from '../../lib/pinCredentials';
 
 export default function PinSetupForm({ person, onCreated }: { person?: Person; onCreated?: (username: string) => void }) {
   const { t } = useTranslation();
@@ -15,7 +14,7 @@ export default function PinSetupForm({ person, onCreated }: { person?: Person; o
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const valid = (person || name.trim()) && /^[a-z0-9][a-z0-9_.-]{0,39}$/i.test(username.trim())
-    && validPinCredential(pin) && pin === confirmation;
+    && !!pin && pin === confirmation;
   if (savedUsername) return <Alert severity="success">{t('access.pin.ready', { username: savedUsername })}</Alert>;
 
   return <Stack component="form" spacing={1.5} onSubmit={event => {

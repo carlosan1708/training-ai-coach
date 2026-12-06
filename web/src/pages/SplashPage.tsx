@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Box, Button, Card, CardContent, Chip, CircularProgress, Container, Stack, TextField, Typography } from '@mui/material';
+import { Box, Button, Card, CardContent, Checkbox, Chip, CircularProgress, Container, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
 import FitnessCenterRoundedIcon from '@mui/icons-material/FitnessCenterRounded';
 import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
@@ -11,7 +11,7 @@ import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded';
 import InsightsRoundedIcon from '@mui/icons-material/InsightsRounded';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LanguageSwitcher from '../components/layout/LanguageSwitcher';
-import { signInWithGoogle, signInWithPin } from '../firebase/auth';
+import { getPinSignInPreference, setPinSignInPreference, signInWithGoogle, signInWithPin } from '../firebase/auth';
 import { createUserStatus } from '../firebase/firestore';
 import { getDoc, doc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -22,14 +22,16 @@ export default function SplashPage() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [username, setUsername] = useState('');
+  const [savedSignIn] = useState(getPinSignInPreference);
+  const [username, setUsername] = useState(savedSignIn.username);
   const [pin, setPin] = useState('');
-  const [showPin, setShowPin] = useState(false);
+  const [showPin, setShowPin] = useState(!!savedSignIn.username);
+  const [remember, setRemember] = useState(savedSignIn.remember);
   const handlePin = async () => {
     if (loading || !username.trim() || !pin) return;
     setLoading(true); setError('');
     try {
-      await signInWithPin(username, pin);
+      await signInWithPin(username, pin, remember);
       setPin('');
       navigate('/dashboard', { replace: true });
     } catch {
@@ -65,9 +67,11 @@ export default function SplashPage() {
           <Stack spacing={1.5} sx={{ mt: 4, maxWidth: 360 }}>
             {showPin ? <Stack component="form" spacing={1.5} onSubmit={event => { event.preventDefault(); void handlePin(); }}>
               <TextField label={t('access.pin.username')} value={username} onChange={event => setUsername(event.target.value)}
-                autoFocus autoComplete="username" disabled={loading} fullWidth />
+                autoFocus={!savedSignIn.username} autoComplete="username" disabled={loading} fullWidth />
               <TextField label={t('access.pin.pin')} type="password" value={pin} onChange={event => setPin(event.target.value)}
-                autoComplete="current-password" disabled={loading} fullWidth slotProps={{ htmlInput: { maxLength: 256 } }} />
+                autoFocus={!!savedSignIn.username} autoComplete="current-password" disabled={loading} fullWidth />
+              <FormControlLabel label={t('access.pin.rememberDevice')} control={<Checkbox checked={remember} disabled={loading}
+                onChange={(_, checked) => { setRemember(checked); setPinSignInPreference(checked); }} />} />
               <Button type="submit" variant="contained" size="large" disabled={loading || !username.trim() || !pin} sx={{ minHeight: 54 }}>
                 {loading ? <CircularProgress size={22} color="inherit" /> : t('access.pin.enter')}
               </Button>

@@ -75,10 +75,10 @@ test('the administrator opens the selected person’s profile without switching 
   await expect(create.getByLabel('Email address')).toHaveCount(0);
   await create.getByLabel('Person’s name').fill('Sample member');
   await create.getByLabel(/^Username/).fill('sample-member');
-  await create.getByLabel(/^New PIN or password/).fill('Sample-Password-92');
+  await create.getByLabel(/^New PIN or password/).fill('7');
   await create.getByLabel('Confirm new PIN or password').fill('Mismatching-99');
   await expect(create.getByRole('button', { name: 'Save access' })).toBeDisabled();
-  await create.getByLabel('Confirm new PIN or password').fill('Sample-Password-92');
+  await create.getByLabel('Confirm new PIN or password').fill('7');
   await expect(create.getByRole('button', { name: 'Save access' })).toBeEnabled();
 });
 
@@ -128,40 +128,69 @@ test('PIN sign-in submits from a phone without an invitation and reports rejecte
   expect(tokenExchanges).toEqual([]);
 });
 
-test('an existing participant signs in from a fresh browser with only a username and PIN', async ({ page }) => {
-  const uid = 'existing-pin-participant';
-  const customToken = 'synthetic-custom-token';
-  const issuedAt = Math.floor(Date.now() / 1000);
-  const claims = Buffer.from(JSON.stringify({
-    sub: uid, iat: issuedAt, exp: issuedAt + 3600, firebase: { sign_in_provider: 'custom' },
-  })).toString('base64url');
-  const idToken = `eyJhbGciOiJub25lIn0.${claims}.synthetic-signature`;
-  const signIns: unknown[] = [];
-  const exchanges: unknown[] = [];
-  await page.route(/firestore\.googleapis\.com|securetoken\.googleapis\.com/, route => route.abort());
-  await page.route('**/sign_in_with_pin', route => {
-    signIns.push(route.request().postDataJSON().data);
-    return route.fulfill({ json: { result: { token: customToken } } });
-  });
-  await page.route(/accounts:signInWithCustomToken/, route => {
-    exchanges.push(route.request().postDataJSON());
-    return route.fulfill({ json: { localId: uid, idToken, refreshToken: 'synthetic-refresh-token', expiresIn: '3600' } });
-  });
-  await page.route(/accounts:lookup/, route => route.fulfill({
-    json: { users: [{ localId: uid, displayName: 'Existing participant' }] },
-  }));
+for (const remember of [true, false]) {
+  test(remember ? 'PIN sign-in remembers this device by default' : 'PIN sign-in can use only the current browser session', async ({ page }) => {
+    const uid = 'existing-pin-participant';
+    const customToken = 'synthetic-custom-token';
+    const issuedAt = Math.floor(Date.now() / 1000);
+    const claims = Buffer.from(JSON.stringify({
+      sub: uid, iat: issuedAt, exp: issuedAt + 3600, firebase: { sign_in_provider: 'custom' },
+    })).toString('base64url');
+    const idToken = `eyJhbGciOiJub25lIn0.${claims}.synthetic-signature`;
+    const signIns: unknown[] = [];
+    const exchanges: unknown[] = [];
+    await page.route(/firestore\.googleapis\.com|securetoken\.googleapis\.com/, route => route.abort());
+    await page.route('**/sign_in_with_pin', route => {
+      signIns.push(route.request().postDataJSON().data);
+      return route.fulfill({ json: { result: { token: customToken } } });
+    });
+    await page.route(/accounts:signInWithCustomToken/, route => {
+      exchanges.push(route.request().postDataJSON());
+      return route.fulfill({ json: { localId: uid, idToken, refreshToken: 'synthetic-refresh-token', expiresIn: '3600' } });
+    });
+    await page.route(/accounts:lookup/, route => route.fulfill({
+      json: { users: [{ localId: uid, displayName: 'Existing participant' }] },
+    }));
 
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Sign in with username and PIN' }).click();
+    await page.getByLabel('Username', { exact: true }).fill('  Existing.Participant  ');
+    await page.getByLabel('PIN or password', { exact: true }).fill('0');
+    const rememberDevice = page.getByRole('checkbox', { name: 'Remember on this device' });
+    await expect(rememberDevice).toBeChecked();
+    if (!remember) await rememberDevice.uncheck();
+    await Promise.all([
+      page.waitForURL('**/dashboard'),
+      page.getByRole('button', { name: 'Sign in', exact: true }).click(),
+    ]);
+
+    expect(signIns).toEqual([{ username: 'existing.participant', pin: '0' }]);
+    expect(exchanges).toEqual([{ token: customToken, returnSecureToken: true }]);
+    await expect.poll(() => page.evaluate(() => ({
+      saved: JSON.parse(localStorage.getItem('tac_pin_sign_in') ?? 'null'),
+      localSession: Object.keys(localStorage).some(key => key.startsWith('firebase:authUser:')),
+      tabSession: Object.keys(sessionStorage).some(key => key.startsWith('firebase:authUser:')),
+    }))).toEqual({
+      saved: remember ? { remember, username: 'existing.participant' } : { remember },
+      localSession: remember, tabSession: !remember,
+    });
+  });
+}
+
+test('a remembered username is prefilled and can be forgotten from the PIN sign-in form', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('tac_pin_sign_in')) {
+      localStorage.setItem('tac_pin_sign_in', JSON.stringify({ remember: true, username: 'sample-member' }));
+    }
+  });
   await page.goto('/');
+  await expect(page.getByLabel('Username', { exact: true })).toHaveValue('sample-member');
+  await expect(page.getByLabel('PIN or password', { exact: true })).toHaveValue('');
+  await page.getByRole('checkbox', { name: 'Remember on this device' }).uncheck();
+  await page.reload();
   await page.getByRole('button', { name: 'Sign in with username and PIN' }).click();
-  await page.getByLabel('Username', { exact: true }).fill('  Existing.Participant  ');
-  await page.getByLabel('PIN or password', { exact: true }).fill('DemoFixture-long');
-  await Promise.all([
-    page.waitForURL('**/dashboard'),
-    page.getByRole('button', { name: 'Sign in', exact: true }).click(),
-  ]);
-
-  expect(signIns).toEqual([{ username: 'existing.participant', pin: 'DemoFixture-long' }]);
-  expect(exchanges).toEqual([{ token: customToken, returnSecureToken: true }]);
+  await expect(page.getByLabel('Username', { exact: true })).toHaveValue('');
+  await expect(page.getByRole('checkbox', { name: 'Remember on this device' })).not.toBeChecked();
 });
 
 test('a matching signed-in account can accept its invitation', async ({ page }) => {

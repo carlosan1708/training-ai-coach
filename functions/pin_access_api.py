@@ -25,7 +25,7 @@ def _digest(value):
 
 
 def _pin_hash(pin, salt):
-    return hashlib.scrypt(pin.encode("utf-8"), salt=bytes.fromhex(salt), n=16384, r=8, p=1).hex()
+    return hashlib.scrypt(pin.encode("utf-8", errors="surrogatepass"), salt=bytes.fromhex(salt), n=16384, r=8, p=1).hex()
 
 
 def _error(code, message):
@@ -42,11 +42,7 @@ def _username(data):
 
 
 def _valid_pin(pin):
-    if not isinstance(pin, str):
-        return False
-    if pin.isdecimal():
-        return pin.isascii() and len(pin) == PIN_LENGTH
-    return 8 <= len(pin) <= 128 and pin.isprintable() and bool(pin.strip())
+    return isinstance(pin, str) and bool(pin)
 
 
 def _generate_pin(username, previous_pin=None):
@@ -69,7 +65,7 @@ def _pin_record(pin):
 
 def _credential_matches_record(data, pin, device):
     if data.get("pin_version") == PIN_VERSION:
-        return bool(_valid_pin(pin))
+        return _valid_pin(pin)
     return (data.get("pin_version") is None and isinstance(device, str)
             and re.fullmatch(r"[a-f0-9]{64}", device) and isinstance(pin, str)
             and re.fullmatch(r"[0-9]{4,12}", pin)
@@ -149,7 +145,7 @@ def sign_in_with_pin(req):
     username = _username(req.data)
     pin = req.data.get("pin")
     device = req.data.get("device")
-    if not _valid_pin(pin) and not (isinstance(pin, str) and re.fullmatch(r"[0-9]{4,12}", pin)):
+    if not _valid_pin(pin):
         _error(https_fn.FunctionsErrorCode.UNAUTHENTICATED, "Check the username and PIN.")
     db = fs.client()
     login_ref = db.document(f"pin_logins/{_digest(username)}")
@@ -183,8 +179,8 @@ def change_account_pin(req):
     old_pin = payload.get("currentPin")
     manual_pin = "newPin" in payload
     requested_pin = payload.get("newPin")
-    if not isinstance(old_pin, str) or (manual_pin and (not _valid_pin(requested_pin) or requested_pin == old_pin)):
-        _error(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "Choose a valid PIN or password that differs from your current one.")
+    if not _valid_pin(old_pin) or (manual_pin and not _valid_pin(requested_pin)):
+        _error(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "Enter your current and new PIN or password.")
     db = fs.client()
     now = datetime.now(timezone.utc)
 

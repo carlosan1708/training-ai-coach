@@ -1,6 +1,5 @@
 import { TextField } from '@mui/material';
 import { useTranslation } from 'react-i18next';
-import { validPinCredential } from '../lib/pinCredentials';
 
 interface Props {
   pin: string;
@@ -15,11 +14,9 @@ export default function PinCredentialFields({ pin, confirmation, disabled, onPin
   const mismatch = !!confirmation && confirmation !== pin;
   return <>
     <TextField required label={t('access.pin.newPin')} value={pin} onChange={event => onPinChange(event.target.value)}
-      type="password" autoComplete="new-password" disabled={disabled} error={!!pin && !validPinCredential(pin)}
-      helperText={t('access.pin.requirements')} slotProps={{ htmlInput: { maxLength: 256 } }} />
+      type="password" autoComplete="new-password" disabled={disabled} />
     <TextField required label={t('access.pin.confirmPin')} value={confirmation}
       onChange={event => onConfirmationChange(event.target.value)} type="password" autoComplete="new-password"
-      disabled={disabled} error={mismatch} helperText={mismatch ? t('access.pin.mismatch') : undefined}
-      slotProps={{ htmlInput: { maxLength: 256 } }} />
+      disabled={disabled} error={mismatch} helperText={mismatch ? t('access.pin.mismatch') : undefined} />
   </>;
 }

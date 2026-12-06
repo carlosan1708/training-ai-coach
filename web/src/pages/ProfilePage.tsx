@@ -27,7 +27,6 @@ import { useTrainingAvatar } from '../hooks/useTrainingAvatar';
 import { waitForWorkoutAutosaves } from '../lib/workoutAutosaves';
 import TrainingAvatarSelector from '../components/TrainingAvatarSelector';
 import PinCredentialFields from '../components/PinCredentialFields';
-import { validPinCredential } from '../lib/pinCredentials';
 
 export default function ProfilePage() {
   const { t, i18n } = useTranslation();
@@ -162,8 +161,7 @@ function ChangePinDialog({ username, onClose }: { username: string; onClose: () 
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const same = !!newPin && current === newPin;
-  const valid = current.length >= 4 && validPinCredential(newPin) && newPin === confirmation && !same;
+  const valid = !!current && !!newPin && newPin === confirmation;
   if (changed) return <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="change-pin-title">
     <DialogTitle id="change-pin-title">{t('access.pin.change')}</DialogTitle>
     <DialogContent>
@@ -185,9 +183,8 @@ function ChangePinDialog({ username, onClose }: { username: string; onClose: () 
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 0.5 }}>
           <TextField label={t('access.pin.current')} value={current} onChange={event => setCurrent(event.target.value)}
-            type="password" autoComplete="current-password" disabled={busy} slotProps={{ htmlInput: { maxLength: 256 } }} />
+            type="password" autoComplete="current-password" disabled={busy} />
           <PinCredentialFields pin={newPin} confirmation={confirmation} disabled={busy} onPinChange={setNewPin} onConfirmationChange={setConfirmation} />
-          {same && <Alert severity="info">{t('access.pin.same')}</Alert>}
           {error && <Alert severity="error">{t('access.pin.changeError')}</Alert>}
         </Stack>
       </DialogContent>
