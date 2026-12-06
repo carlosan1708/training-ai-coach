@@ -244,7 +244,7 @@ test('a permanent alternative replaces its exact day in place, preserves complet
   for (const checkbox of await alternative.getByRole('checkbox').all()) await checkbox.check();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await confirmWorkoutFinish(page);
-  await expect(page).toHaveURL(`/workout-history?session=${SESSION_ID}&saved=1`);
+  await expect(page).toHaveURL(/\/dashboard$/);
   const completed = await readDb(page);
   expect(activeSession(completed).exercises[1].sets).toEqual(original.sets.filter(set => set.done));
   expectHistoryPreserved(completed, before, true);

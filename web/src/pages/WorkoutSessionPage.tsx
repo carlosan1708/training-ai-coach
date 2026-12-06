@@ -393,7 +393,7 @@ export default function WorkoutSessionPage() {
       sessionRef.current = completed;
       setSession(completed);
       savedRevision.current = revision.current;
-      navigate(`/workout-history?session=${encodeURIComponent(sessionId)}&saved=1`);
+      navigate('/dashboard', { replace: true, state: { completedSessionId: sessionId } });
     } catch {
       if (sessionRef.current && revision.current !== savedRevision.current) {
         pendingData.current = { session: sessionRef.current, revision: revision.current };

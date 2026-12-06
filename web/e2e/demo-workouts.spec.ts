@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { enterDemo, revealTrainingOptions, openWorkoutExercises, confirmWorkoutFinish } from './helpers';
+import { enterDemo, revealTrainingOptions, openWorkoutExercises, confirmWorkoutFinish, viewSavedWorkoutFromToday } from './helpers';
 
 test.describe('workout routines', () => {
   test('routines list shows the seeded routines', async ({ page }) => {
@@ -84,6 +84,7 @@ test.describe('workout routines', () => {
     // Finish opens the exact saved workout, expanded in global history.
     await page.getByRole('button', { name: 'Finish workout' }).click();
     await confirmWorkoutFinish(page);
+    await viewSavedWorkoutFromToday(page);
     await page.waitForURL(/\/workout-history\?session=.+&saved=1$/, { timeout: 15_000 });
     await expect(page.getByText('Workout completed and saved. Your recorded sets are shown below.', { exact: true })).toBeVisible();
     const today = await page.evaluate(() => {

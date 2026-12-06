@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { DemoDb } from '../src/demo/db';
-import { enterDemo, confirmWorkoutFinish } from './helpers';
+import { enterDemo, confirmWorkoutFinish, viewSavedWorkoutFromToday } from './helpers';
 
 const readDb = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb);
 const savedHistory = (page: Page) => page.getByTestId('session-saved-before-route-failure');
@@ -55,6 +55,7 @@ test('finishing a workout recovers its saved history when the old history module
   const before = await openWorkout(page);
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await confirmWorkoutFinish(page);
+  await viewSavedWorkoutFromToday(page);
   await expect(page).toHaveURL('/workout-history?session=saved-before-route-failure&saved=1');
   await expect.poll(() => failures).toBe(1);
   const saved = savedHistory(page);
@@ -82,6 +83,7 @@ test('persistent history module failures show a visible fallback after one reloa
   const before = await openWorkout(page);
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await confirmWorkoutFinish(page);
+  await viewSavedWorkoutFromToday(page);
   await expect(page).toHaveURL('/workout-history?session=saved-before-route-failure&saved=1');
   await expect.poll(() => failures).toBe(2);
   await expect(page.getByRole('heading', { name: 'We couldn’t open this screen', exact: true })).toBeVisible({ timeout: 15_000 });

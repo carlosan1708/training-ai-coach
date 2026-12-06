@@ -102,7 +102,7 @@ test('switch machines freely, keep partial sets after reopening and replace only
   expect((await storedSession(page)).status).toBe('active');
   await finish.tap();
   await warning.getByRole('button', { name: 'Finish and save', exact: true }).tap();
-  await expect(page).toHaveURL(/\/workout-history\?session=session-ux&saved=1$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   const completed = await storedSession(page);
   expect(completed.exercises.flatMap(exercise => exercise.sets).filter(set => set.done)).toHaveLength(3);
 });
@@ -150,7 +150,7 @@ test('recording takes priority over secondary options and finishing on mobile', 
   const finishBounds = await finish.boundingBox();
   expect(finishBounds!.y).toBeGreaterThanOrEqual(lastExercise!.y + lastExercise!.height);
   await finish.tap();
-  await expect(page).toHaveURL(/\/workout-history\?session=session-ux&saved=1$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   expect((await storedSession(page)).exercises[1].sets[0].weight_kg).toBe(72.5);
 });
 
@@ -199,7 +199,7 @@ test('mixed machine units convert to canonical kilograms and persist without rep
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('button', { name: 'Finish workout', exact: true }).tap();
   await confirmWorkoutFinish(page);
-  await page.waitForURL(/\/workout-history\?session=session-ux&saved=1$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   const log = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!).logs['2026-01-05']);
   expect(log.exercise_log[0].weight_unit).toBe('lb');
   expect(log.exercise_log[0].weight_kg).toBeCloseTo(45.359237, 8);
@@ -313,7 +313,7 @@ test('failed completion is atomic and Back preserves the latest unsaved weight',
   await page.goto('/routines/session-ux-plan/session/session-ux');
   await page.getByRole('button', { name: 'Finish workout', exact: true }).tap();
   await confirmWorkoutFinish(page);
-  await expect(page).toHaveURL(/\/workout-history\?session=session-ux&saved=1$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   const completed = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!));
   expect(completed.routines[0].session_count).toBe(1);
   expect(completed.logs['2026-01-05'].exercise_log[0].weight_kg).toBe(75);

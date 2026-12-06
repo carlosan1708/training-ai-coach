@@ -21,21 +21,14 @@ export async function signInWithPin(username: string, pin: string) {
   const device = localStorage.getItem(`tac_pin_device:${normalized}`);
   const invoke = httpsCallable<{ username: string; pin: string; device?: string }, { token: string }>(functions, 'sign_in_with_pin');
   const result = await invoke({ username: normalized, pin, ...(device ? { device } : {}) });
-  const authenticated = await signInWithCustomToken(auth, result.data.token);
-  localStorage.setItem(`tac_pin_account:${authenticated.user.uid}`, normalized);
-  return authenticated;
+  return signInWithCustomToken(auth, result.data.token);
 }
 
-export const pinUsername = (uid: string) => localStorage.getItem(`tac_pin_account:${uid}`);
-
-export async function changeAccountPin(currentPin: string) {
-  const uid = auth.currentUser?.uid;
-  const username = uid && pinUsername(uid);
-  const device = username && localStorage.getItem(`tac_pin_device:${username}`);
-  const invoke = httpsCallable<{ currentPin: string; device?: string }, { pin: string }>(functions, 'change_account_pin');
-  const result = await invoke({ currentPin, ...(device ? { device } : {}) });
+export async function changeAccountPin(username: string, currentPin: string, newPin: string) {
+  const device = localStorage.getItem(`tac_pin_device:${username}`);
+  const invoke = httpsCallable<{ currentPin: string; newPin: string; device?: string }, { changed: boolean }>(functions, 'change_account_pin');
+  await invoke({ currentPin, newPin, ...(device ? { device } : {}) });
   if (device) localStorage.removeItem(`tac_pin_device:${username}`);
-  return result.data.pin;
 }
 
 export const signInForQa = (email: string, password: string) => {

@@ -18,9 +18,10 @@ interface ProfileState {
    * to /pending-approval. Routes compare this against the signed-in uid.
    */
   approvalUid: string | null;
+  pinUsername: string | null;
   setProfile: (profile: UserProfile | null, uid: string | null) => void;
   setProfileLoading: (loading: boolean) => void;
-  setApprovalStatus: (status: ApprovalStatus | null, uid: string | null) => void;
+  setApprovalStatus: (status: ApprovalStatus | null, uid: string | null, pinUsername?: string | null) => void;
   setApprovalLoading: (loading: boolean) => void;
 }
 
@@ -31,8 +32,9 @@ export const useProfileStore = create<ProfileState>((set) => ({
   approvalStatus: null,
   approvalLoading: true,
   approvalUid: null,
+  pinUsername: null,
   setProfile: (profile, profileUid) => set({ profile, profileUid }),
   setProfileLoading: (profileLoading) => set({ profileLoading }),
-  setApprovalStatus: (approvalStatus, approvalUid) => set({ approvalStatus, approvalUid }),
+  setApprovalStatus: (approvalStatus, approvalUid, pinUsername = null) => set({ approvalStatus, approvalUid, pinUsername }),
   setApprovalLoading: (approvalLoading) => set({ approvalLoading }),
 }));

@@ -42,6 +42,11 @@ export async function confirmWorkoutFinish(page: Page) {
   if (await confirmation.isVisible()) await confirmation.click();
 }
 
+export async function viewSavedWorkoutFromToday(page: Page) {
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.getByRole('link', { name: /^(View sets and details|Ver series y detalles)$/ }).click();
+}
+
 /** 1×1 red PNG for file-upload flows. */
 export const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',

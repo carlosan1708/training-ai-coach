@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Alert, Box, Button, Card, CardContent, Container, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Radio, RadioGroup, Skeleton, Stack, Typography } from '@mui/material';
 import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded';
@@ -27,6 +27,8 @@ import { defaultAvatarId } from '../lib/trainingAvatar';
 export default function DashboardPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
+  const completedSessionId = (location.state as { completedSessionId?: string } | null)?.completedSessionId;
   const uid = useAuthStore(state => state.currentUser?.uid);
   const profile = useProfileStore(state => state.profileUid === uid ? state.profile : null);
   const avatarControls = useTrainingAvatar(uid);
@@ -214,6 +216,10 @@ export default function DashboardPage() {
 
   return <Container maxWidth="sm" sx={{ py: { xs: 3, md: 4 }, px: { xs: 2, sm: 3 } }}>
     <Stack spacing={3}>
+      {completedSessionId && <Alert severity="success" action={<Button color="inherit" size="small" component={Link}
+        to={`/workout-history?session=${encodeURIComponent(completedSessionId)}&saved=1`}>{t('workoutHistory.viewSets')}</Button>}>
+        {t('workoutHistory.savedToday')}
+      </Alert>}
       <Box>
         <Typography color="text.secondary" sx={{ textTransform: 'capitalize' }}>{dateLabel}</Typography>
         <Typography component="h1" variant="h4" sx={{ mt: 0.5 }}>{name ? t('dashboard.welcome', { name }) : t('redesign.nav.today')}</Typography>

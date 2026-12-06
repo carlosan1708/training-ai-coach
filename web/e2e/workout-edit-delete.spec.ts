@@ -151,7 +151,7 @@ test('flushes active autosaves before editing and keeps the corrected values thr
   await page.getByLabel('Reps', { exact: true }).first().fill('14');
   await page.getByRole('button', { name: 'Finish workout', exact: true }).tap();
   await confirmWorkoutFinish(page);
-  await expect(page).toHaveURL(/\/workout-history\?session=edit-completed&saved=1$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   const db = await readDb(page);
   const finished = db.sessions.find((session: { id: string }) => session.id === 'edit-completed');
   expect(finished.status).toBe('completed');

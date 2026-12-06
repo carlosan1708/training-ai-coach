@@ -97,8 +97,9 @@ def set_up_pin_access(req):
     require_owner(req)
     username = _username(req.data)
     data = req.data
-    if "pin" in data:
-        _error(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "The server generates the PIN.")
+    manual_pin = "pin" in data
+    if manual_pin and not _valid_pin(data["pin"]):
+        _error(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "Choose a valid PIN or password.")
     requested_uid = str(data.get("uid") or "")
     name = str(data.get("displayName") or "").strip()
     if requested_uid and ("/" in requested_uid or len(requested_uid) > 128):
@@ -111,7 +112,7 @@ def set_up_pin_access(req):
     login_ref = db.document(f"pin_logins/{handle}")
     index_ref = db.document(f"pin_login_accounts/{uid}")
     status_ref = db.document(f"user_status/{uid}")
-    pin = _generate_pin(username)
+    pin = data["pin"] if manual_pin else _generate_pin(username)
     credential = _pin_record(pin)
 
     @fs.transactional
@@ -140,7 +141,7 @@ def set_up_pin_access(req):
         })
 
     write(db.transaction())
-    return {"username": username, "pin": pin}
+    return {"username": username} if manual_pin else {"username": username, "pin": pin}
 
 
 @https_fn.on_call(**(qa_runtime_options() or {"max_instances": 10}))
@@ -180,8 +181,10 @@ def change_account_pin(req):
     uid = require_approved(req)
     payload = req.data if isinstance(req.data, dict) else {}
     old_pin = payload.get("currentPin")
-    if not isinstance(old_pin, str) or "newPin" in payload:
-        _error(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "Check the PIN.")
+    manual_pin = "newPin" in payload
+    requested_pin = payload.get("newPin")
+    if not isinstance(old_pin, str) or (manual_pin and (not _valid_pin(requested_pin) or requested_pin == old_pin)):
+        _error(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "Choose a valid PIN or password that differs from your current one.")
     db = fs.client()
     now = datetime.now(timezone.utc)
 
@@ -198,7 +201,7 @@ def change_account_pin(req):
             return None
         if not _verify_pin(transaction, login_ref, login, old_pin, now):
             return None
-        new_pin = _generate_pin(username, previous_pin=old_pin)
+        new_pin = requested_pin if manual_pin else _generate_pin(username, previous_pin=old_pin)
         transaction.update(login_ref, {**_pin_record(new_pin), "attempts": 0, "attempts_until": fs.DELETE_FIELD,
                                        "device": fs.DELETE_FIELD, "activation": fs.DELETE_FIELD,
                                        "activation_expires": fs.DELETE_FIELD})
@@ -207,4 +210,4 @@ def change_account_pin(req):
     new_pin = change(db.transaction())
     if not new_pin:
         _error(https_fn.FunctionsErrorCode.PERMISSION_DENIED, "Check the current PIN.")
-    return {"pin": new_pin}
+    return {"changed": True} if manual_pin else {"pin": new_pin}

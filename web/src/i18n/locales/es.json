@@ -450,6 +450,7 @@
   },
   "workoutHistory": {
     "refresh": "Actualizar historial",
+    "savedToday": "Entrenamiento completado y guardado.",
     "workoutSaved": "Entrenamiento completado y guardado. Tus series registradas aparecen abajo.",
     "sessionMissing": "No se encontró este entrenamiento. Actualiza el historial para comprobarlo de nuevo.",
     "title": "Historial de entrenamientos",

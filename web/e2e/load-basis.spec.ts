@@ -53,7 +53,7 @@ for (const language of ['en', 'es']) for (const width of [360, 1280]) {
     for (const checkbox of await exercise.getByRole('checkbox').all()) await checkbox.check();
     await page.getByRole('button', { name: language === 'es' ? 'Terminar entrenamiento' : 'Finish workout', exact: true }).click();
     await confirmWorkoutFinish(page);
-    await page.waitForURL('**/workout-history?**');
+    await expect(page).toHaveURL(/\/dashboard$/);
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!));
     expect(saved.sessions.find((session: WorkoutSession) => session.id === 'basis-old')).toEqual(original);
     const latest = saved.sessions.find((session: WorkoutSession) => session.id !== 'basis-old');

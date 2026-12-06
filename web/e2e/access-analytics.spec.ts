@@ -73,6 +73,32 @@ test('the administrator opens the selected person’s profile without switching 
   const create = page.getByRole('dialog', { name: 'Create profile without email' });
   await expect(create.getByLabel('Person’s name')).toBeVisible();
   await expect(create.getByLabel('Email address')).toHaveCount(0);
+  await create.getByLabel('Person’s name').fill('Sample member');
+  await create.getByLabel(/^Username/).fill('sample-member');
+  await create.getByLabel(/^New PIN or password/).fill('Sample-Password-92');
+  await create.getByLabel('Confirm new PIN or password').fill('Mismatching-99');
+  await expect(create.getByRole('button', { name: 'Save access' })).toBeDisabled();
+  await create.getByLabel('Confirm new PIN or password').fill('Sample-Password-92');
+  await expect(create.getByRole('button', { name: 'Save access' })).toBeEnabled();
+});
+
+test('the administrator confirms account deletion and the person stays off the people list', async ({ page }) => {
+  await openOwnerSpace(page);
+  await page.getByRole('tab', { name: 'People', exact: true }).click();
+  await page.getByLabel('Find a person').fill('Jordan');
+  await page.getByRole('button', { name: 'Delete account', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete Jordan Taylor’s account?' });
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByText('Jordan Taylor', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Delete account', exact: true }).click();
+  await expect(confirm.getByText(/Saved training records are kept/)).toBeVisible();
+  await confirm.getByRole('button', { name: 'Delete account', exact: true }).click();
+  await expect(page.getByText('The account for Jordan Taylor was deleted.')).toBeVisible();
+  await expect(page.getByText('Jordan Taylor', { exact: true })).toHaveCount(0);
+  await page.reload();
+  await page.getByRole('tab', { name: 'People', exact: true }).click();
+  await page.getByLabel('Find a person').fill('Jordan');
+  await expect(page.getByText('No people match your search.')).toBeVisible();
 });
 
 test('PIN sign-in submits from a phone without an invitation and reports rejected credentials', async ({ page }) => {

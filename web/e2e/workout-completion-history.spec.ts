@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enterDemo, confirmWorkoutFinish, openWorkoutExercises } from './helpers';
+import { enterDemo, confirmWorkoutFinish, openWorkoutExercises, viewSavedWorkoutFromToday } from './helpers';
 
 test.use({ hasTouch: true, viewport: { width: 320, height: 740 } });
 
@@ -33,6 +33,7 @@ test('finishing a nonfirst training day opens the saved session and its exact re
   await exercise.getByLabel('Reps', { exact: true }).fill('11');
   await page.getByRole('button', { name: 'Finish workout', exact: true }).tap();
   await confirmWorkoutFinish(page);
+  await viewSavedWorkoutFromToday(page);
   await expect(page).toHaveURL(/\/workout-history\?session=friday-workout&saved=1$/);
   await expect(page.getByRole('alert')).toContainText('Workout completed and saved.');
   const saved = page.getByTestId('session-friday-workout');

@@ -393,7 +393,7 @@ test('workout order persists independently and undo follows a moved exercise', a
   await bench.getByRole('checkbox').nth(2).check();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await confirmWorkoutFinish(page);
-  await expect(page).toHaveURL(/workout-history/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   const finished = await readDb(page);
   expect(finished.routines[0].exercises.map(exercise => exercise.name)).toEqual(before.routines[0].exercises.map(exercise => exercise.name));
   expect(finished.sessions.find(item => item.id === SESSION_ID)!.exercises.map(exercise => exercise.name)).toEqual(['Row', 'Squat', 'Bench Press']);

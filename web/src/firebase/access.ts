@@ -46,15 +46,22 @@ export async function listPeople(cursor?: string): Promise<PeopleResult> {
   return invoke('list_people', { ...(cursor ? { cursor } : {}) });
 }
 
-export function setUpPinAccess(input: { uid?: string; displayName?: string; username: string }) {
+export function setUpPinAccess(input: { uid?: string; displayName?: string; username: string; pin: string }) {
   if (isDemoMode()) throw new Error('access.pin.demo');
-  return invoke<{ username: string; pin: string }>('set_up_pin_access', input);
+  return invoke<{ username: string }>('set_up_pin_access', input);
 }
 export async function setAccessStatus(uid: string, status: 'approved' | 'rejected') {
   if (!isDemoMode()) return invoke<{ status: AccessStatus }>('set_access_status', { uid, status });
   const value = demoAccessData();
   value.people = value.people.map(person => person.uid === uid ? { ...person, status } : person);
   saveDemo(value); return { status };
+}
+export async function removeAccount(uid: string) {
+  if (!isDemoMode()) return invoke<{ status: 'deleted' }>('set_access_status', { uid, status: 'deleted' });
+  const value = demoAccessData();
+  value.people = value.people.filter(person => person.uid !== uid);
+  saveDemo(value);
+  return { status: 'deleted' as const };
 }
 function demoIssue(email: string, language: AppLanguage, id: string = crypto.randomUUID()): InvitationResult {
   const value = demoAccessData();

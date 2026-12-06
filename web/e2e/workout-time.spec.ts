@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enterDemo, confirmWorkoutFinish, openWorkoutExercises } from './helpers';
+import { enterDemo, confirmWorkoutFinish, openWorkoutExercises, viewSavedWorkoutFromToday } from './helpers';
 import {
   elapsedSeconds, formatElapsedTime, timestampMillis, toLocalDateTimeInput, parseLocalDateTimeInput,
 } from '../src/lib/workoutTime';
@@ -98,6 +98,7 @@ test('active timer continues from persisted start after reload and stops on comp
   await expect(page.getByTestId('workout-elapsed')).toHaveText('05:13');
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await confirmWorkoutFinish(page);
+  await viewSavedWorkoutFromToday(page);
   await expect(page).toHaveURL(/\/workout-history\?session=timed-session&saved=1$/);
   const timing = page.getByTestId('session-timed-session').getByTestId('workout-timing');
   await expect(timing.getByTestId('workout-elapsed')).toHaveText('05:13');

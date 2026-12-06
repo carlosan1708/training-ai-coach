@@ -91,6 +91,6 @@ test('points follow saved exercises across the full history, changes and workout
   sets = await openSets();
   await expect(sets.nth(1)).toBeChecked();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
-  await expect(page).toHaveURL(/workout-history\?session=current&saved=1$/);
+  await expect(page).toHaveURL(/\/dashboard$/);
   await viewPoints(100, 2, 0);
 });

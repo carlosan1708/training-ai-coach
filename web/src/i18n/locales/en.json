@@ -450,6 +450,7 @@
   },
   "workoutHistory": {
     "refresh": "Refresh history",
+    "savedToday": "Workout completed and saved.",
     "workoutSaved": "Workout completed and saved. Your recorded sets are shown below.",
     "sessionMissing": "This workout could not be found. Refresh history to check again.",
     "title": "Workout history",

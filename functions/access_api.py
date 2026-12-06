@@ -157,6 +157,8 @@ def list_people(req):
     people = []
     for snap in snapshots[:page_size]:
         item = snap.to_dict() or {}
+        if item.get("removal_state") == "deleted":
+            continue
         people.append({"uid": snap.id, **{key: value.isoformat() if isinstance(value, datetime) else value for key, value in item.items() if key in ("email", "displayName", "status", "created_at", "updated_at", "acquisition", "pin_username")}})
     invitations = [_public_invitation(snap.id, snap.to_dict() or {}) for snap in db.collection("invitations").order_by("created_at", direction=fs.Query.DESCENDING).limit(100).stream()]
     return {"people": people, "invitations": invitations, "nextCursor": snapshots[page_size - 1].id if len(snapshots) > page_size else None}
@@ -165,14 +167,17 @@ def list_people(req):
 @https_fn.on_call()
 def set_access_status(req):
     owner = require_owner(req)
-    data = req.data or {}
-    uid, status = str(data.get("uid") or ""), data.get("status")
-    if not uid or "/" in uid or len(uid) > 128 or status not in ("approved", "rejected"):
+    data = req.data if isinstance(req.data, dict) else {}
+    uid, status = data.get("uid"), data.get("status")
+    if not isinstance(uid, str) or not uid or "/" in uid or len(uid) > 128 or status not in ("approved", "rejected", "deleted"):
         _error(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "Choose a person and an access status.")
-    if uid == owner and status == "rejected":
-        _error(https_fn.FunctionsErrorCode.FAILED_PRECONDITION, "The owner cannot reject their own access.")
+    if uid == owner and status in ("rejected", "deleted"):
+        _error(https_fn.FunctionsErrorCode.FAILED_PRECONDITION, "The owner cannot remove their own access.")
     db = fs.client()
     ref = db.document(f"user_status/{uid}")
+    if status == "deleted":
+        _remove_account(db, ref, owner, uid)
+        return {"status": "deleted"}
 
     @fs.transactional
     def save(transaction):
@@ -180,6 +185,8 @@ def set_access_status(req):
         if not snap.exists:
             _error(https_fn.FunctionsErrorCode.NOT_FOUND, "This access request no longer exists.")
         previous = snap.to_dict() or {}
+        if previous.get("removal_state"):
+            _error(https_fn.FunctionsErrorCode.FAILED_PRECONDITION, "This account has been removed.")
         changes = {"status": status, "updated_at": fs.SERVER_TIMESTAMP}
         if status == "approved" and not previous.get("access_granted_at"):
             changes["access_granted_at"] = fs.SERVER_TIMESTAMP
@@ -188,6 +195,43 @@ def set_access_status(req):
     save(db.transaction())
     _audit(db, f"access_{status}", owner, uid)
     return {"status": status}
+
+
+def _remove_account(db, status_ref, owner, uid):
+    """Remove the app account without giving its UID or training history to a future login."""
+    account_ref = db.document(f"pin_login_accounts/{uid}")
+    audit_ref = db.document(f"access_audit/{uuid4().hex}")
+
+    @fs.transactional
+    def revoke(transaction):
+        previous = status_ref.get(transaction=transaction).to_dict()
+        if previous is None:
+            _error(https_fn.FunctionsErrorCode.NOT_FOUND, "This access request no longer exists.")
+        if db.document(f"admins/{uid}").get(transaction=transaction).exists:
+            _error(https_fn.FunctionsErrorCode.FAILED_PRECONDITION, "An administrator account cannot be removed here.")
+        if previous.get("removal_state") == "deleted":
+            return
+
+        account = account_ref.get(transaction=transaction).to_dict() or {}
+        username = previous.get("pin_username")
+        handles = [account.get("handle")]
+        if isinstance(username, str) and username:
+            handles.append(_digest(username))
+        valid_handles = {handle for handle in handles if isinstance(handle, str) and re.fullmatch(r"[a-f0-9]{64}", handle)}
+        login_refs = [db.document(f"pin_logins/{handle}") for handle in valid_handles]
+        owned_logins = [ref for ref in login_refs if (ref.get(transaction=transaction).to_dict() or {}).get("uid") == uid]
+
+        # Keep a rejected tombstone so a linked identity or an outstanding invitation cannot reopen it.
+        transaction.update(status_ref, {"status": "rejected", "removal_state": "deleted", "pin_username": fs.DELETE_FIELD,
+                                        "email": fs.DELETE_FIELD, "displayName": fs.DELETE_FIELD,
+                                        "updated_at": fs.SERVER_TIMESTAMP})
+        for login_ref in owned_logins:
+            transaction.delete(login_ref)
+        transaction.delete(account_ref)
+        transaction.set(audit_ref, {"action": "access_deleted", "actor_uid": owner,
+                                    "target": uid, "created_at": fs.SERVER_TIMESTAMP})
+
+    revoke(db.transaction())
 
 
 def _issue(req, invitation_id=None):

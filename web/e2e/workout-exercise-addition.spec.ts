@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { DemoDb } from '../src/demo/db';
-import { enterDemo, revealTrainingOptions, openWorkoutExercises, confirmWorkoutFinish } from './helpers';
+import { enterDemo, revealTrainingOptions, openWorkoutExercises, confirmWorkoutFinish, viewSavedWorkoutFromToday } from './helpers';
 
 test.use({ timezoneId: 'America/Costa_Rica', locale: 'en-US', viewport: { width: 420, height: 850 } });
 
@@ -156,6 +156,7 @@ test('a temporary same-name exercise stays in saved history without leaking into
   await benches.nth(1).getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await confirmWorkoutFinish(page);
+  await viewSavedWorkoutFromToday(page);
   await expect(page).toHaveURL(`/workout-history?session=${SESSION_ID}&saved=1`);
   const history = page.getByTestId(`session-${SESSION_ID}`);
   const tables = history.getByRole('table', { name: 'Completed sets for Bench Press', exact: true });
@@ -279,7 +280,7 @@ test('a recorded temporary addition can be saved in the routine later without re
   await expect(row.getByRole('button', { name: 'Save in routine', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await confirmWorkoutFinish(page);
-  await expect(page).toHaveURL(`/workout-history?session=${SESSION_ID}&saved=1`);
+  await expect(page).toHaveURL(/\/dashboard$/);
   await page.goto(`/routines/${ROUTINE_ID}?day=upper`);
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
@@ -341,6 +342,7 @@ test('AI substitution of a manual addition retains its completed sets and replac
   await expect(alternative.getByRole('checkbox')).not.toBeChecked();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await confirmWorkoutFinish(page);
+  await viewSavedWorkoutFromToday(page);
   await expect(page).toHaveURL(`/workout-history?session=${SESSION_ID}&saved=1`);
   await expect(page.getByTestId(`session-${SESSION_ID}`).getByRole('table', {
     name: 'Completed sets for Bench Press', exact: true,

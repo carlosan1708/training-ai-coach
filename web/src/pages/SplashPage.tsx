@@ -67,10 +67,16 @@ export default function SplashPage() {
               <TextField label={t('access.pin.username')} value={username} onChange={event => setUsername(event.target.value)}
                 autoFocus autoComplete="username" disabled={loading} fullWidth />
               <TextField label={t('access.pin.pin')} type="password" value={pin} onChange={event => setPin(event.target.value)}
-                autoComplete="current-password" disabled={loading} fullWidth slotProps={{ htmlInput: { maxLength: 128 } }} />
+                autoComplete="current-password" disabled={loading} fullWidth slotProps={{ htmlInput: { maxLength: 256 } }} />
               <Button type="submit" variant="contained" size="large" disabled={loading || !username.trim() || !pin} sx={{ minHeight: 54 }}>
                 {loading ? <CircularProgress size={22} color="inherit" /> : t('access.pin.enter')}
               </Button>
+              <Box component="details" sx={{ color: 'text.secondary' }}>
+                <Typography component="summary" variant="body2" sx={{ cursor: 'pointer', color: 'primary.dark', py: 1 }}>
+                  {t('access.pin.forgot')}
+                </Typography>
+                <Typography variant="body2">{t('access.pin.forgotHint')}</Typography>
+              </Box>
             </Stack> : <Button variant="contained" size="large" onClick={() => { setShowPin(true); setError(''); }} disabled={loading}
               endIcon={<ArrowForwardRoundedIcon />} sx={{ minHeight: 54 }}>{t('access.pin.open')}</Button>}
             <Button variant="outlined" size="large" onClick={handleGoogle} disabled={loading} startIcon={<Box component="span" aria-hidden="true" sx={{ fontWeight: 800, fontSize: 20 }}>G</Box>} sx={{ minHeight: 54 }}>{t('auth.googleSignIn')}</Button>

@@ -63,7 +63,7 @@ test('saved session edits become persistent defaults and future workouts retain 
   await bench.getByRole('checkbox').first().check();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await confirmWorkoutFinish(page);
-  await page.waitForURL('**/workout-history?**');
+  await expect(page).toHaveURL(/\/dashboard$/);
   await page.goto('/routines/persistent-loads');
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
@@ -106,7 +106,7 @@ test('explicit routine edits replace previous defaults and an older resumed sess
   await bench.getByRole('checkbox').first().check();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await confirmWorkoutFinish(page);
-  await page.waitForURL('**/workout-history?**');
+  await expect(page).toHaveURL(/\/dashboard$/);
   await page.goto('/routines/persistent-loads');
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
@@ -130,7 +130,7 @@ test('AI adjustments are explicit and become the next saved baseline', async ({ 
   await page.getByRole('region', { name: 'Bench Press', exact: true }).getByRole('checkbox').first().check();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await confirmWorkoutFinish(page);
-  await page.waitForURL('**/workout-history?**');
+  await expect(page).toHaveURL(/\/dashboard$/);
   await page.goto('/routines/persistent-loads');
   await expect(page.getByRole('checkbox', { name: 'Adjust this workout with AI', exact: true })).not.toBeChecked();
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();

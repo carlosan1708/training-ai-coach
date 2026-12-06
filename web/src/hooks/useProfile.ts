@@ -54,8 +54,9 @@ export const useProfileListener = () => {
     if (accessLoading || accessUid !== uid) return;
     let unsubProfile: (() => void) | undefined;
     const unsubStatus = onSnapshot(doc(db, 'user_status', uid), (snapshot) => {
-      const status = snapshot.exists() ? snapshot.data().status as ApprovalStatus : null;
-      setApprovalStatus(status, uid);
+      const account = snapshot.data();
+      const status = (account?.status ?? null) as ApprovalStatus | null;
+      setApprovalStatus(status, uid, status === 'approved' && typeof account?.pin_username === 'string' ? account.pin_username : null);
       setApprovalLoading(false);
       unsubProfile?.();
       unsubProfile = undefined;

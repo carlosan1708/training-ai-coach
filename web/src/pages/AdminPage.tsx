@@ -7,7 +7,7 @@ import SearchRoundedIcon from '@mui/icons-material/SearchRounded';
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import ArrowOutwardRoundedIcon from '@mui/icons-material/ArrowOutwardRounded';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { accessErrorKey, createInvitation, listPeople, resendInvitation, revokeInvitation, setAccessStatus, type InvitationResult, type PeopleResult, type Person } from '../firebase/access';
+import { accessErrorKey, createInvitation, listPeople, removeAccount, resendInvitation, revokeInvitation, setAccessStatus, type InvitationResult, type PeopleResult, type Person } from '../firebase/access';
 import { getUsageReport, type UsageReport } from '../firebase/usage';
 import { isDemoMode } from '../demo';
 import PersonProfileDialog from '../components/admin/PersonProfileDialog';
@@ -26,7 +26,11 @@ export default function AdminPage() {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [selectedPerson, setSelectedPerson] = useState<Person | null>(null);
-  const [newPinAccount, setNewPinAccount] = useState(false);
+  const [pinEditor, setPinEditor] = useState<Person | 'new' | null>(null);
+  const [removingPerson, setRemovingPerson] = useState<Person | null>(null);
+  const [removalError, setRemovalError] = useState(false);
+  const [removedName, setRemovedName] = useState('');
+  const personName = (person: Person) => person.displayName || person.email || person.pin_username || person.uid;
   const [dialog, setDialog] = useState(false);
   const [email, setEmail] = useState('');
   const [language, setLanguage] = useState<AppLanguage>('es');
@@ -49,6 +53,16 @@ export default function AdminPage() {
     try { await fn(); await refresh(); }
     catch (failure) { setError(accessErrorKey(failure)); }
     finally { setBusy(''); }
+  };
+  const confirmRemoval = async () => {
+    if (!removingPerson || busy) return;
+    setBusy('remove'); setRemovalError(false);
+    try {
+      await removeAccount(removingPerson.uid);
+      setRemovedName(personName(removingPerson));
+      setRemovingPerson(null);
+    } catch { setRemovalError(true); }
+    finally { await refresh(); setBusy(''); }
   };
   const issue = async (id?: string) => {
     setBusy('invite'); setError(''); setCopied(false);
@@ -75,7 +89,7 @@ export default function AdminPage() {
     [t('access.analytics.today'), report.active['1']], [t('access.analytics.week'), report.active['7']],
     [t('access.analytics.month'), report.active['30']], [t('access.analytics.retention'), report.retentionD7.rate == null ? '—' : `${report.retentionD7.rate}%`],
   ] : [];
-  const filtered = data?.people.filter(person => `${person.displayName} ${person.email}`.toLowerCase().includes(search.toLowerCase())) ?? [];
+  const filtered = data?.people.filter(person => `${person.displayName ?? ""} ${person.email ?? ""} ${person.pin_username ?? ""}`.toLowerCase().includes(search.toLowerCase())) ?? [];
   return <Container maxWidth="lg" sx={{ py: { xs: 3, md: 5 }, px: { xs: 2, md: 3 }, '& .MuiButton-root': { minHeight: 42 } }}>
     <Stack spacing={3}>
       <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'center' }} spacing={2}>
@@ -112,9 +126,39 @@ export default function AdminPage() {
           <Typography variant="caption" color="text.secondary">{t('access.analytics.exclusions')}{report.collectedSince ? ` · ${t('access.analytics.since', { date: date(report.collectedSince) })}` : ''}</Typography>
         </Stack>}
         {tab === 'people' && <Stack spacing={2}>
-          <Button variant="contained" onClick={() => setNewPinAccount(true)} sx={{ alignSelf: 'flex-start' }}>{t('access.pin.addPerson')}</Button>
+          <Button variant="contained" onClick={() => setPinEditor('new')} sx={{ alignSelf: 'flex-start' }}>{t('access.pin.addPerson')}</Button>
           <TextField label={t('access.search')} value={search} onChange={event => setSearch(event.target.value)} slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchRoundedIcon /></InputAdornment> } }} />
-          {filtered.map(person => <Card key={person.uid} sx={{ p: 2.5, border: 1, borderColor: 'divider', borderRadius: 3 }}><Stack direction="row" alignItems="center" spacing={1.5}><Avatar>{(person.displayName || person.email).charAt(0)}</Avatar><Box sx={{ flex: 1, minWidth: 0 }}><Typography fontWeight={750}>{person.displayName || person.email}</Typography><Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{person.email}</Typography></Box><Chip size="small" variant="outlined" label={t(`access.status.${person.status}`)} color={person.status === 'approved' ? 'success' : person.status === 'pending' ? 'warning' : 'default'} /></Stack><Stack direction="row" gap={1} flexWrap="wrap" sx={{ mt: 2 }}><Button size="small" variant="outlined" onClick={() => setSelectedPerson(person)}>{t('access.personProfile.open')}</Button><Button size="small" variant={person.status === 'pending' ? 'contained' : 'outlined'} disabled={!!busy || person.status === 'approved'} onClick={() => void action(person.uid, () => setAccessStatus(person.uid, 'approved'))}>{t('access.approve')}</Button><Button size="small" color="inherit" disabled={!!busy || person.status === 'rejected'} onClick={() => void action(person.uid, () => setAccessStatus(person.uid, 'rejected'))}>{t('access.decline')}</Button>{busy === person.uid && <CircularProgress size={22} />}</Stack></Card>)}
+          {removedName && <Alert severity="success" onClose={() => setRemovedName('')}>{t('access.remove.done', { name: removedName })}</Alert>}
+          {filtered.map(person => {
+            const name = personName(person);
+            return <Card key={person.uid} sx={{ p: 2.5, border: 1, borderColor: 'divider', borderRadius: 3 }}>
+              <Stack direction="row" alignItems="center" spacing={1.5}>
+                <Avatar>{name.charAt(0)}</Avatar>
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Typography fontWeight={750}>{name}</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                    {[person.email, person.pin_username && '@' + person.pin_username].filter(Boolean).join(' · ')}
+                  </Typography>
+                </Box>
+                <Chip size="small" variant="outlined" label={t(`access.status.${person.status}`)}
+                  color={person.status === 'pending' ? 'warning' : person.status === 'approved' ? 'success' : 'default'} />
+              </Stack>
+              <Stack direction="row" gap={1} flexWrap="wrap" sx={{ mt: 2 }}>
+                <Button size="small" variant="outlined" onClick={() => setSelectedPerson(person)}>{t('access.personProfile.open')}</Button>
+                {person.status === 'approved' && <Button size="small" variant="outlined" disabled={!!busy} onClick={() => setPinEditor(person)}>
+                  {t(person.pin_username ? 'access.pin.reset' : 'access.pin.setup')}
+                </Button>}
+                <Button size="small" variant={person.status === 'pending' ? 'contained' : 'outlined'} disabled={!!busy || person.status === 'approved'}
+                  onClick={() => void action(person.uid, () => setAccessStatus(person.uid, 'approved'))}>{t('access.approve')}</Button>
+                <Button size="small" color="inherit" disabled={!!busy || person.status === 'rejected'}
+                  onClick={() => void action(person.uid, () => setAccessStatus(person.uid, 'rejected'))}>{t('access.decline')}</Button>
+                <Button size="small" color="error" disabled={!!busy} onClick={() => { setRemovalError(false); setRemovingPerson(person); }}>
+                  {t('access.remove.action')}
+                </Button>
+                {busy === person.uid && <CircularProgress size={22} />}
+              </Stack>
+            </Card>;
+          })}
           {filtered.length === 0 && <Typography color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>{t('access.noPeople')}</Typography>}
           {data?.nextCursor && <Button disabled={!!busy} onClick={() => void loadMore()}>{t('access.loadMore')}</Button>}
         </Stack>}
@@ -128,12 +172,27 @@ export default function AdminPage() {
     {selectedPerson && <PersonProfileDialog key={selectedPerson.uid} person={selectedPerson} onClose={() => setSelectedPerson(null)}
       signInSetup={selectedPerson.status === 'approved' && <Box component="details" sx={{ mb: 1 }}>
         <Typography component="summary" sx={{ cursor: 'pointer', minHeight: 44, py: 1.25 }}>{t('access.pin.configure')}</Typography>
-        <PinSetupForm person={selectedPerson} />
+        <PinSetupForm person={selectedPerson} onCreated={() => { void refresh(); }} />
       </Box>} />}
-    {newPinAccount && <Dialog open onClose={() => setNewPinAccount(false)} fullWidth maxWidth="xs" aria-labelledby="new-pin-person">
-      <DialogTitle id="new-pin-person">{t('access.pin.addPerson')}</DialogTitle>
-      <DialogContent dividers><PinSetupForm onCreated={() => { void refresh(); }} /></DialogContent>
-      <DialogActions><Button onClick={() => setNewPinAccount(false)}>{t('access.personProfile.close')}</Button></DialogActions>
+    {pinEditor && <Dialog open onClose={() => setPinEditor(null)} fullWidth maxWidth="xs" aria-labelledby="pin-editor-title">
+      <DialogTitle id="pin-editor-title">{t(pinEditor === 'new' ? 'access.pin.addPerson'
+        : pinEditor.pin_username ? 'access.pin.reset' : 'access.pin.setup')}</DialogTitle>
+      <DialogContent dividers><PinSetupForm person={pinEditor === 'new' ? undefined : pinEditor} onCreated={() => { void refresh(); }} /></DialogContent>
+      <DialogActions><Button onClick={() => setPinEditor(null)}>{t('access.personProfile.close')}</Button></DialogActions>
+    </Dialog>}
+    {removingPerson && <Dialog open onClose={busy === 'remove' ? undefined : () => setRemovingPerson(null)}
+      aria-labelledby="remove-account-title" aria-describedby="remove-account-description" fullWidth maxWidth="xs">
+      <DialogTitle id="remove-account-title">{t('access.remove.title', { name: personName(removingPerson) })}</DialogTitle>
+      <DialogContent>
+        <Typography id="remove-account-description" variant="body2">{t('access.remove.hint')}</Typography>
+        {removalError && <Alert severity="error" sx={{ mt: 2 }}>{t('access.remove.error')}</Alert>}
+      </DialogContent>
+      <DialogActions>
+        <Button disabled={busy === 'remove'} onClick={() => setRemovingPerson(null)}>{t('common.cancel')}</Button>
+        <Button variant="contained" color="error" disabled={busy === 'remove'} onClick={() => void confirmRemoval()}>
+          {t('access.remove.confirm')}
+        </Button>
+      </DialogActions>
     </Dialog>}
     <Dialog open={dialog} onClose={() => { if (!busy) setDialog(false); }} fullWidth maxWidth="sm"><DialogTitle sx={{ fontWeight: 800 }}>{issued ? t('access.ready') : t('access.inviteSomeone')}</DialogTitle><DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
       {error && <Alert severity="error">{t(error)}</Alert>}

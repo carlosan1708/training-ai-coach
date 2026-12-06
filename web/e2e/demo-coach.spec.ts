@@ -58,7 +58,7 @@ test.describe('AI coach & daily log', () => {
     for (let i = 0; i < 4; i++) await checks.nth(i).check();
     await page.getByRole('button', { name: 'Finish workout' }).click();
     await confirmWorkoutFinish(page);
-    await page.waitForURL(/\/workout-history\?session=.+&saved=1$/, { timeout: 15_000 });
+    await expect(page).toHaveURL(/\/dashboard$/);
 
     await page.goto('/log');
     await page.getByRole('tab', { name: 'Exercises' }).click();

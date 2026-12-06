@@ -194,12 +194,39 @@ class PinAccessTests(unittest.TestCase):
         self.assert_denied(api.https_fn.FunctionsErrorCode.UNAUTHENTICATED, self.sign_in, username, pin)
         self.mint.assert_not_called()
 
-    def test_setup_requires_owner_and_rejects_caller_selected_pins(self):
+    def test_setup_requires_owner_and_rejects_a_short_numeric_pin(self):
         setup = unwrap(api.set_up_pin_access)
         payload = {"displayName": "Athlete", "username": "athlete"}
         self.assert_denied(api.https_fn.FunctionsErrorCode.PERMISSION_DENIED, setup, request(payload, "participant"))
         self.assert_denied(api.https_fn.FunctionsErrorCode.INVALID_ARGUMENT, setup, request({**payload, "pin": "7272"}))
         self.assertEqual(set(self.store.data), {"admins/owner"})
+
+    def test_owner_sets_a_chosen_password_and_rotates_it_without_email(self):
+        first, second = "Sample-First-49", "Sample-Reset-74"
+        username = "fixture"
+        self.assertEqual(self.set_up_account(username, displayName="Athlete", pin=first), {"username": username})
+        self.sign_in(username, first)
+        uid = self.mint.call_args.args[0]
+        self.assertEqual(self.set_up_account(username, uid=uid, pin=second), {"username": username})
+        self.assert_denied(api.https_fn.FunctionsErrorCode.UNAUTHENTICATED, self.sign_in, username, first)
+        self.sign_in(username, second)
+        self.assertEqual(self.mint.call_args.args[0], uid)
+        self.assertNotIn(second, repr(self.store.data))
+
+    def test_member_chooses_a_new_pin_with_their_current_credential(self):
+        credential = self.set_up_account()
+        username, original = credential["username"], credential["pin"]
+        self.sign_in(username, original)
+        uid = self.mint.call_args.args[0]
+        change = unwrap(api.change_account_pin)
+        next_pin = "095827364182"
+        payload = {"currentPin": original, "newPin": next_pin}
+        self.assert_denied(api.https_fn.FunctionsErrorCode.PERMISSION_DENIED, change,
+                           request({**payload, "currentPin": "Invalid-Password"}, uid))
+        self.assertEqual(change(request(payload, uid)), {"changed": True})
+        self.assert_denied(api.https_fn.FunctionsErrorCode.UNAUTHENTICATED, self.sign_in, username, original)
+        self.sign_in(username, next_pin)
+        self.assertNotIn(next_pin, repr(self.store.data))
 
     def test_generator_rejects_repeats_sequences_and_username_digits(self):
         with patch.object(api.secrets, "randbelow", side_effect=[

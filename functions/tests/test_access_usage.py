@@ -31,7 +31,11 @@ class Document:
     def get(self, transaction=None):
         return Snapshot(self, self.db.data.get(self.path))
     def update(self, value):
-        self.db.data[self.path].update(value)
+        for key, field in value.items():
+            if field is access_api.fs.DELETE_FIELD:
+                self.db.data[self.path].pop(key, None)
+            else:
+                self.db.data[self.path][key] = copy.deepcopy(field)
 
 
 class Transaction:
@@ -40,7 +44,8 @@ class Transaction:
         if ref.path in self.db.data: raise AssertionError("Document already exists")
         self.db.data[ref.path] = copy.deepcopy(data)
     def set(self, ref, data): self.db.data[ref.path] = copy.deepcopy(data)
-    def update(self, ref, data): self.db.data[ref.path].update(copy.deepcopy(data))
+    def update(self, ref, data): ref.update(data)
+    def delete(self, ref): self.db.data.pop(ref.path, None)
 
 
 class Collection:
@@ -97,6 +102,31 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(self.db.data["user_status/alice"]["status"], "pending")
         self.assertNotIn("user_status/victim", self.db.data)
         with self.assertRaises(https_fn.HttpsError): self.invoke(access_api.request_access, request(uid="new", verified=False))
+
+    def test_account_removal_retires_pin_and_blocks_reapproval_without_losing_history(self):
+        uid = "participant"
+        handle = access_api._digest("athlete")
+        history_path = f"users/{uid}/workout_sessions/saved"
+        existing_workout = {"status": "completed", "sets": 3}
+        self.db.data = {"admins/admin": {}, f"user_status/{uid}": {"status": "approved", "pin_username": "athlete"},
+                        f"pin_login_accounts/{uid}": {"handle": handle}, f"pin_logins/{handle}": {"uid": uid},
+                        history_path: existing_workout}
+        call = request(uid="admin", data={"uid": uid, "status": "deleted"})
+
+        with self.assertRaises(https_fn.HttpsError):
+            self.invoke(access_api.set_access_status, request(uid=uid, data={"uid": uid, "status": "deleted"}))
+        self.assertEqual(self.invoke(access_api.set_access_status, call), {"status": "deleted"})
+        self.assertEqual(self.invoke(access_api.set_access_status, call), {"status": "deleted"})
+        with self.assertRaises(https_fn.HttpsError):
+            self.invoke(access_api.set_access_status, request(uid="admin", data={"uid": uid, "status": "approved"}))
+        with self.assertRaises(https_fn.HttpsError):
+            access.require_approved(request(uid=uid))
+        self.assertEqual(self.invoke(access_api.request_access, request(uid=uid))["status"], "rejected")
+        self.assertEqual(self.db.data[history_path], existing_workout)
+        self.assertNotIn(f"pin_logins/{handle}", self.db.data)
+        self.assertNotIn(f"pin_login_accounts/{uid}", self.db.data)
+        self.assertEqual(self.db.data[f"user_status/{uid}"]["removal_state"], "deleted")
+        self.assertEqual(len([path for path in self.db.data if path.startswith("access_audit/")]), 1)
 
     def test_invitation_validity_email_and_expiry_boundaries(self):
         now = datetime(2026, 10, 17, tzinfo=timezone.utc)

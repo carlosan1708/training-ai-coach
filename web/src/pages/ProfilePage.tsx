@@ -18,7 +18,7 @@ import Step5Language from './onboarding/Step5Language';
 import { useAuthStore } from '../store/authStore';
 import { useProfileStore } from '../store/profileStore';
 import { getWorkoutPoints, setProfile } from '../firebase/firestore';
-import { changeAccountPin, linkAccountWithGoogle, pinUsername } from '../firebase/auth';
+import { changeAccountPin, linkAccountWithGoogle } from '../firebase/auth';
 import { requestAccess } from '../firebase/access';
 import type { UserProfile } from '../types/user';
 import { getWorkoutWeightUnit } from '../lib/units';
@@ -26,6 +26,8 @@ import { defaultAvatarId, isAvatarSuggestion } from '../lib/trainingAvatar';
 import { useTrainingAvatar } from '../hooks/useTrainingAvatar';
 import { waitForWorkoutAutosaves } from '../lib/workoutAutosaves';
 import TrainingAvatarSelector from '../components/TrainingAvatarSelector';
+import PinCredentialFields from '../components/PinCredentialFields';
+import { validPinCredential } from '../lib/pinCredentials';
 
 export default function ProfilePage() {
   const { t, i18n } = useTranslation();
@@ -42,7 +44,7 @@ export default function ProfilePage() {
   const [changingPin, setChangingPin] = useState(false);
   const [linking, setLinking] = useState(false);
   const [linkError, setLinkError] = useState('');
-  const username = currentUser && pinUsername(currentUser.uid);
+  const username = useProfileStore(state => state.approvalUid === uid ? state.pinUsername : null);
   const hasGoogle = currentUser?.providerData?.some(provider => provider.providerId === 'google.com');
   useEffect(() => {
     if (!uid || hasAcceptedLevel) return;
@@ -148,24 +150,24 @@ export default function ProfilePage() {
     </Stack>
     <Snackbar open={saved} autoHideDuration={3500} onClose={() => setSaved(false)} sx={{ bottom: { xs: 150, md: 24 } }}><Alert severity="success" onClose={() => setSaved(false)}>{t('redesign.profile.saved')}</Alert></Snackbar>
     {changingPin && currentUser && username && <ChangePinDialog key={currentUser.uid}
-      onClose={() => setChangingPin(false)} />}
+      username={username} onClose={() => setChangingPin(false)} />}
   </Container>;
 }
 
-function ChangePinDialog({ onClose }: { onClose: () => void }) {
+function ChangePinDialog({ username, onClose }: { username: string; onClose: () => void }) {
   const { t } = useTranslation();
   const [current, setCurrent] = useState('');
   const [newPin, setNewPin] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const valid = current.length >= 4;
-  if (newPin) return <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="change-pin-title">
+  const same = !!newPin && current === newPin;
+  const valid = current.length >= 4 && validPinCredential(newPin) && newPin === confirmation && !same;
+  if (changed) return <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="change-pin-title">
     <DialogTitle id="change-pin-title">{t('access.pin.change')}</DialogTitle>
     <DialogContent>
-      <Stack spacing={2} sx={{ pt: 0.5 }}>
-        <Alert severity="success">{t('access.pin.changed')}</Alert>
-        <TextField label={t('access.pin.newPin')} value={newPin} slotProps={{ input: { readOnly: true } }} />
-      </Stack>
+      <Alert severity="success">{t('access.pin.changed')}</Alert>
     </DialogContent>
     <DialogActions><Button onClick={onClose}>{t('common.close')}</Button></DialogActions>
   </Dialog>;
@@ -174,20 +176,24 @@ function ChangePinDialog({ onClose }: { onClose: () => void }) {
       event.preventDefault();
       if (!valid || busy) return;
       setBusy(true); setError(false);
-      void changeAccountPin(current).then(pin => { setCurrent(''); setNewPin(pin); })
+      void changeAccountPin(username, current, newPin).then(() => {
+        setCurrent(''); setNewPin(''); setConfirmation(''); setChanged(true);
+      })
         .catch(() => setError(true)).finally(() => setBusy(false));
     }}>
       <DialogTitle id="change-pin-title">{t('access.pin.change')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 0.5 }}>
           <TextField label={t('access.pin.current')} value={current} onChange={event => setCurrent(event.target.value)}
-            type="password" autoComplete="current-password" disabled={busy} slotProps={{ htmlInput: { maxLength: 128 } }} />
+            type="password" autoComplete="current-password" disabled={busy} slotProps={{ htmlInput: { maxLength: 256 } }} />
+          <PinCredentialFields pin={newPin} confirmation={confirmation} disabled={busy} onPinChange={setNewPin} onConfirmationChange={setConfirmation} />
+          {same && <Alert severity="info">{t('access.pin.same')}</Alert>}
           {error && <Alert severity="error">{t('access.pin.changeError')}</Alert>}
         </Stack>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose} disabled={busy}>{t('common.cancel')}</Button>
-        <Button type="submit" variant="contained" disabled={!valid || busy}>{t('access.pin.generate')}</Button>
+        <Button type="submit" variant="contained" disabled={!valid || busy}>{t('common.save')}</Button>
       </DialogActions>
     </Box>
   </Dialog>;
