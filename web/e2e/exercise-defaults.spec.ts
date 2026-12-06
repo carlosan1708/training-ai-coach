@@ -117,7 +117,7 @@ test('explicit routine edits replace previous defaults and an older resumed sess
 
 test('AI adjustments are explicit and become the next saved baseline', async ({ page }) => {
   await seed(page);
-  await page.getByRole('checkbox', { name: 'Adjust with AI', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Adjust this workout with AI', exact: true }).check();
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
   await openWorkoutExercises(page);
@@ -132,7 +132,7 @@ test('AI adjustments are explicit and become the next saved baseline', async ({ 
   await confirmWorkoutFinish(page);
   await page.waitForURL('**/workout-history?**');
   await page.goto('/routines/persistent-loads');
-  await expect(page.getByRole('checkbox', { name: 'Adjust with AI', exact: true })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Adjust this workout with AI', exact: true })).not.toBeChecked();
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
   await openWorkoutExercises(page);
@@ -162,7 +162,7 @@ test('editing only the rep target keeps the different working weights for each s
 test('discarding an AI-adjusted draft restores the routine before the adjustment', async ({ page }) => {
   await seed(page);
   const before = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!));
-  await page.getByRole('checkbox', { name: 'Adjust with AI', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Adjust this workout with AI', exact: true }).check();
   await page.getByRole('button', { name: 'Start Workout', exact: true }).click();
   await page.waitForURL('**/session/**');
   await openWorkoutExercises(page);
