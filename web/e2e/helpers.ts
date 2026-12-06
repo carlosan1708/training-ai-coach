@@ -38,8 +38,9 @@ export async function openWorkoutExercises(page: Page) {
 }
 
 export async function completeWorkoutSets(scope: Page | Locator, count = Infinity) {
-  const rows = await scope.getByTestId('workout-set').all();
-  for (const row of rows.slice(0, count)) {
+  const sets = scope.getByTestId('workout-set');
+  await expect(sets.first()).toBeAttached();
+  for (const row of (await sets.all()).slice(0, count)) {
     const toggle = row.locator('xpath=ancestor::section[1]').getByTestId('workout-exercise-toggle');
     if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
     await row.getByRole('checkbox').check();
