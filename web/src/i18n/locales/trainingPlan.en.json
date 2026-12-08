@@ -2,14 +2,11 @@
   "progression": {
     "title": "Weekly recap",
     "advice": { "weight": "Try a little more weight", "reps": "Try one more rep per set" },
-    "exercises": "See exercises",
-    "done": "What you did",
-    "pending": "What was left unfinished",
-    "noWorkouts": "No workouts were logged this week. Every workout counts!",
-    "trained_one": "You logged one workout this week. Keep it up!",
-    "trained_other": "You logged {{count}} workouts this week. Keep it up!",
-    "trainedPending_one": "You logged one workout and had some exercises left. Every workout counts!",
-    "trainedPending_other": "You logged {{count}} workouts and had some exercises left. Every workout counts!"
+    "workouts_zero": "You logged no workouts in the last 7 days.",
+    "workouts_one": "You logged 1 workout in the last 7 days.",
+    "workouts_other": "You logged {{count}} workouts in the last 7 days.",
+    "unloggedWorkouts_one": "1 planned workout went unlogged.",
+    "unloggedWorkouts_other": "{{count}} planned workouts went unlogged."
   },
   "trainingPlan": {
     "setupHint": "Choose your goal and time. Ai-Coach uses your saved measurements and observations from reports and free text to draft a plan for you to review.",

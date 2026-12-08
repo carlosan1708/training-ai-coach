@@ -39,8 +39,7 @@ const isoDaysAgo = (n: number) => {
   return d.toISOString().split('T')[0];
 };
 
-export default function WeeklyReportCard({ onReport, avatarControls, avatarPoints, refreshAvatarPoints }: {
-  onReport?: (report: WeeklyReport | null) => void;
+export default function WeeklyReportCard({ avatarControls, avatarPoints, refreshAvatarPoints }: {
   avatarControls?: AvatarControls;
   avatarPoints?: number | null;
   refreshAvatarPoints?: () => Promise<void>;
@@ -94,8 +93,6 @@ export default function WeeklyReportCard({ onReport, avatarControls, avatarPoint
   // Keyed on the uid, not the User object: firebase hands out a new User
   // instance on every token refresh, which re-ran this effect mid-flight and
   // cancelled a request that was about to succeed.
-  useEffect(() => { onReport?.(report); }, [report, onReport]);
-
   useEffect(() => {
     if (!uid) return;
     let cancelled = false;

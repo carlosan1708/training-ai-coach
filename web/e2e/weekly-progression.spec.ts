@@ -47,7 +47,7 @@ test('routine cards recommend progression only with two comparable logged workou
   await expect(page.getByText(reps, { exact: true })).toHaveCount(0);
 });
 
-test('weekly recap stays short after seven days and keeps workout details one tap away', async ({ page }) => {
+test('weekly recap shows only two short workout totals and preserves the saved history', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.clock.install({ time: new Date('2026-12-02T17:00:00Z') });
   await enterDemo(page);
@@ -60,7 +60,7 @@ test('weekly recap stays short after seven days and keeps workout details one ta
       ...(weight > 0 ? { load_basis: 'total', load_basis_confirmed: true } : {}),
       sets: [{ reps: 8, done, weight_kg: weight }, { reps: 8, done, weight_kg: weight }],
     });
-    const routine = { id: 'weekly-sample', name: 'Weekly sample', exercises: [
+    const routine = { id: 'weekly-sample', name: 'Weekly sample', scheduled_weekdays: [0, 1, 5] as [0, 1, 5], exercises: [
       { id: 'squat', name: 'New squat name', previous_names: ['Old squat name'], sets: 2, reps: 8, load_basis: 'total' as const },
       { id: 'pushups', name: 'Push-ups', sets: 2, reps: 8 },
       { id: 'row', name: 'Row', sets: 2, reps: 8, load_basis: 'total' as const },
@@ -75,7 +75,8 @@ test('weekly recap stays short after seven days and keeps workout details one ta
         exercise('row', 'Row', 35, index !== 1), exercise('removed', 'Removed exercise', 30)],
     }));
     data.weekly_reports = [{ week_start: '2026-11-27', week_end: '2026-12-03', headline: 'Workout report',
-      summary: 'Recorded workout', workout_recap: 'Previous technical recap.', wins: [], focus_next_week: [],
+      summary: 'Recorded workout', workout_recap: 'You got your push-ups in this week. Keep it up!',
+      workout_recap_language: 'en', wins: [], focus_next_week: [],
       stats: { week_start: '2026-11-27', week_end: '2026-12-03', sessions: 1, routines_done: [routine.name],
         total_volume_kg: 0, prev_volume_kg: 0 } }];
     localStorage.setItem('tac_demo_db', JSON.stringify(data));
@@ -87,29 +88,19 @@ test('weekly recap stays short after seven days and keeps workout details one ta
   await expect(review).toHaveCount(0);
   await page.clock.setSystemTime(new Date('2026-12-03T17:00:00Z'));
   await page.reload();
-  await expect(review.getByText('You logged one workout and had some exercises left. Every workout counts!', { exact: true })).toBeVisible();
-  await expect(review.getByText('Previous technical recap.', { exact: true })).toHaveCount(0);
-  await expect(review.getByText('Row', { exact: true })).toBeHidden();
-  await review.getByText('See exercises', { exact: true }).click();
-  const done = review.getByRole('region', { name: 'What you did' });
-  const pending = review.getByRole('region', { name: 'What was left unfinished' });
-  await expect(done.getByText('Old squat name', { exact: true })).toBeVisible();
-  await expect(done.getByText('Push-ups', { exact: true })).toBeVisible();
-  await expect(done.getByText('Removed exercise', { exact: true })).toBeVisible();
-  await expect(pending.getByText('Row', { exact: true })).toBeVisible();
-  await expect(review.getByText('Added exercise', { exact: true })).toHaveCount(0);
-  await page.evaluate(() => {
-    const data = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
-    data.weekly_reports![0].workout_recap = 'You got your push-ups in this week. Keep it up!';
-    data.weekly_reports![0].workout_recap_language = 'en';
-    localStorage.setItem('tac_demo_db', JSON.stringify(data));
-  });
-  await page.reload();
-  await expect(review.getByText('You got your push-ups in this week. Keep it up!', { exact: true })).toBeVisible();
-  await expect(review.getByText('Row', { exact: true })).toBeHidden();
+  await expect(review.locator('p')).toHaveText([
+    'You logged 1 workout in the last 7 days.',
+    '2 planned workouts went unlogged.',
+  ]);
+  await expect(review.getByRole('list')).toHaveCount(0);
+  await expect(review.locator('summary')).toHaveCount(0);
+  await expect(review).not.toContainText(/push-ups|removed exercise|old squat name/i);
   await page.clock.setSystemTime(new Date('2026-12-04T17:00:00Z'));
   await page.reload();
-  await expect(review.getByText('You got your push-ups in this week. Keep it up!', { exact: true })).toBeVisible();
+  await expect(review.locator('p')).toHaveText([
+    'You logged 1 workout in the last 7 days.',
+    '1 planned workout went unlogged.',
+  ]);
   await page.evaluate(() => {
     const data = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
     data.profile.ui_language = 'es';
@@ -118,10 +109,13 @@ test('weekly recap stays short after seven days and keeps workout details one ta
   });
   await page.reload();
   const spanishReview = page.getByRole('region', { name: 'Resumen semanal' });
-  await expect(spanishReview.getByText('Registraste un entreno y quedaron ejercicios pendientes. ¡Cada entreno cuenta!', { exact: true })).toBeVisible();
-  await expect(spanishReview.getByText('Ver ejercicios', { exact: true })).toBeVisible();
+  await expect(spanishReview.locator('p')).toHaveText([
+    'Registraste 1 entrenamiento en los últimos 7 días.',
+    'Quedó 1 entrenamiento del plan sin registrar.',
+  ]);
   const after = await stored();
   expect(after.routines).toEqual(before.routines);
   expect(after.sessions).toEqual(before.sessions);
   expect(after.logs).toEqual(before.logs);
+  expect(after.weekly_reports).toEqual(before.weekly_reports);
 });

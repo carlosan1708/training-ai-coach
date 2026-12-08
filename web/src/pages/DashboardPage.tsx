@@ -16,7 +16,6 @@ import { getWorkoutWeightUnit } from '../lib/units';
 import { useTrainingAvatar } from '../hooks/useTrainingAvatar';
 import type { Routine, RoutineDay, WorkoutSession } from '../types/routine';
 import WeeklyReportCard from '../components/dashboard/WeeklyReportCard';
-import type { WeeklyReport } from '../types/report';
 import WeeklyProgressionCard from '../components/dashboard/WeeklyProgressionCard';
 import WorkoutPointsCard from '../components/dashboard/WorkoutPointsCard';
 import GoalForecastCard from '../components/dashboard/GoalForecastCard';
@@ -41,8 +40,6 @@ export default function DashboardPage() {
   const [chooseDayOpen, setChooseDayOpen] = useState(false);
   const [chosenWorkoutKey, setChosenWorkoutKey] = useState('');
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [weeklyReport, setWeeklyReport] = useState<{ uid?: string; report: WeeklyReport | null }>();
-  const rememberWeeklyReport = useCallback((report: WeeklyReport | null) => setWeeklyReport({ uid, report }), [uid]);
   const { log } = useDailyLog(today);
   const [activity, setActivity] = useState<{ uid?: string; sessions: WorkoutSession[]; routines: Routine[]; failed: boolean }>({ sessions: [], routines: [], failed: false });
   const [points, setPoints] = useState<{ uid: string; total: number | null }>();
@@ -276,8 +273,7 @@ export default function DashboardPage() {
       {loadError && <Alert severity="warning">{t('redesign.today.activityError')}</Alert>}
       {startError && !chooseDayOpen && <Alert severity="error">{t('schedule.startError')}</Alert>}
 
-      {uid && nextRoutine && <WeeklyProgressionCard uid={uid} routine={nextRoutine} today={today}
-        report={weeklyReport && weeklyReport.uid === uid ? weeklyReport.report : null} />}
+      {uid && nextRoutine && <WeeklyProgressionCard uid={uid} routine={nextRoutine} today={today} />}
       {uid && <WorkoutPointsCard key={uid} total={points?.uid === uid ? points.total : undefined}
         defaultId={defaultAvatarId(profile?.age)} avatarPreference={avatarControls.preference} />}
       <Button fullWidth variant="text" sx={{ minHeight: 48 }} onClick={() => navigate('/log')}>{t('dashboard.logToday')}</Button>
@@ -295,7 +291,7 @@ export default function DashboardPage() {
             {log.energy != null && <Typography color="text.secondary">{t('dailyLog.energy')} · {log.energy} / 5</Typography>}
           </CardContent></Card>}
           {detailsOpen && <><GoalForecastCard /><NutritionCard /></>}
-          <WeeklyReportCard key={uid} onReport={rememberWeeklyReport} avatarControls={avatarControls}
+          <WeeklyReportCard key={uid} avatarControls={avatarControls}
             avatarPoints={points?.uid === uid ? points?.total : undefined} refreshAvatarPoints={refreshAvatarPoints} />
         </Stack>
       </Box>

@@ -1,36 +1,21 @@
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Box, Card, CardContent, Stack, Typography } from '@mui/material';
+import { Card, CardContent, Stack, Typography } from '@mui/material';
 import { getRoutineSessionsPage, type RoutineSessionsCursor } from '../../firebase/firestore';
 import { shiftDateKey } from '../../lib/dates';
 import { getScheduledWorkouts, workoutMatchesSession, type ScheduledWorkout } from '../../lib/trainingSchedule';
-import type { WeeklyReport } from '../../types/report';
 import type { Routine, WorkoutSession } from '../../types/routine';
 
-interface Props { uid: string; routine: Routine; today: string; report?: WeeklyReport | null }
+interface Props { uid: string; routine: Routine; today: string }
 
-type Movement = { name: string; day?: string; done: number; pending: number };
-
-function summarizeWeek(routine: Routine, sessions: WorkoutSession[], start: string, today: string) {
-  const movements = new Map<string, Movement>();
-  const add = (name: string, day: string | undefined, done: number, pending: number) => {
-    const key = JSON.stringify([day ?? '', name.trim().toLocaleLowerCase()]);
-    const current = movements.get(key);
-    if (current) { current.done += done; current.pending += pending; }
-    else movements.set(key, { name, day, done, pending });
-  };
-  for (const session of sessions) {
-    const day = routine.days?.find(item => item.id === session.day_id)?.name ?? session.day_name;
-    for (const exercise of session.exercises) {
-      const done = exercise.sets.filter(set => set.done).length;
-      add(exercise.name, day, done, exercise.sets.length - done);
-    }
-  }
-  // Count scheduled work on days already past. A session moved within the
-  // same week can cover that plan. Use its actual sets for any unfinished work.
+function countUnloggedWorkouts(routine: Routine, sessions: WorkoutSession[], start: string, today: string) {
+  // Match exact dates first, so a workout completed on its planned date
+  // cannot also cover a different day that has no matching session.
   const planned: { date: string; workout: ScheduledWorkout }[] = [];
   for (let date = start; date <= today; date = shiftDateKey(date, 1)) {
-    for (const workout of getScheduledWorkouts(routine, date)) planned.push({ date, workout });
+    for (const workout of getScheduledWorkouts(routine, date)) {
+      if ((workout.day?.exercises ?? routine.exercises).length) planned.push({ date, workout });
+    }
   }
   const unmatched = [...sessions];
   const unlogged = planned.filter(({ date, workout }) => {
@@ -39,19 +24,18 @@ function summarizeWeek(routine: Routine, sessions: WorkoutSession[], start: stri
     unmatched.splice(exact, 1);
     return false;
   });
+  let count = 0;
   for (const { date, workout } of unlogged) {
     if (date === today) continue;
     const moved = unmatched.findIndex(session => workoutMatchesSession(workout, session));
-    if (moved >= 0) { unmatched.splice(moved, 1); continue; }
-    for (const exercise of workout.day?.exercises ?? routine.exercises) {
-      add(exercise.name, workout.day?.name, 0, exercise.sets);
-    }
+    if (moved >= 0) unmatched.splice(moved, 1);
+    else count += 1;
   }
-  return [...movements.values()];
+  return count;
 }
 
-export default function WeeklyProgressionCard({ uid, routine, today, report }: Props) {
-  const { t, i18n } = useTranslation();
+export default function WeeklyProgressionCard({ uid, routine, today }: Props) {
+  const { t } = useTranslation();
   const titleId = useId();
   const [review, setReview] = useState<{ key: string; sessions: WorkoutSession[] } | null>(null);
   const routineId = routine.id;
@@ -86,41 +70,13 @@ export default function WeeklyProgressionCard({ uid, routine, today, report }: P
   }, [uid, routineId, today, start, key]);
 
   if (review?.key !== key) return null;
-  const movements = summarizeWeek(routine, review.sessions, start, today);
-  const count = review.sessions.length;
-  const groups = [
-    { key: 'done', movements: movements.filter(row => row.done > 0) },
-    { key: 'pending', movements: movements.filter(row => row.pending > 0) },
-  ].filter(group => group.movements.length > 0);
-  const renderMovement = (row: Movement) => <Box component="li" key={JSON.stringify([row.day, row.name])}
-    sx={{ overflowWrap: 'anywhere' }}>
-    {row.name}{row.day && movements.some(other => other !== row && other.name === row.name) ? ` · ${row.day}` : ''}
-  </Box>;
-  // Keep the saved recap while it still covers exactly the workouts shown here.
-  const note = report && report.week_end >= start && report.week_end <= today && report.stats?.sessions === count
-    && review.sessions.every(({ date }) => date >= report.week_start && date <= report.week_end)
-    && report.stats?.routines_done?.length === 1 && report.stats.routines_done[0] === routine.name
-    && typeof report.workout_recap_language === 'string' && report.workout_recap_language.split('-')[0] === i18n.resolvedLanguage
-    && typeof report.workout_recap === 'string' ? report.workout_recap.trim() : '';
-  const hasPending = groups.some(group => group.key === 'pending');
-  const summary = note || t(!count ? 'progression.noWorkouts' : hasPending ? 'progression.trainedPending' : 'progression.trained', { count });
+  const unlogged = countUnloggedWorkouts(routine, review.sessions, start, today);
 
   return <Card component="section" aria-labelledby={titleId} variant="outlined"><CardContent>
     <Stack spacing={1}>
       <Typography id={titleId} component="h2" variant="h6">{t('progression.title')}</Typography>
-      <Typography sx={{ overflowWrap: 'anywhere' }}>{summary}</Typography>
-      {groups.length > 0 && <Box component="details">
-        <Box component="summary" sx={{ minHeight: 44, py: 1.25, cursor: 'pointer', color: 'primary.dark',
-          '&:focus-visible': { outline: '2px solid currentColor', outlineOffset: 2 } }}>
-          {t('progression.exercises')}
-        </Box>
-        <Stack spacing={1.5}>
-          {groups.map(group => <Box key={group.key} component="section" aria-label={t(`progression.${group.key}`)}>
-            <Typography component="h3" variant="subtitle1" fontWeight={700}>{t(`progression.${group.key}`)}</Typography>
-            <Stack component="ul" spacing={0.5} sx={{ pl: 2.5, my: 0.5 }}>{group.movements.map(renderMovement)}</Stack>
-          </Box>)}
-        </Stack>
-      </Box>}
+      <Typography>{t('progression.workouts', { count: review.sessions.length })}</Typography>
+      {unlogged > 0 && <Typography>{t('progression.unloggedWorkouts', { count: unlogged })}</Typography>}
     </Stack>
   </CardContent></Card>;
 }
