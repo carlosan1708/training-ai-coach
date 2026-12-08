@@ -6,11 +6,11 @@
     "sections": {
       "summary": {
         "title": "Summary",
-        "hint": "Read the story of your progress."
+        "hint": "See the key points."
       },
       "trends": {
         "title": "Trends",
-        "hint": "Choose a measurement, source and period."
+        "hint": "Weight, body fat, muscle and Body Score."
       },
       "history": {
         "title": "History",
@@ -20,7 +20,19 @@
     "chooseSection": "Choose what you would like to explore. Your measurements load when you select a view.",
     "chooseMetric": "Choose a measurement",
     "chooseSource": "Choose a source and method",
-    "chooseTrend": "Choose a measurement and its source to load a trend.",
+    "keyPoints": "Key points",
+    "fullReport": "View full report",
+    "recentWorkouts_one": "{{count}} completed workout in the last 90 days",
+    "recentWorkouts_other": "{{count}} completed workouts in the last 90 days",
+    "summaryDates_one": "Measurements saved on {{count}} date.",
+    "summaryDates_other": "Measurements saved on {{count}} dates.",
+    "noSummaryPoints": "No progress highlights yet.",
+    "summaryLimited": "This summary covers the loaded records.",
+    "noTrendReadings": "No measurements in this period.",
+    "trendTitles": {
+      "muscle_mass_kg": "Muscle",
+      "body_score": "Body Score"
+    },
     "legacyOrder": "Older reports follow their saved record date; each reading keeps its original measurement date.",
     "historyScanning": "This page of older records has no measurements. Continue to the next page to keep exploring.",
     "add": "Add measurements",

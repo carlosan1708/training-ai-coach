@@ -21,6 +21,8 @@ import { isQaAiPaused } from '../../lib/aiErrors';
 import { measurementImportError } from '../../lib/measurementImportErrors';
 import MeasurementImportStatus, { type ImportPhase } from './MeasurementImportStatus';
 import UploadedProgressStatement from './UploadedProgressStatement';
+import FactualProgressSummary from './FactualProgressSummary';
+import MeasurementTrendOverview from './MeasurementTrendOverview';
 import type { UploadedProgress } from '../../lib/measurementProgressStatement';
 import { deleteMeasurementEntry, generateProgressInsights, getMeasurementWorkspace, measurementRequestId, parseMeasurementImport, retryMeasurementJob, saveMeasurementEntries, updateMeasurementEntry } from '../../firebase/measurements';
 import type { MeasurementEntry, MeasurementJob, MeasurementMetric, MeasurementSection, MeasurementWorkspaceData, MeasurementWorkspaceRequest } from '../../types/measurement';
@@ -106,7 +108,8 @@ export default function MeasurementWorkspace({ initialDate, selectedSection, onS
   const [selected, setSelected] = useState<MeasurementEntry | null>(null);
   const [deleting, setDeleting] = useState<MeasurementEntry | null>(null);
   const [days, setDays] = useState(90);
-  const [trendKey, setTrendKey] = useState(selectionMode ? '' : metricSeriesKey({ key: 'weight_kg', unit: 'kg' }));
+  const [trendDays, setTrendDays] = useState(90);
+  const [trendKey, setTrendKey] = useState(metricSeriesKey({ key: 'weight_kg', unit: 'kg' }));
   const [trendSource, setTrendSource] = useState('');
   const [visibleCount, setVisibleCount] = useState(10);
   const [jobData, setJobData] = useState<{ revision: number; jobs: MeasurementJob[] } | null>(null);
@@ -130,7 +133,7 @@ export default function MeasurementWorkspace({ initialDate, selectedSection, onS
     imagePreviewRef.current = preview; setImagePreview(preview); setFile(next);
   }, []);
   useEffect(() => () => { if (imagePreviewRef.current) URL.revokeObjectURL(imagePreviewRef.current); }, []);
-  const trendRequest = section === 'trends' ? JSON.stringify({ days, trendKey, trendSource }) : '';
+  const trendRequestDays = section === 'trends' ? trendDays : undefined;
   const referenceDraft = drafts[0];
   const referenceRequest = open && mode === 'manual' && drafts.length === 1
     && referenceDraft.measured_at && isDateKey(referenceDraft.measured_at) && referenceDraft.measured_at <= localDateKey()
@@ -170,12 +173,7 @@ export default function MeasurementWorkspace({ initialDate, selectedSection, onS
       else {
         const request: MeasurementWorkspaceRequest = { section };
         if (section === 'history') { request.pageSize = 10; if (cursor) request.cursor = cursor; }
-        if (section === 'trends') {
-          const filters = JSON.parse(trendRequest) as { days: number; trendKey: string; trendSource: string };
-          request.days = filters.days;
-          if (filters.trendKey) { const [key, unit] = JSON.parse(filters.trendKey) as [string, string]; request.metricKey = key; request.metricUnit = unit; }
-          if (filters.trendSource) { const [sourceName, method] = JSON.parse(filters.trendSource) as [string, string]; request.sourceName = sourceName; request.method = method; }
-        }
+        if (section === 'trends') { request.days = trendRequestDays; request.trendOverview = true; }
         data = { entries: [], memory: null, insights: null, jobs: [], ...await getMeasurementWorkspace(request) };
       }
       if (generation.current === current) {
@@ -191,7 +189,7 @@ export default function MeasurementWorkspace({ initialDate, selectedSection, onS
     } catch {
       if (generation.current === current) setError('loadError');
     } finally { if (generation.current === current) { setLoading(false); setLoadingMore(false); } }
-  }, [uid, section, trendRequest]);
+  }, [uid, section, trendRequestDays]);
   const latestLoad = useRef(load);
   latestLoad.current = load;
 
@@ -338,11 +336,10 @@ export default function MeasurementWorkspace({ initialDate, selectedSection, onS
   };
 
   const entries = workspace?.entries ?? EMPTY_ENTRIES;
-  const metricOptions = useMemo(() => selectionMode ? workspace?.metric_options ?? [] : [...new Map(entries.flatMap(entry => entry.metrics).map(metric => [metricSeriesKey(metric), metric])).values()], [entries, selectionMode, workspace?.metric_options]);
-  const effectiveMetric = metricOptions.find(metric => metricSeriesKey(metric) === trendKey) ?? (selectionMode ? undefined : metricOptions[0]);
-  const sourceOptions = useMemo(() => selectionMode ? (workspace?.source_options ?? []).map(entry => [JSON.stringify([entry.source_name, entry.method]), entry] as const)
-    : [...new Map(entries.filter(entry => entry.metrics.some(metric => effectiveMetric && metricSeriesKey(metric) === metricSeriesKey(effectiveMetric))).map(entry => [measurementSourceKey(entry), entry])).entries()], [entries, effectiveMetric, selectionMode, workspace?.source_options]);
-  const source = sourceOptions.some(([key]) => key === trendSource) ? trendSource : selectionMode ? undefined : sourceOptions[0]?.[0];
+  const metricOptions = useMemo(() => selectionMode ? [] : [...new Map(entries.flatMap(entry => entry.metrics).map(metric => [metricSeriesKey(metric), metric])).values()], [entries, selectionMode]);
+  const effectiveMetric = metricOptions.find(metric => metricSeriesKey(metric) === trendKey) ?? metricOptions[0];
+  const sourceOptions = useMemo(() => [...new Map(entries.filter(entry => entry.metrics.some(metric => effectiveMetric && metricSeriesKey(metric) === metricSeriesKey(effectiveMetric))).map(entry => [measurementSourceKey(entry), entry])).entries()], [entries, effectiveMetric]);
+  const source = sourceOptions.some(([key]) => key === trendSource) ? trendSource : sourceOptions[0]?.[0];
   const sourceEntry = sourceOptions.find(([key]) => key === source)?.[1];
   const points = useMemo(() => effectiveMetric && sourceEntry ? metricTrendPoints(entries, effectiveMetric, measurementSourceKey(sourceEntry)) : [], [entries, sourceEntry, effectiveMetric]);
   const insight = workspace?.insights?.status !== 'stale' && workspace?.insights?.revision === workspace?.revision ? workspace?.insights : null;
@@ -353,9 +350,10 @@ export default function MeasurementWorkspace({ initialDate, selectedSection, onS
   if (!selectedHighlights.length && selected) selectedHighlights.push(...selected.metrics.slice(0, 4));
   const selectedAdditional = selected?.metrics.filter(metric => !selectedHighlights.includes(metric)) ?? [];
   const canViewOriginal = (entry: MeasurementEntry) => !!(entry as MeasurementEntry & { source_storage_path?: string; source_download_url?: string; storage_path?: string; original_url?: string }).source_storage_path || !!entry.source_download_url || !!entry.storage_path || !!entry.original_url;
-  const factualSummary = workspace?.factual_digest?.summary && <Accordion data-testid="measurement-factual-memory" variant="outlined" disableGutters defaultExpanded={selectionMode}>
+  const factualDigest = workspace?.factual_digest;
+  const factualSummary = factualDigest?.summary && <Accordion data-testid="measurement-factual-memory" variant="outlined" disableGutters>
     <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />}><Typography fontWeight={800}>{t('coachMemory.progress')}</Typography></AccordionSummary>
-    <AccordionDetails sx={{ minWidth: 0 }}><Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t('coachMemory.progressHint')}</Typography><MarkdownMessage content={workspace.factual_digest.summary} /></AccordionDetails>
+    <AccordionDetails sx={{ minWidth: 0 }}><Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t('coachMemory.progressHint')}</Typography><MarkdownMessage content={factualDigest.summary} /></AccordionDetails>
   </Accordion>;
 
   return <Stack spacing={3} data-testid="measurement-workspace" data-entry-date={initialDate ?? ''}>
@@ -391,8 +389,10 @@ export default function MeasurementWorkspace({ initialDate, selectedSection, onS
       {polling.paused ? t('redesign.qa.pollingPaused') : tk('preparing')}
     </Alert>}
     {failed && !uploadedProgress && <Alert severity={failed.error_reason === 'QA_AI_PAUSED' ? 'info' : 'warning'} action={<Button onClick={async () => { try { await retryMeasurementJob(failed.id); polling.resume(); await pollJob(); } catch (failure) { setError(isQaAiPaused(failure) ? 'qaAiPaused' : 'error'); } }}>{tk('retry')}</Button>}>{failed.error_reason === 'QA_AI_PAUSED' ? t('redesign.qa.aiPaused') : tk('failed')}</Alert>}
-    {loading && !workspace ? <Stack spacing={2}><Skeleton variant="rounded" height={180} /><Skeleton variant="rounded" height={140} /></Stack> : <>
-      {section === 'summary' && factualSummary}
+    {section === 'trends' && <MeasurementTrendOverview days={trendDays} onDaysChange={setTrendDays}
+      entries={workspace?.section === 'trends' ? entries : EMPTY_ENTRIES} loading={!error && (loading || workspace?.section !== 'trends')} />}
+    {loading && !workspace && section !== 'trends' ? <Stack spacing={2}><Skeleton variant="rounded" height={180} /><Skeleton variant="rounded" height={140} /></Stack> : <>
+      {section === 'summary' && factualDigest?.summary && <FactualProgressSummary digest={factualDigest} />}
       {(section === 'summary' || section === 'all') && <Card data-testid="measurement-insights" sx={{ background: 'linear-gradient(125deg, #f2edff, #fff 70%)', border: '1px solid #e6ddfa' }}><CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
         <Stack spacing={2}>
           <Stack direction="row" alignItems="center" gap={1}><AutoAwesomeRoundedIcon color="primary" /><Typography variant="h6" fontWeight={800}>{tk('insights')}</Typography></Stack>
@@ -409,14 +409,13 @@ export default function MeasurementWorkspace({ initialDate, selectedSection, onS
           <Typography variant="caption" color="text.secondary">{tk('comparability')}</Typography>
         </Stack>
       </CardContent></Card>}
-      {(section === 'trends' || section === 'all') && <Card variant="outlined" data-testid="measurement-trends"><CardContent><Stack spacing={2}>
+      {section === 'all' && <Card variant="outlined" data-testid="measurement-trends"><CardContent><Stack spacing={2}>
         <Typography variant="h6" fontWeight={800}>{tk('trend')}</Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5}>
-          <FormControl size="small" fullWidth><InputLabel id="measurement-trend-metric">{tk('metric')}</InputLabel><Select labelId="measurement-trend-metric" value={effectiveMetric ? metricSeriesKey(effectiveMetric) : ''} label={tk('metric')} onChange={event => { setTrendKey(event.target.value); if (selectionMode) setTrendSource(''); }}><MenuItem value="" disabled>{tk('chooseMetric')}</MenuItem>{metricOptions.map(metric => <MenuItem key={metricSeriesKey(metric)} value={metricSeriesKey(metric)}>{label(metric)}{metric.unit ? ` (${metric.unit})` : ''}</MenuItem>)}</Select></FormControl>
-          <FormControl size="small" fullWidth disabled={selectionMode && !effectiveMetric}><InputLabel id="measurement-trend-source">{tk('sourceFilter')}</InputLabel><Select labelId="measurement-trend-source" value={source ?? ''} label={tk('sourceFilter')} onChange={event => setTrendSource(event.target.value)}><MenuItem value="" disabled>{tk('chooseSource')}</MenuItem>{sourceOptions.map(([key, entry]) => <MenuItem key={key} value={key}>{entry.source_name} · {methodLabel(entry.method)}</MenuItem>)}</Select></FormControl>
-          {selectionMode && <FormControl size="small" sx={{ minWidth: 160 }}><InputLabel id={"measurement-period-" + section}>{tk('range')}</InputLabel><Select labelId={"measurement-period-" + section} value={days} label={tk('range')} onChange={event => setDays(Number(event.target.value))}>{[30, 90, 180, 365, 730].map(value => <MenuItem key={value} value={value}>{tk('days', { count: value })}</MenuItem>)}</Select></FormControl>}
+          <FormControl size="small" fullWidth><InputLabel id="measurement-trend-metric">{tk('metric')}</InputLabel><Select labelId="measurement-trend-metric" value={effectiveMetric ? metricSeriesKey(effectiveMetric) : ''} label={tk('metric')} onChange={event => setTrendKey(event.target.value)}><MenuItem value="" disabled>{tk('chooseMetric')}</MenuItem>{metricOptions.map(metric => <MenuItem key={metricSeriesKey(metric)} value={metricSeriesKey(metric)}>{label(metric)}{metric.unit ? ` (${metric.unit})` : ''}</MenuItem>)}</Select></FormControl>
+          <FormControl size="small" fullWidth><InputLabel id="measurement-trend-source">{tk('sourceFilter')}</InputLabel><Select labelId="measurement-trend-source" value={source ?? ''} label={tk('sourceFilter')} onChange={event => setTrendSource(event.target.value)}><MenuItem value="" disabled>{tk('chooseSource')}</MenuItem>{sourceOptions.map(([key, entry]) => <MenuItem key={key} value={key}>{entry.source_name} · {methodLabel(entry.method)}</MenuItem>)}</Select></FormControl>
         </Stack>
-        {points.length >= 2 ? <Box sx={{ height: 210, width: '100%', minWidth: 0 }}><ResponsiveContainer width="100%" height="100%"><LineChart data={points} margin={{ top: 12, right: 12, left: 0, bottom: 8 }}><XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={28} /><YAxis domain={['auto', 'auto']} width={45} tick={{ fontSize: 11 }} /><Tooltip /><Line dataKey="value" name={effectiveMetric ? label(effectiveMetric) : ''} stroke="#6d28d9" strokeWidth={3} dot={{ r: 3 }} isAnimationActive={false} /></LineChart></ResponsiveContainer></Box> : <Typography color="text.secondary">{tk(selectionMode && (!effectiveMetric || !source) ? 'chooseTrend' : 'noTrend')}</Typography>}
+        {points.length >= 2 ? <Box sx={{ height: 210, width: '100%', minWidth: 0 }}><ResponsiveContainer width="100%" height="100%"><LineChart data={points} margin={{ top: 12, right: 12, left: 0, bottom: 8 }}><XAxis dataKey="date" tick={{ fontSize: 11 }} minTickGap={28} /><YAxis domain={['auto', 'auto']} width={45} tick={{ fontSize: 11 }} /><Tooltip /><Line dataKey="value" name={effectiveMetric ? label(effectiveMetric) : ''} stroke="#6d28d9" strokeWidth={3} dot={{ r: 3 }} isAnimationActive={false} /></LineChart></ResponsiveContainer></Box> : <Typography color="text.secondary">{tk('noTrend')}</Typography>}
         {points.some(point => point.count > 1) && <Typography variant="caption" color="text.secondary">{tk('dailyMedian')}</Typography>}
       </Stack></CardContent></Card>}
       {(section === 'history' || section === 'all') && <Stack spacing={1.5} data-testid="measurement-history"><Typography variant="h6" fontWeight={800}>{tk('history')}</Typography>

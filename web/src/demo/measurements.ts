@@ -1,8 +1,8 @@
 import * as db from './db';
 import { isDateKey, localDateKey, shiftDateKey } from '../lib/dates';
 import i18n from '../i18n';
-import { measurementSourceKey, metricTrendPoints } from '../lib/measurementTrends';
-import type { FactualProgressDigest, MeasurementDraft, MeasurementEntry, MeasurementJob, MeasurementMetric, MeasurementSaveResult, MeasurementSectionData, MeasurementWorkspaceData, MeasurementWorkspaceRequest, ProgressInsight } from '../types/measurement';
+import { isOverviewMetric, measurementSourceKey, metricSeriesKey, metricTrendPoints, SUMMARY_METRIC_KEYS } from '../lib/measurementTrends';
+import type { FactualProgressDigest, FactualProgressMetric, MeasurementDraft, MeasurementEntry, MeasurementJob, MeasurementMetric, MeasurementSaveResult, MeasurementSectionData, MeasurementWorkspaceData, MeasurementWorkspaceRequest, ProgressInsight } from '../types/measurement';
 import type { TrainingPlanMeasurement, TrainingPlanMeasurementSource } from '../types/routine';
 
 export const MEASUREMENT_DEMO_KEY = 'tac_demo_measurements_v1';
@@ -207,6 +207,24 @@ function analysis(entries: MeasurementEntry[], revision: number, days = 90): Pro
 
 }
 
+function factualMetrics(entries: MeasurementEntry[]): FactualProgressMetric[] {
+  const keys = new Set<string>(SUMMARY_METRIC_KEYS);
+  const groups = new Map<string, { source: string; sourceName: string; metric: MeasurementMetric }>();
+  for (const entry of entries) {
+    const source = measurementSourceKey(entry);
+    for (const metric of entry.metrics) {
+      if (keys.has(metric.key)) groups.set(JSON.stringify([source, metricSeriesKey(metric)]), { source, sourceName: entry.source_name, metric });
+    }
+  }
+  return [...groups.values()].flatMap(({ source, sourceName, metric }) => {
+    const points = metricTrendPoints(entries, metric, source);
+    const first = points[0], last = points.at(-1);
+    return first && last ? [{ key: metric.key, label: metric.label, unit: metric.unit, source_name: sourceName,
+      baseline_date: first.date, latest_date: last.date, latest_value: last.value,
+      delta: first.date === last.date ? null : last.value - first.value }] : [];
+  });
+}
+
 function factualDigest(entries: MeasurementEntry[], revision: number): FactualProgressDigest {
   const today = localDateKey();
   const tracking = trackingContext(entries);
@@ -269,7 +287,8 @@ function factualDigest(entries: MeasurementEntry[], revision: number): FactualPr
       : 'Leave values blank when you have not measured them. Skinfolds and their sums use mm; circumferences use cm. Save home measurements under their own source and method, separately from the earlier report.');
   return { kind: 'progress-facts-v1', narrative_version: 3, tracking_context: tracking, status: 'ready', summary: lines.join('\n\n'), revision,
     source_fingerprint: sourceHash(entries), range: { start_date: dates[0] ?? null, end_date: dates.at(-1) ?? null, as_of: today },
-    counts: { observations: entries.length, measurement_dates: dates.length }, history_incomplete: false };
+    counts: { observations: entries.length, measurement_dates: dates.length }, metrics: factualMetrics(dated),
+    recent_90_days: { workouts: { sessions: recent.workouts.sessions } }, history_incomplete: false };
 }
 
 export function getWorkspace(): MeasurementWorkspaceData;
@@ -322,6 +341,10 @@ export function getWorkspace(input?: MeasurementWorkspaceRequest): MeasurementWo
   }
   const start = shiftDateKey(localDateKey(), -((input.days ?? 90) - 1));
   const period = entries.filter(entry => entry.measured_at && entry.measured_at >= start && entry.measured_at <= localDateKey());
+  if (input.trendOverview) {
+    const selected = period.map(entry => ({ ...entry, metrics: entry.metrics.filter(isOverviewMetric) }));
+    return { ...base, entries: selected.filter(entry => entry.metrics.length), has_more: false };
+  }
   const options = [...new Map(period.flatMap(entry => entry.metrics).map(item => [JSON.stringify([item.key, item.unit]), { key: item.key, label: item.label, unit: item.unit }])).values()];
   const matching = period.filter(entry => entry.metrics.some(item => item.key === input.metricKey && (input.metricUnit === undefined || item.unit === input.metricUnit)));
   const sources = [...new Map(matching.map(entry => [measurementSourceKey(entry), { source_name: entry.source_name, method: entry.method }])).values()];

@@ -807,6 +807,9 @@ def _trend_workspace(uid, db, data, revision):
     if type(days) is not int or not 7 <= days <= 730:
         _invalid("Choose a progress period between 7 and 730 days.")
     filters = {key: data.get(key) for key in ("metricKey", "metricUnit", "sourceName", "method")}
+    overview = data.get("trendOverview", False)
+    if type(overview) is not bool or (overview and any(value is not None for value in filters.values())):
+        _invalid("Choose the trend overview or an individual measurement filter.")
     if any(value is not None and (not isinstance(value, str) or (not value and key != "metricUnit") or len(value) > 200)
            for key, value in filters.items()):
         _invalid("Choose a valid measurement filter.")
@@ -827,6 +830,20 @@ def _trend_workspace(uid, db, data, revision):
                             [{**snap.to_dict(), "id": snap.id} for snap in reports[:maximum]])
     entries.extend(_visible_legacy(uid, db, legacy))
     entries = [entry for entry in entries if cutoff <= str(entry.get("measured_at") or "") <= today]
+    more = any(len(rows) > maximum for rows in (canonical, logs, reports))
+    warnings = ["This period exceeds the bounded trend working set; choose a shorter period. Older legacy reports may be outside this working set."] if more else []
+    if overview:
+        allowed = {("weight_kg", "kg"), ("body_fat_pct", "%"), ("muscle_mass_kg", "kg"),
+                   ("skeletal_muscle_kg", "kg"), ("body_score", "score")}
+        selected = []
+        for entry in entries:
+            metrics = [metric for metric in entry.get("metrics", []) if (metric.get("key"), metric.get("unit")) in allowed]
+            if metrics:
+                facts = record_facts({**entry, "metrics": metrics})
+                facts.pop("notes")
+                selected.append(facts)
+        return {"section": "trends", "revision": revision, "entries": selected,
+                "has_more": more, "days": days, "warnings": warnings}
     metric_options, source_options, selected = {}, {}, []
     for entry in entries:
         for metric in entry.get("metrics", []):
@@ -839,11 +856,10 @@ def _trend_workspace(uid, db, data, revision):
             if filters["sourceName"] == source[0] and filters["method"] == source[1]:
                 selected.append({**record_facts(entry), "metrics": [metric]})
     selected.sort(key=lambda entry: (entry.get("measured_at") or "", entry["id"]))
-    more = any(len(rows) > maximum for rows in (canonical, logs, reports))
     return {"section": "trends", "revision": revision, "entries": selected,
             "metric_options": sorted(metric_options.values(), key=lambda row: (row["label"], row["unit"])),
             "source_options": sorted(source_options.values(), key=lambda row: (row["source_name"], row["method"])),
-            "has_more": more, "days": days, "warnings": ["This period exceeds the bounded trend working set; choose a shorter period. Older legacy reports may be outside this working set."] if more else []}
+            "has_more": more, "days": days, "warnings": warnings}
 
 
 def _reference_history(uid, db):

@@ -6,11 +6,11 @@
     "sections": {
       "summary": {
         "title": "Resumen",
-        "hint": "Lee la evolución de tu progreso."
+        "hint": "Lee los puntos clave."
       },
       "trends": {
         "title": "Tendencias",
-        "hint": "Elige una medición, fuente y periodo."
+        "hint": "Peso, grasa, músculo y Body Score."
       },
       "history": {
         "title": "Historial",
@@ -20,7 +20,19 @@
     "chooseSection": "Elige qué quieres explorar. Las mediciones se cargan cuando seleccionas una vista.",
     "chooseMetric": "Elige una medición",
     "chooseSource": "Elige una fuente y un método",
-    "chooseTrend": "Elige una medición y su fuente para cargar una tendencia.",
+    "keyPoints": "Puntos clave",
+    "fullReport": "Ver informe completo",
+    "recentWorkouts_one": "{{count}} entrenamiento completado en los últimos 90 días",
+    "recentWorkouts_other": "{{count}} entrenamientos completados en los últimos 90 días",
+    "summaryDates_one": "Mediciones guardadas en {{count}} fecha.",
+    "summaryDates_other": "Mediciones guardadas en {{count}} fechas.",
+    "noSummaryPoints": "Aún no hay puntos clave de progreso.",
+    "summaryLimited": "El resumen abarca los registros cargados.",
+    "noTrendReadings": "Sin mediciones en este periodo.",
+    "trendTitles": {
+      "muscle_mass_kg": "Músculo",
+      "body_score": "Body Score"
+    },
     "legacyOrder": "Los informes antiguos siguen la fecha del registro; cada lectura conserva su fecha original de medición.",
     "historyScanning": "Esta página de registros antiguos no contiene mediciones. Continúa a la siguiente para seguir explorando.",
     "add": "Añadir mediciones",

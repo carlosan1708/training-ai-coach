@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { enterDemo } from './helpers';
 
-type Request = { section: string; cursor?: string; pageSize?: number; days?: number; metricKey?: string; metricUnit?: string; sourceName?: string; method?: string; beforeDate?: string; excludeEntryId?: string };
+type Request = { section: string; cursor?: string; pageSize?: number; days?: number; trendOverview?: boolean; sourceName?: string; method?: string; beforeDate?: string; excludeEntryId?: string };
 const entry = (index: number) => ({ id: `page-reading-${index}`, measured_at: '2026-10-17', source_name: 'Selected scale', method: 'bia',
   metrics: [{ key: 'weight_kg', label: 'Weight', value: 80 + index, unit: 'kg' }] });
 
@@ -35,10 +35,19 @@ async function instrument(page: Page, options: { delaySummary?: boolean; delayJo
       return route.fulfill({ json: { ...base, entries: Array.from({ length: Math.min(size, 25 - start) }, (_, i) => entry(start + i)),
         has_more: start + size < 25, next_cursor: start === 0 ? 'server-page-two' : start === 10 ? 'server-page-three' : null } });
     }
-    if (input.section === 'trends') return route.fulfill({ json: { ...base,
-      metric_options: [{ key: 'weight_kg', label: 'Weight', unit: 'kg' }],
-      source_options: input.metricKey ? [{ source_name: 'Selected scale', method: 'bia' }, { source_name: 'Other assessment', method: 'anthropometric' }] : [],
-      entries: input.sourceName ? [{ ...entry(0), measured_at: '2026-10-01' }, { ...entry(1), measured_at: '2026-10-17' }] : [], has_more: false } });
+    if (input.section === 'trends') {
+      const readings = ['2026-10-01', '2026-10-17'].map((measured_at, index) => {
+        const weight = entry(index);
+        return { ...weight, measured_at, metrics: [
+          ...weight.metrics,
+          { key: 'body_fat_pct', label: 'Body fat', unit: '%', value: 21 - index },
+          { key: 'skeletal_muscle_kg', label: 'Skeletal muscle', unit: 'kg', value: 32 + index },
+          ...(input.days === 30 ? [] : [{ key: 'body_score', label: 'Body Score', unit: 'score', value: 81 + index }]),
+        ] };
+      });
+      return route.fulfill({ json: { ...base, entries: [...readings,
+        { ...entry(2), measured_at: '2026-10-20', source_name: 'Other assessment', method: 'anthropometric' }], has_more: false } });
+    }
     if (options.delayJobs) await waitingJobs;
     return route.fulfill({ json: { ...base, jobs: [] } });
   });
@@ -62,6 +71,8 @@ test('Progress defers requests until a view or manual form is opened and keeps s
   expect(requests).toHaveLength(1);
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('tab', { name: 'Summary', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Key points' })).toBeVisible();
+  await page.getByRole('button', { name: 'View full report' }).click();
   await expect(page.getByRole('heading', { name: 'Requested progress summary' })).toBeVisible();
   expect(requests.slice(1)).toEqual([{ section: 'summary' }]);
   await expect(page.getByTestId('measurement-history')).toHaveCount(0);
@@ -86,25 +97,28 @@ test('history requests real ten-reading cursor pages without summary or trend da
   await expect(page.getByTestId('measurement-trends')).toHaveCount(0);
 });
 
-test('trends fetch only the selected metric, source, method and period', async ({ page }) => {
+test('trends show all four charts with one bounded request and switch sources locally', async ({ page }) => {
   const { requests } = await instrument(page);
   await page.getByRole('tab', { name: 'Trends', exact: true }).click();
-  await expect(page.getByTestId('measurement-trends')).toContainText('Choose a measurement and its source');
-  expect(requests).toEqual([{ section: 'trends', days: 90 }]);
-  await page.getByRole('combobox', { name: 'Trend to view', exact: true }).click();
-  await page.getByRole('option', { name: 'Weight (kg)', exact: true }).click();
-  await expect(page.getByRole('combobox', { name: 'Source and method', exact: true })).toBeEnabled();
-  await expect.poll(() => requests.at(-1)).toEqual({ section: 'trends', days: 90, metricKey: 'weight_kg', metricUnit: 'kg' });
-  await page.getByRole('combobox', { name: 'Source and method', exact: true }).click();
-  await page.getByRole('option', { name: 'Selected scale · Body composition scale (BIA)', exact: true }).click();
-  await expect(page.locator('.recharts-line')).toBeVisible();
-  expect(requests.at(-1)).toEqual({ section: 'trends', days: 90, metricKey: 'weight_kg', metricUnit: 'kg', sourceName: 'Selected scale', method: 'bia' });
+  const trends = page.getByTestId('measurement-trends');
+  await expect(trends.getByRole('heading')).toHaveText(['Weight', 'Body fat', 'Muscle', 'Body Score']);
+  await expect(trends.locator('.recharts-line-curve')).toHaveCount(4);
+  expect(requests).toEqual([{ section: 'trends', days: 90, trendOverview: true }]);
+  const weight = page.getByTestId('measurement-trend-weight_kg');
+  await expect(weight.getByRole('combobox', { name: 'Source and method' })).toContainText('Selected scale');
+  await weight.getByRole('combobox', { name: 'Source and method' }).click();
+  await page.getByRole('option', { name: /Other assessment/ }).click();
+  await expect(weight).toContainText('Add a comparable reading from another day');
+  await expect(weight.locator('.recharts-line-dot')).toHaveCount(1);
+  await expect(page.getByTestId('measurement-trend-muscle_mass_kg')).toContainText('Skeletal muscle');
+  expect(requests).toHaveLength(1);
   await page.getByRole('combobox', { name: 'Analysis period', exact: true }).click();
   await page.getByRole('option', { name: 'Last 30 days', exact: true }).click();
-  await expect.poll(() => requests.at(-1)?.days).toBe(30);
-  expect(requests.at(-1)).toMatchObject({ metricKey: 'weight_kg', metricUnit: 'kg', sourceName: 'Selected scale', method: 'bia' });
-  expect(requests.every(input => input.section === 'trends')).toBe(true);
+  await expect(page.getByTestId('measurement-trend-body_score')).toContainText('No measurements in this period');
+  await expect(trends.getByRole('heading')).toHaveCount(4);
+  expect(requests.at(-1)).toEqual({ section: 'trends', days: 30, trendOverview: true });
   await expect(page.getByTestId('measurement-history')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test('a late summary response cannot replace the newly selected history', async ({ page }) => {
@@ -128,11 +142,11 @@ test('a job check completing after a view switch refreshes only the current sele
   await expect(page.getByTestId('measurement-history')).toBeVisible();
   await expect.poll(() => requests.some(input => input.section === 'jobs')).toBe(true);
   await page.getByRole('tab', { name: 'Summary', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Requested progress summary' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Key points' })).toBeVisible();
   const switchedAt = requests.length;
   releaseJobs();
   await expect.poll(() => requests.length).toBeGreaterThan(switchedAt);
   expect(requests.slice(switchedAt).every(input => input.section === 'summary')).toBe(true);
   await expect(page.getByTestId('measurement-history')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Requested progress summary' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Key points' })).toBeVisible();
 });

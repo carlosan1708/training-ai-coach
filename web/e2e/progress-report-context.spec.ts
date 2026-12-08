@@ -50,6 +50,12 @@ for (const language of ['en', 'es'] as const) {
     await expect(page.getByTestId('measurement-historical-context')).toContainText('Charlie (synthetic)', { timeout: 12_000 });
     await expect(page.getByTestId('measurement-historical-context')).toContainText(es ? 'No se esperan más mediciones' : 'No further readings are expected');
     await expect(page.getByTestId('measurement-historical-context')).toContainText(es ? 'Las recomendaciones y metas actuales usan tu seguimiento propio y tus entrenamientos' : 'Current advice and targets use your own tracking and training');
+    const overview = page.getByTestId('measurement-factual-memory');
+    await expect(overview.getByRole('listitem')).toHaveCount(2);
+    await expect(overview.getByRole('listitem').first()).toContainText('81 cm');
+    await expect(overview.getByRole('listitem').first()).toContainText('My tape');
+    await expect(overview.getByRole('button', { name: es ? 'Ver informe completo' : 'View full report' })).toHaveAttribute('aria-expanded', 'false');
+    await overview.getByRole('button', { name: es ? 'Ver informe completo' : 'View full report' }).click();
     await expect(page.getByTestId('measurement-factual-memory')).toContainText(es ? 'Referencias históricas: Charlie (synthetic)' : 'Historical references: Charlie (synthetic)');
     await expect(page.getByTestId('measurement-insights')).toContainText(es ? 'punto de partida independiente' : 'separate baseline');
     const state = await page.evaluate(storageKey => JSON.parse(localStorage.getItem(storageKey)!), key);
@@ -105,6 +111,7 @@ for (const language of ['en', 'es'] as const) {
     expect(baseline.comparisons).toHaveLength(2);
     expect(baseline.comparisons.every((comparison: { method: string }) => comparison.method === 'anthropometric')).toBe(true);
     await expect(page.getByTestId('measurement-current-comparisons')).toHaveCount(0);
+    await page.getByRole('button', { name: es ? 'Ver informe completo' : 'View full report' }).click();
     await expect(page.getByTestId('measurement-factual-memory')).toContainText('84 cm (2026-10-20)');
     await expect(page.getByTestId('measurement-factual-memory')).toContainText('94 cm (2026-10-23)');
 

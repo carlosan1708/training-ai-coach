@@ -222,6 +222,31 @@ class SelectiveWorkspaceTests(unittest.TestCase):
         self.assertTrue(all(query['predicates'] == (('measured_at','>=','2026-07-20'),('measured_at','<=','2026-10-17')) for query in canonical))
         self.assertTrue(all(query['returned'] == 3 for query in canonical))
 
+    def test_trend_overview_projects_only_chart_metrics_in_one_bounded_read(self):
+        self.add('now', '2026-10-17')
+        self.add('old', '2025-01-01')
+        self.add('other_unit', '2026-10-15', 'Scale A', 'points')
+        self.db.docs['users/u/measurement_entries/now']['metrics'] += [
+            {'key': key, 'label': key, 'unit': unit, 'value': value}
+            for key, unit, value in (
+                ('body_fat_pct', '%', 21), ('muscle_mass_kg', 'kg', 33),
+                ('skeletal_muscle_kg', 'kg', 29), ('body_score', 'score', 84), ('waist_cm', 'cm', 82),
+            )
+        ]
+        with patch.object(api, 'local_today', return_value=date(2026, 10, 17)), \
+                patch.object(api, '_history', side_effect=AssertionError('Full history scan')):
+            request = {'section': 'trends', 'days': 90, 'trendOverview': True}
+            result = self.call(request)
+            with self.assertRaises(https_fn.HttpsError):
+                self.call({**request, 'metricKey': 'weight_kg'})
+        self.assertEqual([entry['id'] for entry in result['entries']], ['now'])
+        self.assertEqual([metric['key'] for metric in result['entries'][0]['metrics']],
+                         ['weight_kg', 'body_fat_pct', 'muscle_mass_kg', 'skeletal_muscle_kg', 'body_score'])
+        self.assertNotIn('factual_digest', result)
+        canonical = [query for query in self.db.queries if query['path'].endswith('/measurement_entries')]
+        self.assertEqual(len(canonical), 1)
+        self.assertEqual(canonical[0]['predicates'], (('measured_at', '>=', '2026-07-20'), ('measured_at', '<=', '2026-10-17')))
+
     def test_jobs_are_standalone_and_bounded_and_summary_has_no_entries(self):
         for index in range(25):
             self.db.docs[f'users/u/measurement_jobs/j{index}'] = {'status':'failed','created_at':datetime(2026,10,1,tzinfo=timezone.utc)}

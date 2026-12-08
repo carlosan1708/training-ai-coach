@@ -96,6 +96,7 @@ export interface MeasurementWorkspaceRequest {
   cursor?: string;
   metricKey?: string;
   metricUnit?: string;
+  trendOverview?: boolean;
   sourceName?: string;
   method?: string;
   days?: number;
@@ -115,7 +116,17 @@ export interface FactualProgressDigest {
   source_fingerprint: string;
   range: { start_date: string | null; end_date: string | null; as_of: string };
   counts: { observations: number; measurement_dates: number };
+  metrics?: FactualProgressMetric[];
+  recent_90_days?: { workouts: { sessions: number } };
   history_incomplete: boolean;
+}
+
+export interface FactualProgressMetric extends Pick<MeasurementMetric, 'key' | 'label' | 'unit'> {
+  source_name?: string | null;
+  baseline_date: string;
+  latest_date: string;
+  latest_value: number;
+  delta: number | null;
 }
 
 export interface MeasurementDraft {
