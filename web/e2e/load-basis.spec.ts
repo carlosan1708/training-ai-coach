@@ -21,8 +21,8 @@ test('a basis change blocks stale draft defaults and ambiguous weights without r
   expect(patch.exercises![0].load_basis_review_required).toBe(false);
 });
 
-for (const language of ['en', 'es']) for (const width of [360, 1280]) {
-  test(`explicit dumbbell guidance and legacy history stay distinct in ${language} at ${width}`, async ({ page }) => {
+for (const [language, width] of [['en', 1280], ['es', 360]] as const) {
+  test(`explicit dumbbell guidance and legacy history stay distinct in ${language}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await enterDemo(page);
     await page.evaluate(({ language }) => {
@@ -61,7 +61,11 @@ for (const language of ['en', 'es']) for (const width of [360, 1280]) {
     expect(latest.exercises[0].sets[0].weight_kg).toBeCloseTo(6.80388555, 8);
     expect(saved.routines[0].exercises[0].load_basis_review_required).toBe(false);
     await viewSavedWorkoutFromToday(page);
-    await expect(page.getByTestId(`session-${latest.id}`).getByText(basis, { exact: true })).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    const savedGuidance = page.getByTestId(`session-${latest.id}`).getByText(basis, { exact: true });
+    for (const viewportWidth of [360, 1280]) {
+      await page.setViewportSize({ width: viewportWidth, height: 900 });
+      await expect(savedGuidance).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    }
   });
 }

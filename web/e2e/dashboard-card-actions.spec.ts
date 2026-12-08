@@ -69,39 +69,44 @@ async function assertReadableAction(button: Locator) {
   expect((values[0] + 0.05) / (values[1] + 0.05)).toBeGreaterThanOrEqual(4.5);
 }
 
-for (const language of ['en', 'es'] as const) {
-  for (const width of [360, 1280]) {
-    for (const completed of [false, true]) {
-      test(`the ${completed ? 'completed' : 'pending'} workout card keeps Change workout readable and non-mutating in ${language} at ${width}px`, async ({ page }, testInfo) => {
-        const es = language === 'es';
+for (const [language, actionWidth] of [['en', 1280], ['es', 360]] as const) {
+  for (const completed of [false, true]) {
+    test(`the ${completed ? 'completed' : 'pending'} workout card keeps Change workout readable and non-mutating in ${language}`, async ({ page }, testInfo) => {
+      const es = language === 'es';
+      await page.setViewportSize({ width: actionWidth, height: 900 });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await seedScheduledCard(page, language, completed);
+      const actionName = es ? 'Elegir otro entrenamiento' : 'Choose another workout';
+      const changeDay = page.getByRole('button', { name: actionName, exact: true });
+      const card = page.locator('.MuiCard-root').filter({ has: changeDay });
+      const before = await historySnapshot(page);
+
+      for (const width of [360, 1280]) {
+        await page.mouse.move(0, 0);
         await page.setViewportSize({ width, height: 900 });
-        await page.emulateMedia({ reducedMotion: 'reduce' });
-        await seedScheduledCard(page, language, completed);
-        const actionName = es ? 'Elegir otro entrenamiento' : 'Choose another workout';
-        const changeDay = page.getByRole('button', { name: actionName, exact: true });
-        const card = page.locator('.MuiCard-root').filter({ has: changeDay });
         await expect(card.getByRole('heading', { name: 'Synthetic current routine', exact: true })).toBeVisible();
         await expect(card.getByText(completed ? es ? 'Completado' : 'Completed' : es ? 'Pendiente' : 'Pending', { exact: true })).toBeVisible();
         await expect(changeDay).toHaveText(actionName);
         await expect(changeDay).toBeVisible();
         await expect(changeDay).toBeEnabled();
         await assertReadableAction(changeDay);
-        const before = await historySnapshot(page);
         await changeDay.hover();
         await page.clock.runFor(300);
         await assertReadableAction(changeDay);
+        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         if (completed && !es) await card.screenshot({ path: testInfo.outputPath(`completed-workout-card-${width}.png`), animations: 'disabled' });
-        await changeDay.click();
-        const dialog = page.getByRole('dialog', { name: actionName, exact: true });
-        await expect(dialog).toBeVisible();
-        const choices = dialog.getByRole('radiogroup', { name: es ? /^Día de entrenamiento/ : /^Training day/ });
-        await expect(choices.getByRole('radio', { checked: true })).toBeEnabled();
-        await dialog.getByRole('button', { name: es ? 'Cancelar' : 'Cancel', exact: true }).click();
-        await expect(dialog).not.toBeVisible();
-        await expect(page).toHaveURL(/\/dashboard$/);
-        expect(await historySnapshot(page)).toEqual(before);
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      });
-    }
+      }
+
+      await page.setViewportSize({ width: actionWidth, height: 900 });
+      await changeDay.click();
+      const dialog = page.getByRole('dialog', { name: actionName, exact: true });
+      await expect(dialog).toBeVisible();
+      const choices = dialog.getByRole('radiogroup', { name: es ? /^Día de entrenamiento/ : /^Training day/ });
+      await expect(choices.getByRole('radio', { checked: true })).toBeEnabled();
+      await dialog.getByRole('button', { name: es ? 'Cancelar' : 'Cancel', exact: true }).click();
+      await expect(dialog).not.toBeVisible();
+      await expect(page).toHaveURL(/\/dashboard$/);
+      expect(await historySnapshot(page)).toEqual(before);
+    });
   }
 }

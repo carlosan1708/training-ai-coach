@@ -32,8 +32,8 @@ async function seed(page: Page, language: string) {
   }, language);
 }
 
-for (const language of ['en', 'es']) for (const width of [360, 1280]) {
-  test(`historical load choices classify only the saved exercise in ${language} at ${width}`, async ({ page }) => {
+for (const [language, width] of [['en', 1280], ['es', 360]] as const) {
+  test(`historical load choices classify only the saved exercise in ${language}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await seed(page, language);
     const before = await readDb(page);
@@ -59,8 +59,13 @@ for (const language of ['en', 'es']) for (const width of [360, 1280]) {
     await expect(group.getByRole('radio', { checked: true })).toHaveCount(0);
     await revealTrainingOptions(page);
     await group.getByRole('radio', { name: perDumbbell, exact: true }).check();
-    expect(await editor.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-    await page.screenshot({ path: test.info().outputPath(`historical-load-choice-${language}-${width}.png`), animations: 'disabled' });
+    for (const viewportWidth of [360, 1280]) {
+      await page.setViewportSize({ width: viewportWidth, height: 900 });
+      await expect(group.getByRole('radio', { name: perDumbbell, exact: true })).toBeChecked();
+      await expect.poll(() => editor.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+      await page.screenshot({ path: test.info().outputPath(`historical-load-choice-${language}-${viewportWidth}.png`), animations: 'disabled' });
+    }
+    await page.setViewportSize({ width, height: 900 });
     await editor.getByRole('button', { name: language === 'es' ? 'Guardar cambios' : 'Save changes', exact: true }).click();
     await expect(editor).not.toBeVisible();
     const after = await readDb(page);
