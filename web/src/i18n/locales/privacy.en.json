@@ -1,0 +1,33 @@
+{
+  "privacy": {
+    "title": "Privacy Policy",
+    "deletionTitle": "Delete account and data",
+    "links": "Privacy and account",
+    "back": "Go to AI Coach CR",
+    "updated": "Last updated: December 7, 2026",
+    "intro": "This policy explains how AI Coach CR handles data in its Android app and web app. You can contact the team responsible at {{email}}.",
+    "dataTitle": "Data we process",
+    "account": "Account and access. We store your account identifier, name, email address and access status. If you use a username and PIN, we manage verification of those credentials and store sign-in data on your device when you choose to remember it.",
+    "training": "Training, nutrition and wellness. We store information you enter, such as routines, sessions, repetitions, loads, goals, food logs and measurements. You can provide age, biological sex, height, movement restrictions, health notes, meal photos and body composition reports as PDFs or images.",
+    "coach": "AI coach. We store messages, responses and personalized coach memory to maintain context. You can review and manage this memory from the coach.",
+    "usage": "Usage and security. We associate technical events with your account identifier, such as screen visits, sign-ins, app actions and the outcome of AI requests. We use these events to maintain the service, protect access and understand feature usage.",
+    "usesTitle": "How we use and share data",
+    "uses": "We use data to manage access, save and sync your records, calculate your progress and generate suggestions based on the information you provide.",
+    "firebase": "Google Firebase and Google Cloud provide authentication, hosting, file storage, database and processing services. If you choose Google sign-in, we receive the identifier and basic profile information needed for account access.",
+    "openai": "OpenAI processes the content needed for AI features. Depending on the feature, this can include your messages, relevant training or wellness data, meal photos or reports you choose to analyze. The app configures OpenAI requests to avoid storing them as response objects. The provider may apply its own retention and security rules.",
+    "assets": "Some exercise images load from their public source. These requests may disclose technical connection data, such as your IP address, to the server that hosts the image.",
+    "securityTitle": "Security and retention",
+    "security": "The app uses encryption in transit, authentication and access rules to protect your records. Administrative access is restricted to authorized accounts.",
+    "retention": "We retain records and files linked to your account to maintain your history while you use the service and until a deletion request is completed. Event telemetry expires after 90 days and its daily summaries after 397 days. We may retain the minimum data necessary to meet legal obligations, prevent fraud or protect the service.",
+    "controlsTitle": "Your choices",
+    "controls": "You can update your profile and request access, correction or deletion of your data by email. Demo mode keeps sample data on this device and simulates AI responses.",
+    "deletionIntro": "You can request deletion of your AI Coach CR account and its associated data even if you have uninstalled the app or cannot sign in.",
+    "deletionHow": "Send a request to the support email. Write from the email address associated with your account if you have access to it. If you sign in with a PIN, include only your username. We may ask you to verify that the account is yours.",
+    "deletionCredentials": "Keep your PIN and passwords private. Keep reports, photos and health information out of the email.",
+    "deletionScope": "Once we verify the request, we will delete the account, its profile, training and nutrition records, measurements, uploaded files, conversations, coach memory and other associated data. We will confirm completion by email.",
+    "deletionLimit": "Any minimum data we need to retain for legal, security or fraud prevention reasons is kept only as long as necessary.",
+    "deletionEmail": "Request deletion by email",
+    "deletionSubject": "AI Coach CR account deletion request",
+    "wellness": "Coach suggestions are for fitness and wellness. Consult a healthcare professional for medical advice, diagnosis or treatment."
+  }
+}

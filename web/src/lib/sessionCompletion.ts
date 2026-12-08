@@ -44,7 +44,7 @@ export function buildCompletionChanges(
   if (started != null && now < started) throw new Error('Completion time must be after the start time');
   const reported = 'durationMinutes' in completion ? completion : null;
   if (reported && (!isDateKey(saved.date) || saved.date >= localDateKey(new Date(now)) || !Number.isInteger(reported.durationMinutes)
-    || reported.durationMinutes < 1 || reported.durationMinutes > MAX_WORKOUT_DURATION_MINUTES)) {
+    || reported.durationMinutes < 0 || reported.durationMinutes > MAX_WORKOUT_DURATION_MINUTES)) {
     throw new Error('Invalid pending workout duration or date');
   }
   const exercises = 'exercises' in completion ? completion.exercises

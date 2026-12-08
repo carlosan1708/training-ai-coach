@@ -10,6 +10,7 @@ import {
 import BlockIcon from '@mui/icons-material/Block';
 import { signOut } from '../firebase/auth';
 import { useAuthStore } from '../store/authStore';
+import PrivacyLinks from '../components/layout/PrivacyLinks';
 
 export default function RejectedPage() {
   const navigate = useNavigate();
@@ -43,6 +44,7 @@ export default function RejectedPage() {
           <Button variant="outlined" color="inherit" onClick={handleSignOut}>
             {t('auth.signOut')}
           </Button>
+          <PrivacyLinks />
         </Stack>
       </Container>
     </Box>

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { enterDemo, openWorkoutExercises, confirmWorkoutFinish, completeWorkoutSets } from './helpers';
+import { enterDemo, openWorkoutExercises, confirmWorkoutFinish, completeWorkoutSets, viewSavedWorkoutFromToday } from './helpers';
 import { carrySessionDefaults, resolveExerciseDefaults } from '../src/lib/exerciseDefaults';
 import type { Routine, WorkoutSession } from '../src/types/routine';
 
@@ -60,7 +60,8 @@ for (const language of ['en', 'es']) for (const width of [360, 1280]) {
     expect(latest.exercises[0].load_basis).toBe('per_dumbbell');
     expect(latest.exercises[0].sets[0].weight_kg).toBeCloseTo(6.80388555, 8);
     expect(saved.routines[0].exercises[0].load_basis_review_required).toBe(false);
-    await expect(page.getByText(basis, { exact: true }).first()).toBeVisible();
+    await viewSavedWorkoutFromToday(page);
+    await expect(page.getByTestId(`session-${latest.id}`).getByText(basis, { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   });
 }

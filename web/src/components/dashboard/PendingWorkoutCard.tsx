@@ -16,7 +16,7 @@ export default function PendingWorkoutCard({ session, onComplete }: Props) {
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const duration = Number(minutes);
-  const valid = !!answer && Number.isInteger(duration) && duration >= 1 && duration <= MAX_WORKOUT_DURATION_MINUTES;
+  const valid = !!answer && minutes !== '' && Number.isInteger(duration) && duration >= 0 && duration <= MAX_WORKOUT_DURATION_MINUTES;
   const date = new Intl.DateTimeFormat(i18n.resolvedLanguage || i18n.language, { dateStyle: 'medium' })
     .format(new Date(`${session.date}T12:00:00`));
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -46,8 +46,8 @@ export default function PendingWorkoutCard({ session, onComplete }: Props) {
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
           <TextField label={t('pendingWorkout.duration')} type="number" size="small" value={minutes}
             disabled={saving} onChange={event => setMinutes(event.target.value)}
-            slotProps={{ htmlInput: { min: 1, max: MAX_WORKOUT_DURATION_MINUTES, step: 1 } }}
-            helperText={t('pendingWorkout.maxDuration', { count: MAX_WORKOUT_DURATION_MINUTES })} />
+            slotProps={{ htmlInput: { min: 0, max: MAX_WORKOUT_DURATION_MINUTES, step: 1 } }}
+            helperText={t('pendingWorkout.durationRange', { count: MAX_WORKOUT_DURATION_MINUTES })} />
           <Button type="submit" variant="contained" disabled={!valid || saving} sx={{ minHeight: 44, alignSelf: 'flex-start' }}>
             {t(saving ? 'workoutSessionUx.saving' : 'pendingWorkout.save')}
           </Button>

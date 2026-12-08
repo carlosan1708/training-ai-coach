@@ -79,7 +79,7 @@ test.describe('workout routines', () => {
 
     // add a set to the first exercise
     const before = await sets.count();
-    await firstExercise.click();
+    if (await firstExercise.getAttribute('aria-expanded') === 'false') await firstExercise.click();
     await page.getByRole('button', { name: 'Add set' }).first().click();
     await expect(sets).toHaveCount(before + 1);
 

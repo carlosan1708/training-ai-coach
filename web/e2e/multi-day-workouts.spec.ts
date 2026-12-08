@@ -60,6 +60,61 @@ test('mobile navigation opens stored multi-day routines and preserves each day w
   expect(errors).toEqual([]);
 });
 
+test('the mobile day selector and rename action are visible and keyboard accessible', async ({ page }) => {
+  await multiDayRoutine(page);
+  const names = ['Cuerpo completo con énfasis en fuerza', 'Piernas y abdomen con énfasis en movilidad', 'Tren superior con accesorios'];
+  await page.evaluate(names => {
+    const db = JSON.parse(localStorage.getItem('tac_demo_db')!);
+    const routine = db.routines[0];
+    routine.name = 'Plan semanal de ganancia muscular: cuerpo completo';
+    routine.description = 'Plan de entrenamiento de cuerpo completo';
+    const days = routine.days;
+    days.push({ id: 'accessories', exercises: [] });
+    days.forEach((day: { name: string }, index: number) => { day.name = names[index]; });
+    localStorage.setItem('tac_demo_db', JSON.stringify(db));
+    localStorage.setItem('ui_language', 'es');
+  }, names);
+  await page.goto('/routines/multi-day?day=lower');
+
+  const days = page.getByRole('region', { name: 'Días de la rutina' });
+  const selector = days.getByRole('tablist', { name: 'Días de la rutina' });
+  const rename = days.getByRole('button', { name: 'Editar nombre del día', exact: true });
+  await expect(rename).toBeInViewport();
+  await expect(days.getByRole('button', { name: 'Añadir día', exact: true })).toBeInViewport();
+  await expect(selector.getByRole('tab', { name: names[1], selected: true })).toBeVisible();
+  for (const name of names) {
+    const tab = selector.getByRole('tab', { name, exact: true });
+    await expect(tab).toBeInViewport();
+    expect(await tab.evaluate(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const label = range.getBoundingClientRect();
+      const bounds = element.getBoundingClientRect();
+      const selector = element.closest('[role="tablist"]')!.getBoundingClientRect();
+      return label.left >= bounds.left && label.right <= bounds.right
+        && label.left >= selector.left && label.right <= selector.right;
+    })).toBe(true);
+  }
+  await selector.getByRole('tab', { name: names[0], exact: true }).tap();
+  await expect(selector.getByRole('tab', { name: names[0], selected: true })).toBeVisible();
+  await expect(page).toHaveURL(/day=upper$/);
+  await page.getByRole('button', { name: 'Editar rutina', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(selector.getByRole('tab', { name: names[0], selected: true })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(selector.getByRole('tab', { name: names[1], exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(selector.getByRole('tab', { name: names[1], selected: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(rename).toBeFocused();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Editar nombre del día' });
+  await expect(dialog.getByRole('textbox', { name: 'Nombre del día' })).toHaveValue(names[1]);
+  await expect(dialog.getByRole('textbox', { name: 'Nombre del día' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(rename).toBeFocused();
+});
+
 test('starts and resumes only the selected day, keeping other days separate', async ({ page }) => {
   await multiDayRoutine(page);
   await page.getByText('Two Day Plan', { exact: true }).tap();
@@ -249,7 +304,7 @@ test('starts with last saved weights by default and can cancel without changing 
   await expect(firstCompletedSet).toBeVisible();
   await firstCompletedSet.check();
   const benchToggle = page.getByRole('button', { name: 'Barbell Bench Press - Medium Grip', exact: true });
-  await expect(benchToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(benchToggle).toHaveAttribute('aria-expanded', 'true');
   const options = page.getByTestId('workout-options');
   await options.locator('summary').click();
   await page.getByRole('button', { name: 'Cancel workout', exact: true }).tap();
@@ -258,7 +313,6 @@ test('starts with last saved weights by default and can cancel without changing 
   await page.screenshot({ path: test.info().outputPath('cancel-workout-mobile.png'), animations: 'disabled' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await confirmation.getByRole('button', { name: 'Keep training', exact: true }).tap();
-  await benchToggle.tap();
   await expect(firstCompletedSet).toBeChecked();
   // A fully acknowledged autosave must be rolled back as well as the queued one.
   await page.getByLabel('kg', { exact: true }).first().fill('34');

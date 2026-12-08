@@ -39,6 +39,36 @@ async function storedSession(page: Page) {
   return page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!).sessions[0] as WorkoutSession);
 }
 
+test('the incline dumbbell press uses its Spanish name without rewriting recorded workouts', async ({ page }) => {
+  await openSession(page, 'active', 'imperial', false);
+  const before = await page.evaluate(() => {
+    const db = JSON.parse(localStorage.getItem('tac_demo_db')!);
+    const active = db.sessions[0];
+    const exercise = {
+      ...active.exercises[0], name: 'Incline Dumbbell Press', weight_unit: 'lb',
+      sets: [{ weight_kg: 31.7514659, reps: 8, done: true }, { weight_kg: 31.7514659, reps: 7, done: true }],
+    };
+    active.exercises[0] = { ...exercise, library_id: 'Incline_Dumbbell_Press' };
+    db.sessions.push({ ...active, id: 'session-ux-old', date: '2025-03-05', status: 'completed', exercises: [exercise] });
+    localStorage.setItem('tac_demo_db', JSON.stringify(db));
+    localStorage.setItem('ui_language', 'es');
+    return db.sessions;
+  });
+
+  await page.reload();
+  const name = 'Press inclinado con mancuernas';
+  const active = page.getByRole('region', { name, exact: true });
+  await expect(active).toContainText('2 de 2 series completadas', { timeout: 5_000 });
+  await active.getByRole('button', { name, exact: true }).click();
+  await expect(active.getByLabel('lb', { exact: true }).first()).toHaveValue('70');
+  await expect(active.getByLabel('Reps', { exact: true }).nth(1)).toHaveValue('7');
+
+  await page.goto('/routines/session-ux-plan/session/session-ux-old');
+  await expect(page.getByRole('region', { name, exact: true })).toBeVisible({ timeout: 5_000 });
+  const after = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!).sessions);
+  expect(after).toEqual(before);
+});
+
 test('switch machines freely, keep partial sets after reopening and replace only the remaining work', async ({ page }) => {
   await page.route('**/free-exercise-db/**', route => route.fulfill({ json: [] }));
   await openSession(page, 'active', 'metric', false);
@@ -75,7 +105,7 @@ test('switch machines freely, keep partial sets after reopening and replace only
   await help.getByRole('button', { name: 'Close', exact: true }).tap();
   await bench.getByTestId('workout-set').nth(1).getByText('Complete set', { exact: true }).tap();
   await expect(benchToggle).toContainText('2 of 3 sets completed');
-  await expect(benchToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(benchToggle).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
   await page.reload();
   await expect(benchToggle).toHaveAttribute('aria-expanded', 'false');
@@ -112,6 +142,48 @@ test('switch machines freely, keep partial sets after reopening and replace only
   await expect(page).toHaveURL(/\/dashboard$/);
   const completed = await storedSession(page);
   expect(completed.exercises.flatMap(exercise => exercise.sets).filter(set => set.done)).toHaveLength(3);
+});
+
+test('an exercise only collapses after its last pending set, including added sets', async ({ page }) => {
+  await openSession(page, 'active', 'metric', false);
+  const before = await storedSession(page);
+  const bench = page.getByRole('region', { name: 'Bench Press', exact: true });
+  const toggle = bench.getByTestId('workout-exercise-toggle');
+  const sets = bench.getByTestId('workout-set');
+  const checkboxes = bench.getByRole('checkbox', { name: /Complete set \d of Bench Press/ });
+  const completeBackground = 'rgb(217, 245, 233)';
+  const pendingBackground = 'rgb(247, 247, 252)';
+  const pendingHeader = await toggle.evaluate(element => getComputedStyle(element).backgroundColor);
+  await toggle.tap();
+  await expect(sets.first()).toHaveCSS('background-color', completeBackground);
+  await expect(sets.nth(1)).toHaveCSS('background-color', pendingBackground);
+  await bench.getByRole('button', { name: 'Add set', exact: true }).tap();
+  await checkboxes.nth(1).check();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(sets.nth(1)).toHaveCSS('background-color', completeBackground);
+  await expect(toggle).toHaveCSS('background-color', pendingHeader);
+  await sets.nth(1).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('completed-and-pending-sets.png'), animations: 'disabled' });
+  await checkboxes.nth(2).check();
+  await expect(toggle).toContainText('3 of 4 sets completed');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await checkboxes.nth(3).check();
+  await expect(toggle).toContainText('4 of 4 sets completed');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toHaveCSS('background-color', completeBackground);
+  await expect(toggle).toBeFocused();
+  await page.screenshot({ path: test.info().outputPath('completed-exercise.png'), animations: 'disabled' });
+  await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
+  const after = await storedSession(page);
+  expect(after.exercises[0].sets.slice(0, 3)).toEqual(before.exercises[0].sets.map(set => ({ ...set, done: true })));
+  expect(after.exercises[1]).toEqual(before.exercises[1]);
+  await toggle.tap();
+  await checkboxes.nth(1).uncheck();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(sets.nth(1)).toHaveCSS('background-color', pendingBackground);
+  await expect(toggle).toHaveCSS('background-color', pendingHeader);
+  await checkboxes.nth(1).check();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('recording takes priority over secondary options and finishing on mobile', async ({ page }) => {
@@ -159,6 +231,53 @@ test('recording takes priority over secondary options and finishing on mobile', 
   await finish.tap();
   await expect(page).toHaveURL(/\/dashboard$/);
   expect((await storedSession(page)).exercises[1].sets[0].weight_kg).toBe(72.5);
+});
+
+test('mobile workout fields stay clear of navigation and the rest timer when the keyboard opens', async ({ page }) => {
+  await openSession(page);
+  await page.evaluate(() => localStorage.setItem('tac_rest_timer_enabled', 'true'));
+  await page.reload();
+  await openWorkoutExercises(page);
+  const before = await storedSession(page);
+  const timer = page.getByTestId('rest-timer');
+  const countdown = timer.getByRole('timer');
+  const pause = timer.getByRole('button', { name: 'Pause', exact: true });
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await timer.getByRole('button', { name: 'Start rest', exact: true }).tap();
+  await expect(pause).toBeVisible();
+  await expect(nav).toBeVisible();
+  const set = page.getByRole('region', { name: 'Bench Press', exact: true }).getByTestId('workout-set').nth(1);
+  const weight = set.getByLabel('kg', { exact: true });
+  const reps = set.getByLabel('Reps', { exact: true });
+  await weight.evaluate(field => field.scrollIntoView({ block: 'center' }));
+  await weight.tap();
+  await page.setViewportSize({ width: 320, height: 300 });
+  await expect(nav).toBeHidden({ timeout: 5_000 });
+  await expect(pause).toBeHidden();
+  await expect(countdown).toBeInViewport();
+  await expect(countdown).toHaveText(/^02:\d{2}$/);
+  expect((await timer.boundingBox())!.height).toBeLessThan(60);
+  await expect.poll(() => weight.evaluate(field => {
+    const bounds = field.getBoundingClientRect();
+    const top = document.querySelector('[data-testid="rest-timer"]')!.getBoundingClientRect().bottom;
+    return bounds.top >= top && bounds.bottom <= window.innerHeight
+      && document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2) === field;
+  })).toBe(true);
+  await weight.fill('62.5');
+  await reps.tap();
+  await expect(reps).toBeFocused();
+  await reps.fill('10');
+  await expect(nav).toBeHidden();
+  await page.screenshot({ path: test.info().outputPath('compact-mobile-keyboard.png'), animations: 'disabled' });
+
+  await page.setViewportSize({ width: 320, height: 700 });
+  await expect(reps).toBeFocused();
+  await expect(nav).toBeVisible();
+  await expect(pause).toBeVisible();
+  await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
+  before.exercises[0].load_basis_review_required = false;
+  before.exercises[0].sets[1] = { weight_kg: 62.5, reps: 10, done: false };
+  expect(await storedSession(page)).toEqual(before);
 });
 
 test('mixed machine units convert to canonical kilograms and persist without repeated-conversion drift', async ({ page }) => {

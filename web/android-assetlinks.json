@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.trainingaicoach.android",
+      "sha256_cert_fingerprints": [
+        "2B:22:C4:AA:A8:B5:71:3E:3F:A4:5B:BC:E8:EF:73:1D:17:0B:F8:5D:DB:8C:56:BB:0D:13:83:B7:9A:D8:A9:3E",
+        "DD:FA:8D:C3:09:C9:41:98:4E:28:52:7C:31:69:76:08:5F:C1:B8:BF:33:85:2E:3C:F8:5B:70:6F:63:F9:EA:0A"
+      ]
+    }
+  }
+]

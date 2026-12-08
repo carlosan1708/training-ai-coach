@@ -1,0 +1,33 @@
+{
+  "privacy": {
+    "title": "Política de privacidad",
+    "deletionTitle": "Eliminar cuenta y datos",
+    "links": "Privacidad y cuenta",
+    "back": "Ir a AI Coach CR",
+    "updated": "Última actualización: 7 de diciembre de 2026",
+    "intro": "Esta política explica cómo AI Coach CR trata los datos de la aplicación Android y de su versión web. Puedes contactar al equipo responsable en {{email}}.",
+    "dataTitle": "Datos que tratamos",
+    "account": "Cuenta y acceso. Guardamos tu identificador de cuenta, nombre, correo electrónico y estado de acceso. Si usas un nombre de usuario y PIN, gestionamos la verificación de esas credenciales y, si eliges recordar el dispositivo, guardamos datos de inicio de sesión en ese dispositivo.",
+    "training": "Entrenamiento, nutrición y bienestar. Guardamos los datos que ingresas, como rutinas, sesiones, repeticiones, cargas, objetivos, registros de alimentación y mediciones. Puedes aportar edad, sexo biológico, estatura, restricciones de movimiento, notas de salud, fotos de comidas e informes de composición corporal en PDF o imagen.",
+    "coach": "Coach con IA. Guardamos los mensajes, las respuestas y la memoria personalizada del coach para mantener el contexto. Puedes revisar y gestionar esa memoria desde el coach.",
+    "usage": "Uso y seguridad. Asociamos eventos técnicos con el identificador de la cuenta, como visitas a pantallas, inicio de sesión, acciones de la app y el resultado de solicitudes a la IA. Usamos estos eventos para mantener el servicio, proteger el acceso y entender qué funciones se usan.",
+    "usesTitle": "Cómo usamos y compartimos los datos",
+    "uses": "Usamos los datos para administrar el acceso, guardar y sincronizar tus registros, calcular tu progreso y generar sugerencias que tengan en cuenta la información que proporcionaste.",
+    "firebase": "Google Firebase y Google Cloud prestan los servicios de inicio de sesión, alojamiento, almacenamiento, base de datos y procesamiento. Si eliges iniciar sesión con Google, recibimos el identificador y los datos básicos del perfil necesarios para el acceso.",
+    "openai": "OpenAI procesa el contenido necesario para las funciones de IA. Según la función, esto puede incluir tus mensajes, datos de entrenamiento o bienestar pertinentes, fotos de comidas o informes que elijas analizar. La app configura las solicitudes a OpenAI para que no se guarden como objetos de respuesta. El proveedor puede aplicar sus propias reglas de retención y seguridad.",
+    "assets": "Algunas imágenes de ejercicios se cargan desde su fuente pública. Esas solicitudes pueden comunicar datos técnicos de conexión, como tu dirección IP, al servidor que sirve la imagen.",
+    "securityTitle": "Seguridad y conservación",
+    "security": "La app usa conexiones cifradas en tránsito, autenticación y reglas de acceso para proteger los registros. El acceso administrativo está restringido a cuentas autorizadas.",
+    "retention": "Conservamos los registros y archivos vinculados a tu cuenta para mantener tu historial mientras usas el servicio y hasta que se complete una solicitud de eliminación. La telemetría de eventos tiene un plazo de expiración de 90 días y sus resúmenes diarios, de 397 días. Podemos conservar los datos mínimos necesarios para atender obligaciones legales, prevenir fraude o proteger el servicio.",
+    "controlsTitle": "Tus opciones",
+    "controls": "Puedes modificar datos de tu perfil y solicitar acceso, corrección o eliminación de tus datos por correo. El modo demo guarda datos de ejemplo en este dispositivo y simula las respuestas de IA.",
+    "deletionIntro": "Puedes solicitar la eliminación de tu cuenta de AI Coach CR y de los datos asociados aunque hayas desinstalado la app o no puedas iniciar sesión.",
+    "deletionHow": "Envía una solicitud al correo de soporte. Escribe desde el correo asociado a la cuenta si tienes acceso a él. Si entras con PIN, incluye solo tu nombre de usuario. Podemos pedirte que verifiques que la cuenta es tuya.",
+    "deletionCredentials": "Mantén en privado tu PIN y tus contraseñas. No incluyas informes, fotos ni datos de salud en el correo.",
+    "deletionScope": "Una vez verificada la solicitud, eliminaremos la cuenta, su perfil, los registros de entrenamiento y nutrición, las mediciones, los archivos cargados, las conversaciones, la memoria del coach y los demás datos asociados. Te confirmaremos por correo cuando termine el proceso.",
+    "deletionLimit": "Los datos mínimos que deban conservarse por motivos legales, de seguridad o de prevención de fraude se mantienen solo durante el tiempo necesario.",
+    "deletionEmail": "Solicitar eliminación por correo",
+    "deletionSubject": "Solicitud de eliminación de cuenta de AI Coach CR",
+    "wellness": "Las sugerencias del coach son para entrenamiento y bienestar. Consulta a un profesional de la salud para recibir orientación médica, diagnóstico o tratamiento."
+  }
+}

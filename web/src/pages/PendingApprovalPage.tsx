@@ -10,6 +10,7 @@ import {
 import HourglassTopIcon from '@mui/icons-material/HourglassTop';
 import { signOut } from '../firebase/auth';
 import { useAuthStore } from '../store/authStore';
+import PrivacyLinks from '../components/layout/PrivacyLinks';
 
 export default function PendingApprovalPage() {
   const navigate = useNavigate();
@@ -46,6 +47,7 @@ export default function PendingApprovalPage() {
           <Button variant="outlined" color="inherit" onClick={handleSignOut}>
             {t('auth.signOut')}
           </Button>
+          <PrivacyLinks />
         </Stack>
       </Container>
     </Box>

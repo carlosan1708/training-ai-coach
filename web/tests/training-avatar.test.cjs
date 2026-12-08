@@ -5,7 +5,7 @@ const ts = require('typescript');
 
 // Use the application modules without Vite or an emulator.
 require.extensions['.ts'] = (module, filename) => {
-  const source = filename.endsWith('/firebase/config.ts') ? 'export const db = null;' : fs.readFileSync(filename, 'utf8');
+  const source = /[\\/]firebase[\\/]config\.ts$/.test(filename) ? 'export const db = null;' : fs.readFileSync(filename, 'utf8');
   module._compile(ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   }).outputText, filename);

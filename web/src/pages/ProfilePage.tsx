@@ -10,6 +10,7 @@ import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import { serverTimestamp } from 'firebase/firestore';
 import PageHeader from '../components/layout/PageHeader';
+import PrivacyLinks from '../components/layout/PrivacyLinks';
 import Step1About from './onboarding/Step1About';
 import Step2Diet from './onboarding/Step2Diet';
 import Step3Exercise from './onboarding/Step3Exercise';
@@ -125,6 +126,7 @@ export default function ProfilePage() {
               {linkError && <Alert severity="error">{t(linkError)}</Alert>}
             </Stack>}
             <Box sx={{ mt: 3, p: 2, bgcolor: '#f7f4fc', borderRadius: 3 }}><Typography variant="body2" fontWeight={650}>{t('redesign.profile.yourPace')}</Typography><Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>{t('redesign.profile.yourPaceHint')}</Typography></Box>
+            <Box sx={{ mt: 3 }}><PrivacyLinks /></Box>
           </CardContent></Card>
         </Grid>
         <Grid size={{ xs: 12, md: 8 }}>

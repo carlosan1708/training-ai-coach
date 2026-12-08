@@ -91,7 +91,6 @@ test('a deliberate kilogram machine override survives completion and the next wo
   await expect(first.getByLabel('kg', { exact: true }).first()).toHaveValue('20');
   await expect.poll(async () => (await activeExercise(page)).weight_unit_override).toBe(true);
   await first.getByRole('checkbox').nth(0).check();
-  await first.getByTestId('workout-exercise-toggle').click();
   await first.getByRole('checkbox').nth(1).check();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).tap();
   await confirmWorkoutFinish(page);

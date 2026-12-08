@@ -92,6 +92,7 @@ export default function RoutineDetailPage() {
   const [editingDayId, setEditingDayId] = useState<string | null>(null);
   const [addingDay, setAddingDay] = useState(false);
   const [dayName, setDayName] = useState('');
+  const dayNameInput = useRef<HTMLInputElement>(null);
   const [savingDay, setSavingDay] = useState(false);
   const [dayError, setDayError] = useState(false);
 
@@ -405,13 +406,62 @@ export default function RoutineDetailPage() {
             <Typography component="h1" variant="h4" sx={{ fontSize: { xs: '1.7rem', sm: '2.1rem' }, overflowWrap: 'anywhere' }}>{routine.name}</Typography>
           </Box>
           <IconButton
-            size="small"
             aria-label={t('routines.editRoutine')}
+            sx={{ width: 44, height: 44 }}
             onClick={() => { setMetaName(routine.name); setMetaDesc(routine.description ?? ''); setMetaOpen(true); }}
           >
             <EditIcon fontSize="small" />
           </IconButton>
         </Stack>
+
+        {(!!routine.days?.length || !progressView) && <Stack spacing={1}
+          component={routine.days?.length ? 'section' : 'div'} aria-labelledby={routine.days?.length ? 'routine-training-day-label' : undefined}>
+          {!!routine.days?.length && <>
+            <Typography id="routine-training-day-label" component="h2" variant="subtitle1" fontWeight={750}>
+              {t('routines.routineDays')}
+            </Typography>
+            <Tabs value={selectedDay?.id} aria-labelledby="routine-training-day-label"
+              sx={{
+                '& .MuiTabs-list': {
+                  display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr))', gap: 1,
+                },
+                '& .MuiTabs-indicator': { display: 'none' },
+                '& .MuiTab-root': {
+                  minWidth: 0, maxWidth: 'none', minHeight: 48, px: 1, py: 1,
+                  whiteSpace: 'normal', overflowWrap: 'anywhere', border: 1, borderColor: 'divider',
+                  borderRadius: 2, bgcolor: 'background.paper', color: 'text.primary',
+                  '&.Mui-selected': { bgcolor: 'primary.main', color: 'primary.contrastText', borderColor: 'primary.main' },
+                  '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'text.primary', outlineOffset: '-4px' },
+                },
+              }}
+              onChange={(_, id: string) => {
+                setSelectedDayId(id);
+                setChartExercise('');
+                setStartError('');
+              }}>
+              {routine.days.map(day => <Tab key={day.id} value={day.id} label={day.name} />)}
+            </Tabs>
+          </>}
+          {!progressView && <Stack direction="row" gap={1}>
+            {selectedDay && <Button variant="outlined" startIcon={<EditIcon />} sx={{ minHeight: 44, minWidth: 0, lineHeight: 1.3 }}
+              onClick={() => {
+                const day = getCurrentDay();
+                if (!day) return;
+                setAddingDay(false);
+                setEditingDayId(day.id);
+                setDayName(day.name);
+                setDayError(false);
+              }}>
+              {t('routines.editDayName')}
+            </Button>}
+            <Button startIcon={<AddIcon />} sx={{ minHeight: 44, flexShrink: 0 }} onClick={() => {
+              setAddingDay(true);
+              setEditingDayId(null);
+              setDayName(t('routines.defaultDayName', { number: (routine.days?.length || 1) + 1 }));
+              setDayError(false);
+            }}>{t('routines.addDay')}</Button>
+          </Stack>}
+        </Stack>}
 
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
           <PreferredRoutineButton routine={routine} />
@@ -434,49 +484,12 @@ export default function RoutineDetailPage() {
           <Typography variant="body2" color="text.secondary" sx={{ pt: 1 }}>{routine.description}</Typography>
         </Box>}
 
-        <Stack direction="row" alignItems="center" spacing={1}>
-          {!!routine.days?.length && (
-          <Tabs value={selectedDay?.id} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile
-            sx={{ flex: 1, minWidth: 0, bgcolor: '#eeebf5', borderRadius: 3, p: 0.5, '& .MuiTabs-indicator': { display: 'none' }, '& .Mui-selected': { bgcolor: '#fff', borderRadius: 2.5, boxShadow: '0 2px 6px #30204c0c' } }}
-            aria-label={t('routines.trainingDay')}
-            onChange={(_, id: string) => {
-              setSelectedDayId(id);
-              setChartExercise('');
-              setStartError('');
-            }}>
-            {routine.days.map(day => <Tab key={day.id} value={day.id} label={day.name} />)}
-          </Tabs>
-          )}
-          {!progressView && <Button startIcon={<AddIcon />} sx={{ minHeight: 44, flexShrink: 0 }} onClick={() => {
-            setAddingDay(true);
-            setEditingDayId(null);
-            setDayName(t('routines.defaultDayName', { number: (routine.days?.length || 1) + 1 }));
-            setDayError(false);
-          }}>{t('routines.addDay')}</Button>}
-        </Stack>
-
         {!progressView && <>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-          <Button variant="outlined" startIcon={<AddIcon />} onClick={() => {
-            setPicker({ dayId: getCurrentDay()?.id });
-          }}
-            sx={{ minHeight: 44, flex: 1 }}>
-            {t('routines.addExercise')}
-          </Button>
-          {selectedDay && (
-            <Button variant="outlined" startIcon={<EditIcon />} sx={{ minHeight: 44, flex: 1 }}
-              onClick={() => {
-                const day = getCurrentDay();
-                if (!day) return;
-                setAddingDay(false);
-                setEditingDayId(day.id);
-                setDayName(day.name);
-                setDayError(false);
-              }}>
-              {t('routines.editDayName')}
-            </Button>
-          )}
-        </Stack>
+        <Button variant="outlined" startIcon={<AddIcon />} onClick={() => {
+          setPicker({ dayId: getCurrentDay()?.id });
+        }} sx={{ minHeight: 44 }}>
+          {t('routines.addExercise')}
+        </Button>
 
         {/* ── Start session ── */}
         <Box sx={{ bgcolor: '#efe8fc', border: '1px solid #e3d7f7', p: 2.5, borderRadius: 4 }}>
@@ -604,11 +617,16 @@ export default function RoutineDetailPage() {
       <Dialog open={addingDay || editingDayId !== null} onClose={() => {
         if (!savingDay) { setEditingDayId(null); setAddingDay(false); }
       }}
-        fullWidth maxWidth="xs" aria-labelledby="edit-day-title">
+        fullWidth maxWidth="xs" aria-labelledby="edit-day-title"
+        slotProps={{ transition: { onEntered: () => {
+          const input = dayNameInput.current;
+          const dialog = input?.closest('[role="dialog"]');
+          if (document.activeElement === dialog || !dialog?.contains(document.activeElement)) input?.focus();
+        } } }}>
         <Box component="form" onSubmit={(event) => { event.preventDefault(); saveDay(); }}>
           <DialogTitle id="edit-day-title">{t(addingDay ? 'routines.addDay' : 'routines.editDayName')}</DialogTitle>
           <DialogContent>
-            <TextField autoFocus fullWidth label={t('routines.dayName')} value={dayName}
+            <TextField autoFocus fullWidth inputRef={dayNameInput} label={t('routines.dayName')} value={dayName}
               onChange={(event) => setDayName(event.target.value)} disabled={savingDay} sx={{ mt: 1 }} />
             {dayError && <Alert severity="error" sx={{ mt: 2 }}>{t('common.error')}</Alert>}
           </DialogContent>

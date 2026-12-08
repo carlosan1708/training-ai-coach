@@ -1,7 +1,7 @@
 import LoadBasisGuidance from '../components/workouts/LoadBasisGuidance';
 import LoadBasisControl from '../components/workouts/LoadBasisControl';
 import { classifyRecordedLoad } from '../lib/loadBasis';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -28,6 +28,8 @@ import {
   ToggleButton,
   ToggleButtonGroup,
   Typography,
+  useMediaQuery,
+  useTheme,
 } from '@mui/material';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
@@ -94,6 +96,12 @@ export default function WorkoutSessionPage() {
   const removedNoticeId = useRef(0);
   const [restEnabled, setRestEnabled] = useState(() => localStorage.getItem('tac_rest_timer_enabled') === 'true');
   const [rest, setRest] = useState({ trigger: 0, seconds: 90 });
+  const workoutContainer = useRef<HTMLDivElement>(null);
+  const stickyTimer = useRef<HTMLDivElement>(null);
+  const [keyboard, setKeyboard] = useState<{ field: HTMLInputElement; top: number; height: number; inset: number } | null>(null);
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const activeSessionId = session?.status === 'active' ? session.id : undefined;
   const [substitution, setSubstitution] = useState<{ index: number; todayOnly: boolean } | null>(null);
   const [additionRequest, setAdditionRequest] = useState<{ key: string; promotion?: SessionExercise } | null>(null);
   const [addingExercise, setAddingExercise] = useState(false);
@@ -121,6 +129,60 @@ export default function WorkoutSessionPage() {
       .catch(() => setSaveError(true))
       .finally(() => setLoading(false));
   }, [currentUser, sessionId]);
+
+  useEffect(() => {
+    const container = workoutContainer.current;
+    if (!isMobile || !activeSessionId || !container) return;
+
+    const viewport = window.visualViewport;
+    let width = window.innerWidth;
+    let unobstructedHeight = window.innerHeight;
+    let frame = 0;
+    const update = () => {
+      const height = viewport?.height ?? window.innerHeight;
+      const field = document.activeElement;
+      const isSetField = field instanceof HTMLInputElement && field.type === 'number'
+        && container.contains(field) && field.closest('[data-workout-set-fields]');
+      // Browser toolbars can resize the viewport without opening a keyboard.
+      if (width !== window.innerWidth || (!isSetField && height >= unobstructedHeight - 100)) {
+        width = window.innerWidth;
+        unobstructedHeight = window.innerHeight;
+      }
+      unobstructedHeight = Math.max(unobstructedHeight, window.innerHeight);
+      if (isSetField && (viewport?.scale ?? 1) <= 1.05 && unobstructedHeight - height > 100) {
+        setKeyboard({ field, top: viewport?.offsetTop ?? 0, height, inset: Math.max(0, window.innerHeight - height) });
+      } else {
+        setKeyboard(null);
+      }
+    };
+    const scheduleUpdate = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(update);
+    };
+    container.addEventListener('focusin', scheduleUpdate);
+    container.addEventListener('focusout', scheduleUpdate);
+    window.addEventListener('resize', scheduleUpdate);
+    viewport?.addEventListener('resize', scheduleUpdate);
+    scheduleUpdate();
+    return () => {
+      cancelAnimationFrame(frame);
+      container.removeEventListener('focusin', scheduleUpdate);
+      container.removeEventListener('focusout', scheduleUpdate);
+      window.removeEventListener('resize', scheduleUpdate);
+      viewport?.removeEventListener('resize', scheduleUpdate);
+    };
+  }, [activeSessionId, isMobile]);
+
+  const keyboardOpen = Boolean(isMobile && activeSessionId && keyboard);
+  useLayoutEffect(() => {
+    if (!keyboardOpen || !keyboard || document.activeElement !== keyboard.field) return;
+    const bounds = (keyboard.field.parentElement ?? keyboard.field).getBoundingClientRect();
+    const top = Math.max(keyboard.top, stickyTimer.current?.getBoundingClientRect().bottom ?? 0) + 12;
+    const bottom = keyboard.top + keyboard.height - 12;
+    if (bounds.bottom > bottom || bounds.top < top) {
+      window.scrollBy({ top: (bounds.top + bounds.bottom - top - bottom) / 2, behavior: 'instant' });
+    }
+  }, [keyboard, keyboardOpen]);
 
   // Serial writes keep an older request from overwriting a newer edit.
   const flushSave = useCallback(async () => {
@@ -270,11 +332,12 @@ export default function WorkoutSessionPage() {
     }));
     if (updated && field === 'done' && value === true && !set.done) {
       setRest(previous => ({ trigger: previous.trigger + 1, seconds: exercise.rest_sec || 90 }));
-      if (earnsExercisePoints(updated.exercises[exIdx])) {
+      const updatedExercise = updated.exercises[exIdx];
+      if (earnsExercisePoints(updatedExercise)) {
         setPointsNotice({ id: crypto.randomUUID(), sessionId: updated.id });
       }
+      return hasCompletedExercise(updatedExercise);
     }
-    return Boolean(updated);
   };
 
   const applySubstitution = async (alternative: RoutineExercise, reason: string, permanent: boolean) => {
@@ -440,11 +503,12 @@ export default function WorkoutSessionPage() {
       </Container>
     );
   }
-  const restTimer = <RestTimer key={session.id} sessionId={session.id} durationSeconds={rest.seconds} trigger={rest.trigger} enabled={restEnabled}
+  const restTimer = <RestTimer key={session.id} sessionId={session.id} durationSeconds={rest.seconds} trigger={rest.trigger} enabled={restEnabled} compact={keyboardOpen}
     onEnabledChange={enabled => { setRestEnabled(enabled); localStorage.setItem('tac_rest_timer_enabled', String(enabled)); }} />;
 
   return (
-    <Container maxWidth="sm" sx={{ py: 2, pb: 4, px: { xs: 2, sm: 3 } }}>
+    <Container ref={workoutContainer} data-workout-keyboard-open={keyboardOpen || undefined} maxWidth="sm"
+      sx={{ py: 2, pb: keyboardOpen && keyboard?.inset ? `calc(${theme.spacing(4)} + ${keyboard.inset}px)` : 4, px: { xs: 2, sm: 3 } }}>
       <Stack spacing={1.5}>
 
         {/* ── Header ── */}
@@ -459,7 +523,7 @@ export default function WorkoutSessionPage() {
         </Stack>
         <LinearProgress variant="determinate" value={progress} sx={{ borderRadius: 2, height: 4 }} />
         {session.status === 'completed' && <WorkoutTiming session={session} />}
-        {session.status === 'active' && restEnabled && <Box sx={{ position: 'sticky', top: 'max(8px, env(safe-area-inset-top))', zIndex: 10 }}>
+        {session.status === 'active' && restEnabled && <Box ref={stickyTimer} sx={{ position: 'sticky', top: 'max(8px, env(safe-area-inset-top))', zIndex: 10 }}>
           {restTimer}
         </Box>}
         <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
@@ -636,22 +700,26 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
   const expandedDetails = readOnly || expanded;
   const equivalentUnit: WeightUnit = unit === 'kg' ? 'lb' : 'kg';
   const toggleSet = (index: number, checked: boolean) => {
-    if (onSetChange(index, 'done', checked) && checked) {
+    const completedExercise = onSetChange(index, 'done', checked);
+    if (completedExercise) {
       setExpanded(false);
       toggle.current?.focus({ preventScroll: true });
     }
   };
 
   return (
-    <Card component="section" aria-label={name} variant="outlined" sx={{ borderColor: allDone ? '#77c6a7' : 'divider', borderTop: '3px solid', borderTopColor: allDone ? 'success.main' : '#d8c4fa' }}>
+    <Card component="section" aria-label={name} variant="outlined" sx={{ borderColor: allDone ? 'success.main' : 'divider', borderTop: '3px solid', borderTopColor: allDone ? 'success.main' : '#d8c4fa' }}>
       {!readOnly && <Box component="h2" aria-label={name} sx={{ m: 0 }}>
         <CardActionArea ref={toggle} type="button" aria-label={name} aria-describedby={statusId} aria-expanded={expanded}
           aria-controls={detailsId} data-testid="workout-exercise-toggle"
-          onClick={() => setExpanded(value => !value)} sx={{ display: 'flex', alignItems: 'center', textAlign: 'left', gap: 1.25, px: 2, py: 1, minHeight: 64 }}>
+          onClick={() => setExpanded(value => !value)} sx={{ display: 'flex', alignItems: 'center', textAlign: 'left', gap: 1.25,
+            px: 2, py: 1, minHeight: 64, bgcolor: allDone ? 'success.light' : undefined }}>
           <ExerciseGif gifUrl={ex.gif_url} images={ex.images} size={48} alt="" />
           <Box component="span" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
             <Typography component="span" display="block" fontSize="1.125rem" fontWeight={750}>{name}</Typography>
-            <Typography id={statusId} component="span" display="block" variant="body2" color={allDone ? 'success.dark' : 'text.secondary'}>
+            <Typography id={statusId} component="span" display="flex" alignItems="center" gap={0.5}
+              variant="body2" color={allDone ? 'success.dark' : 'text.secondary'}>
+              {allDone && <CheckCircleIcon sx={{ fontSize: 16, flexShrink: 0 }} />}
               {done ? t('workoutSessionUx.setProgress', { done, total: ex.sets.length })
                 : t('workoutSessionUx.exercisePending', { count: ex.sets.length })}
             </Typography>
@@ -706,10 +774,11 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
 
           {/* Set rows */}
           {ex.sets.map((set, setIdx) => (
-            <Box key={setIdx} data-testid="workout-set"
-              sx={{ border: 1, borderColor: set.done ? '#b9dfcd' : 'divider', borderRadius: 2, px: 0.75, py: 1.25, display: 'grid', alignItems: 'start',
+            <Box key={setIdx} data-testid="workout-set" data-workout-set-fields={!readOnly || undefined}
+              sx={{ border: 1, borderColor: set.done ? 'success.main' : 'divider', borderInlineStartWidth: 3,
+                borderRadius: 2, px: 0.75, py: 1.25, display: 'grid', alignItems: 'start',
                 gridTemplateColumns: readOnly ? '24px minmax(0, 1fr) 44px' : '24px minmax(0, 1fr) minmax(0, 1fr)', gap: 0.75,
-                bgcolor: set.done ? '#edf8f2' : '#faf9fd', transition: 'background-color 140ms' }}>
+                bgcolor: set.done ? 'success.light' : 'background.default', transition: 'background-color 140ms' }}>
               <Typography variant="caption" aria-label={t('workoutSessionUx.setNumber', { number: setIdx + 1 })}
                 sx={{ pt: 1.5, textAlign: 'center' }}>{setIdx + 1}</Typography>
                 {readOnly && <Checkbox
@@ -750,7 +819,8 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
               </Typography>}
               {!readOnly && <FormControlLabel label={t(set.done ? 'workoutSessionUx.setSaved' : 'workoutSessionUx.saveSet')}
                 disabled={disabled} sx={{ gridColumn: '1 / -1', m: 0, minHeight: 48, px: 0.5, borderRadius: 1,
-                  bgcolor: set.done ? 'transparent' : 'background.paper', border: 1, borderColor: set.done ? 'transparent' : 'divider' }}
+                  bgcolor: set.done ? 'transparent' : 'background.paper', border: 1, borderColor: set.done ? 'transparent' : 'divider',
+                  color: set.done ? 'success.dark' : 'inherit' }}
                 control={<Checkbox checked={set.done} onChange={event => toggleSet(setIdx, event.target.checked)}
                   slotProps={{ input: { 'aria-label': t('workoutSessionUx.completeSet', { number: setIdx + 1, exercise: ex.name }), ...{ 'data-usage-action': 'set_completion_toggled' } } }}
                   sx={{ minWidth: 48, minHeight: 48 }} checkedIcon={<CheckCircleIcon color="success" />} />} />}

@@ -73,7 +73,9 @@ export default function AppShell() {
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const { pathname } = useLocation();
   const isChat = pathname === '/chat';
-  return <Box sx={{ display: 'flex', minHeight: '100dvh', ...(isChat ? { height: '100dvh', overflow: 'hidden' } : {}) }}>
+  return <Box sx={{ display: 'flex', minHeight: '100dvh', ...(isChat ? { height: '100dvh', overflow: 'hidden' } : {}),
+    '&:has([data-workout-keyboard-open])': { '& > nav': { display: 'none' }, '& > main': { pb: 0 } },
+  }}>
     {!isMobile && <Sidebar />}
     <Box component="main" id="main-content" sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', pb: isMobile ? 'calc(70px + env(safe-area-inset-bottom))' : 0, ...(isChat ? { height: '100dvh', overflow: 'hidden' } : {}) }}>
       {isDemoMode() && <DemoBanner />}

@@ -11,6 +11,7 @@ import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded';
 import InsightsRoundedIcon from '@mui/icons-material/InsightsRounded';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import LanguageSwitcher from '../components/layout/LanguageSwitcher';
+import PrivacyLinks from '../components/layout/PrivacyLinks';
 import PinTextField from '../components/PinTextField';
 import { getPinSignInPreference, setPinSignInPreference, signInWithGoogle, signInWithPin } from '../firebase/auth';
 import { createUserStatus } from '../firebase/firestore';
@@ -89,7 +90,10 @@ export default function SplashPage() {
             <Typography variant="caption" textAlign="center" color="text.secondary">{t('splash.demoHint')}</Typography>
           </Stack>
           {error && <Typography role="alert" color="error" variant="body2" sx={{ mt: 2 }}>{error}</Typography>}
-          <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 3 }}><LockOutlinedIcon sx={{ fontSize: 15, color: 'text.secondary' }} /><Typography variant="caption" color="text.secondary">{t('redesign.welcome.private')}</Typography></Stack>
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ mt: 3 }}>
+            <LockOutlinedIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
+            <PrivacyLinks />
+          </Stack>
         </Box>
         <Box aria-label={t('redesign.welcome.preview')} sx={{ position: 'relative', p: { xs: 2, sm: 4 }, borderRadius: 7, bgcolor: '#eee7fa', minWidth: 0 }}>
           <Box aria-hidden="true" sx={{ position: 'absolute', top: -25, right: -25, width: 100, height: 100, borderRadius: '50%', bgcolor: '#ffd7c5', zIndex: 0 }} />

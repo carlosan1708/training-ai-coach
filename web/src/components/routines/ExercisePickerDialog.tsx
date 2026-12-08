@@ -1,20 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  Alert,
   Box,
   Button,
   CircularProgress,
   Dialog,
+  DialogActions,
   DialogContent,
   DialogTitle,
+  IconButton,
   List,
-  ListItemButton,
-  ListItemText,
+  OutlinedInput,
+  Stack,
   Typography,
+  useAutocomplete,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import CloseIcon from '@mui/icons-material/Close';
+import SearchIcon from '@mui/icons-material/Search';
 import ExerciseGif from '../ExerciseGif';
-import ExerciseAutocomplete from '../ExerciseAutocomplete';
 import ExerciseConfigDialog from './ExerciseConfigDialog';
 import {
   loadExerciseLibrary,
@@ -36,10 +41,8 @@ interface Props {
 
 /** Search the exercise library (with demo images) or add a custom exercise. */
 export default function ExercisePickerDialog({ open, onClose, onAdd, replacing, saveHint }: Props) {
-  const { t, i18n } = useTranslation();
-  const language = i18n.resolvedLanguage;
-  const [library, setLibrary] = useState<LibraryExercise[] | null>(null);
-  const [loadError, setLoadError] = useState(false);
+  const { t } = useTranslation();
+  const titleId = useId();
   const [search, setSearch] = useState('');
   const [configuring, setConfiguring] = useState<RoutineExercise | null>(null);
   const [isCustom, setIsCustom] = useState(false);
@@ -48,18 +51,6 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing, 
   const saveLock = useRef(false);
   const targets = { sets: replacing?.sets ?? 3, reps: replacing?.reps ?? 10,
     ...(replacing?.rest_sec != null ? { rest_sec: replacing.rest_sec } : {}) };
-
-  useEffect(() => {
-    if (!open || library) return;
-    loadExerciseLibrary()
-      .then(setLibrary)
-      .catch(() => setLoadError(true));
-  }, [open, library]);
-
-  const results = useMemo(
-    () => (library ? searchExercises(library, search, 30) : []),
-    [library, search]
-  );
 
   const pickLibrary = (ex: LibraryExercise) => {
     setIsCustom(false);
@@ -99,43 +90,25 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing, 
 
   return (
     <>
-      <Dialog open={open && !configuring} onClose={onClose} fullWidth maxWidth="sm">
-        <DialogTitle>{t(replacing ? 'trainingPlan.replace' : 'routines.addExercise')}</DialogTitle>
-        <DialogContent sx={{ minHeight: 420 }}>
-          <ExerciseAutocomplete
-            label={t('routines.searchExercises')}
-            value={search}
-            onChange={setSearch}
-            onSelect={pickLibrary}
-          />
-
-          <Button startIcon={<AddIcon />} onClick={pickCustom} size="small" sx={{ mb: 1 }}>
+      <Dialog open={open && !configuring} onClose={onClose} aria-labelledby={titleId} fullWidth maxWidth="xs"
+        slotProps={{ paper: { sx: {
+          m: { xs: 1.5, sm: 4 }, width: { xs: 'calc(100% - 24px)', sm: '100%' },
+          height: 600, maxHeight: { xs: 'calc(100dvh - 24px)', sm: 'calc(100dvh - 64px)' },
+        } } }}>
+        <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ gap: 1, px: 2, pt: 1.25, pb: 0.75 }}>
+          <DialogTitle id={titleId} sx={{ p: 0, overflowWrap: 'anywhere' }}>
+            {t(replacing ? 'trainingPlan.replace' : 'routines.addExercise')}
+          </DialogTitle>
+          <IconButton aria-label={t('common.close')} onClick={onClose} sx={{ color: 'text.secondary', flexShrink: 0 }}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </Stack>
+        <ExerciseLibrarySearch search={search} onSearch={setSearch} onSelect={pickLibrary} onClose={onClose} />
+        <DialogActions sx={{ px: 2, py: 1.5, borderTop: 1, borderColor: 'divider' }}>
+          <Button fullWidth variant="outlined" startIcon={<AddIcon />} onClick={pickCustom} sx={{ px: 1, lineHeight: 1.4 }}>
             {t('routines.addCustom')}
           </Button>
-
-          {!library && !loadError && (
-            <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
-              <CircularProgress size={28} />
-            </Box>
-          )}
-
-          <List dense disablePadding>
-            {results.map((ex) => (
-              <ListItemButton key={ex.id} onClick={() => pickLibrary(ex)} sx={{ borderRadius: 2 }}>
-                <ExerciseGif images={ex.images} size={56} animate={false} />
-                <ListItemText
-                  sx={{ ml: 2 }}
-                  primary={exerciseDisplayName(ex.name, language, ex.id)}
-                  secondary={
-                    <Typography variant="caption" color="text.secondary" sx={{ textTransform: 'capitalize' }}>
-                      {[ex.primaryMuscles[0], ex.equipment, ex.level].flatMap(term => term ? [exerciseTerm(term, language)] : []).join(' · ')}
-                    </Typography>
-                  }
-                />
-              </ListItemButton>
-            ))}
-          </List>
-        </DialogContent>
+        </DialogActions>
       </Dialog>
 
       <ExerciseConfigDialog
@@ -149,5 +122,110 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing, 
         onSave={handleSave}
       />
     </>
+  );
+}
+
+interface ExerciseLibrarySearchProps {
+  search: string;
+  onSearch: (query: string) => void;
+  onSelect: (exercise: LibraryExercise) => void;
+  onClose: () => void;
+}
+
+function ExerciseLibrarySearch({ search, onSearch, onSelect, onClose }: ExerciseLibrarySearchProps) {
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage;
+  const searchLabel = t('routines.searchExercises');
+  const [library, setLibrary] = useState<LibraryExercise[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    loadExerciseLibrary()
+      .then(items => { if (active) setLibrary(items); })
+      .catch(() => { if (active) setLoadError(true); });
+    return () => { active = false; };
+  }, [loadAttempt]);
+
+  const results = useMemo(() => library ? searchExercises(library, search, 30) : [], [library, search]);
+  const { getRootProps, getInputProps, getClearProps, getListboxProps, getOptionProps, groupedOptions } = useAutocomplete({
+    options: results,
+    open: true,
+    inputValue: search,
+    value: null,
+    clearOnBlur: false,
+    filterOptions: options => options,
+    getOptionKey: exercise => exercise.id,
+    getOptionLabel: exercise => exerciseDisplayName(exercise.name, language, exercise.id),
+    onInputChange: (_, value, reason) => {
+      if (reason === 'input' || reason === 'clear') {
+        onSearch(value);
+        setHighlightedId(null);
+      }
+    },
+    onHighlightChange: (_, exercise) => setHighlightedId(exercise?.id ?? null),
+    onChange: (_, exercise) => { if (exercise) onSelect(exercise); },
+    onClose: (_, reason) => { if (reason === 'escape') onClose(); },
+  });
+  const { ref, ...inputProps } = getInputProps();
+  const { onClick: clearSearch } = getClearProps();
+  const { onKeyDown } = getRootProps();
+
+  return (
+    <DialogContent sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden', p: 0 }}>
+      <Box onKeyDown={event => { if (event.target instanceof HTMLInputElement) onKeyDown?.(event); }}
+        sx={{ px: 2, pb: 1.25, flexShrink: 0 }}>
+        <OutlinedInput fullWidth size="small" inputRef={ref}
+          inputProps={{ ...inputProps, 'aria-label': searchLabel, enterKeyHint: 'search' }}
+          placeholder={searchLabel}
+          startAdornment={<SearchIcon aria-hidden fontSize="small" sx={{ color: 'text.secondary', mr: 1 }} />}
+          endAdornment={search && <IconButton aria-label={t('exerciseSearch.clear')} onClick={clearSearch}
+            edge="end" size="small"><CloseIcon fontSize="small" /></IconButton>}
+          sx={{ bgcolor: 'background.default', '& input': { fontSize: 16, py: 1.25, px: 0 } }} />
+      </Box>
+
+      {loadError ? (
+        <Alert severity="warning" sx={{ mx: 2, mt: 1, '& .MuiAlert-message': { minWidth: 0 } }}>
+          {t('exerciseSearch.pickerLoadError')}
+          <Button size="small" color="inherit" onClick={() => {
+            setLoadError(false);
+            setLoadAttempt(attempt => attempt + 1);
+          }} sx={{ display: 'block', px: 0 }}>{t('exerciseSearch.retry')}</Button>
+        </Alert>
+      ) : !library ? (
+        <Stack role="status" direction="row" alignItems="center" spacing={1.5} sx={{ px: 2.5, py: 3, color: 'text.secondary' }}>
+          <CircularProgress size={20} />
+          <Typography variant="body2">{t('exerciseSearch.loading')}</Typography>
+        </Stack>
+      ) : groupedOptions.length === 0 ? (
+        <Typography role="status" variant="body2" color="text.secondary" sx={{ px: 2.5, py: 3 }}>
+          {t('exerciseSearch.pickerNoResults')}
+        </Typography>
+      ) : (
+        <List {...getListboxProps()} aria-labelledby={undefined} aria-label={searchLabel} disablePadding
+          sx={{ position: 'relative', minHeight: 0, flex: 1, overflowY: 'auto', overscrollBehavior: 'contain', px: 1.5, pb: 0.75 }}>
+          {groupedOptions.map((exercise, index) => {
+            const { key, ...optionProps } = getOptionProps({ option: exercise, index });
+            const name = exerciseDisplayName(exercise.name, language, exercise.id);
+            const highlighted = exercise.id === highlightedId;
+            const details = [exercise.primaryMuscles[0], exercise.equipment]
+              .flatMap(term => term ? [exerciseTerm(term, language)] : []).join(' · ');
+            return <Box component="li" key={key} {...optionProps} sx={{ display: 'flex', alignItems: 'center', gap: 1.5,
+              minHeight: 64, px: 1, py: 1, borderRadius: 1.5, cursor: 'pointer',
+              '&:hover, &.Mui-focused': { bgcolor: 'action.hover' },
+              '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
+              <ExerciseGif images={exercise.images} size={48} rounded={1} animate={highlighted}
+                alt={highlighted ? t('exerciseSearch.preview', { name }) : ''} />
+              <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                <Typography variant="body2" fontWeight={650} lineHeight={1.35}>{name}</Typography>
+                {details && <Typography variant="caption" color="text.secondary">{details}</Typography>}
+              </Box>
+            </Box>;
+          })}
+        </List>
+      )}
+    </DialogContent>
   );
 }

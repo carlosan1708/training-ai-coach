@@ -137,6 +137,41 @@ test('Spanish and English searches find the same treadmill and save a timed set'
     ?.exercises.find(exercise => exercise.library_id === 'Walking_Treadmill')?.sets[0]).toMatchObject({ duration_sec: 105, done: true });
 });
 
+test('the routine picker finds Bulgarian split squats by English, Spanish and the reported typo', async ({ page }) => {
+  await seed(page);
+  const before = await readDb(page);
+  const dumbbellId = 'Split_Squat_with_Dumbbells';
+  const images = [`${dumbbellId}/0.jpg`, `${dumbbellId}/1.jpg`];
+  await page.route(LIBRARY_URL, route => route.fulfill({ json: [
+    { id: 'Smith_Single-Leg_Split_Squat', name: 'Smith Single-Leg Split Squat', equipment: 'machine',
+      primaryMuscles: ['quadriceps'], secondaryMuscles: [], instructions: [], images: [] },
+    { id: 'Split_Squats', name: 'Split Squats', primaryMuscles: ['hamstrings'], secondaryMuscles: [], instructions: [], images: [] },
+    { id: dumbbellId, name: 'Split Squat with Dumbbells', equipment: 'dumbbell',
+      primaryMuscles: ['quadriceps'], secondaryMuscles: [], instructions: [], images },
+  ] }));
+  await page.evaluate(() => localStorage.setItem('ui_language', 'es'));
+  await page.goto(`/routines/${ROUTINE_ID}`);
+  await page.getByRole('button', { name: 'Añadir ejercicio', exact: true }).click();
+  const search = page.getByRole('dialog').getByRole('combobox');
+  const firstResult = page.getByRole('option').first();
+  for (const query of ['Bulgarian squad', 'Bulgarian split squat', 'sentadilla bulgara']) {
+    await search.fill(query);
+    await expect(firstResult).toContainText('Sentadilla búlgara con mancuernas');
+  }
+  await search.fill('Bulgarian split squat Smith');
+  await expect(firstResult).toContainText('Sentadilla búlgara en máquina Smith');
+  await search.fill('Bulgarian squad');
+  await firstResult.click();
+  const config = page.getByRole('dialog', { name: 'Sentadilla búlgara con mancuernas' });
+  await config.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(config).toBeHidden();
+  const after = await readDb(page);
+  expect(after.routines[0].exercises.at(-1)).toMatchObject({ name: 'Split Squat with Dumbbells', library_id: dumbbellId, images });
+  expect(after.routines[0].exercises.slice(0, -1)).toEqual(before.routines[0].exercises);
+  expect(after.sessions).toEqual(before.sessions);
+  expect(after.logs).toEqual(before.logs);
+});
+
 test('historical library additions animate and persist without changing existing sets, units, dates or routine targets', async ({ page }) => {
   const cloud = await seed(page);
   const before = await readDb(page);
@@ -270,7 +305,7 @@ test('Spanish keyboard selection works in routine search and custom configuratio
   await page.getByRole('menuitem', { name: 'Español', exact: true }).click();
   await page.getByRole('button', { name: 'Añadir ejercicio', exact: true }).click();
   const picker = page.getByRole('dialog');
-  const search = picker.getByRole('combobox', { name: 'Busca entre 870+ ejercicios...', exact: true });
+  const search = picker.getByRole('combobox', { name: 'Buscar ejercicio', exact: true });
   await search.fill('lateral');
   await expect(page.getByRole('option', { name: new RegExp(LIBRARY_NAME) })).toBeVisible();
   await search.press('ArrowDown');

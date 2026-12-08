@@ -11,11 +11,12 @@ interface Props {
   durationSeconds: number;
   trigger: number;
   enabled: boolean;
+  compact?: boolean;
   onEnabledChange: (enabled: boolean) => void;
 }
 
 /** One optional wall-clock countdown for the current workout. */
-export default function RestTimer({ sessionId, durationSeconds, trigger, enabled, onEnabledChange }: Props) {
+export default function RestTimer({ sessionId, durationSeconds, trigger, enabled, compact = false, onEnabledChange }: Props) {
   const { t } = useTranslation();
   const seconds = Number.isFinite(durationSeconds) && durationSeconds > 0
     ? Math.min(3600, Math.max(1, Math.round(durationSeconds))) : 90;
@@ -64,6 +65,7 @@ export default function RestTimer({ sessionId, durationSeconds, trigger, enabled
 
   const remaining = deadline === null ? pausedSeconds ?? seconds : Math.max(0, Math.ceil((deadline - now) / 1000));
   const paused = deadline === null && pausedSeconds !== null && pausedSeconds > 0;
+  const statusLabel = status === 'ready' ? null : t(status === 'complete' ? 'workoutTools.restComplete' : 'workoutTools.restSkipped');
   const start = (duration: number) => {
     const started = Date.now();
     setNow(started);
@@ -80,21 +82,23 @@ export default function RestTimer({ sessionId, durationSeconds, trigger, enabled
   };
 
   return <Box component="section" aria-label={t('workoutTools.restTimer')} data-testid="rest-timer"
-    sx={{ border: 1, borderColor: enabled ? 'primary.main' : 'divider', bgcolor: 'background.paper', boxShadow: enabled ? 4 : 1, borderRadius: 3, p: 1.5, minWidth: 0 }}>
+    sx={{ border: 1, borderColor: enabled ? 'primary.main' : 'divider', bgcolor: 'background.paper', boxShadow: enabled ? 4 : 1, borderRadius: 3, px: 1.5, py: compact ? 0.75 : 1.5, minWidth: 0 }}>
     <Stack spacing={1}>
       <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
-        <FormControlLabel sx={{ minHeight: 44, m: 0, minWidth: 0 }}
+        {compact ? <Typography variant="body2" role={statusLabel ? 'status' : undefined} color={status === 'complete' ? 'success.main' : 'text.secondary'}>
+          {statusLabel ?? t('workoutTools.restRemaining')}
+        </Typography> : <FormControlLabel sx={{ minHeight: 44, m: 0, minWidth: 0 }}
           label={t('workoutTools.restTimer')}
-          control={<Switch checked={enabled} onChange={event => onEnabledChange(event.target.checked)} />} />
+          control={<Switch checked={enabled} onChange={event => onEnabledChange(event.target.checked)} />} />}
         {enabled && <Typography component="p" variant="h6" fontWeight={700} role="timer" aria-live="off"
-          aria-label={t('workoutTools.restRemaining')} sx={{ fontVariantNumeric: 'tabular-nums', fontSize: { xs: '2rem', sm: '2.5rem' }, lineHeight: 1.1, color: 'primary.main', flexShrink: 0 }}>
+          aria-label={t('workoutTools.restRemaining')} sx={{ fontVariantNumeric: 'tabular-nums', fontSize: compact ? '1.25rem' : { xs: '2rem', sm: '2.5rem' }, lineHeight: 1.1, color: 'primary.main', flexShrink: 0 }}>
           {formatElapsedTime(remaining)}
         </Typography>}
       </Stack>
-      {enabled && <>
-        {status !== 'ready' && <Typography role="status" aria-live="polite" variant="body2"
+      {enabled && !compact && <>
+        {statusLabel && <Typography role="status" aria-live="polite" variant="body2"
           color={status === 'complete' ? 'success.main' : 'text.secondary'}>
-          {t(status === 'complete' ? 'workoutTools.restComplete' : 'workoutTools.restSkipped')}
+          {statusLabel}
         </Typography>}
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
           {deadline !== null

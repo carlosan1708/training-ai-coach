@@ -303,6 +303,7 @@
   "routines": {
     "title": "Rutinas de Entrenamiento",
     "trainingDay": "Día de entrenamiento",
+    "routineDays": "Días de la rutina",
     "editDayName": "Editar nombre del día",
     "dayName": "Nombre del día",
     "addDay": "Añadir día",
@@ -341,7 +342,7 @@
     "editRoutine": "Editar rutina",
     "description": "Descripción",
     "addExercise": "Añadir ejercicio",
-    "searchExercises": "Busca entre 870+ ejercicios...",
+    "searchExercises": "Buscar ejercicio",
     "addCustom": "Añadir ejercicio personalizado",
     "libraryError": "Biblioteca de ejercicios no disponible — puedes añadir ejercicios personalizados.",
     "customExercise": "Ejercicio personalizado",
@@ -648,7 +649,7 @@
     "yes": "Sí",
     "no": "No",
     "duration": "¿Cuánto duró? (minutos)",
-    "maxDuration": "Máximo {{count}} min",
+    "durationRange": "0–{{count}} min",
     "save": "Registrar sesión"
   },
   "workoutTime": {

@@ -82,7 +82,6 @@ test('the optional rest timer starts only after a newly completed set and suppor
   await secondSet.check();
   await page.clock.runFor(1_000);
   await expect(timer).toHaveCount(0);
-  await bench.getByTestId('workout-exercise-toggle').click();
   await secondSet.uncheck();
   await page.clock.runFor(1_000);
   await enabled.click();
@@ -105,7 +104,6 @@ test('the optional rest timer starts only after a newly completed set and suppor
   await expect(timer).toHaveText('00:00');
   await expect(page.getByText('Rest complete', { exact: true })).toBeVisible();
 
-  await bench.getByTestId('workout-exercise-toggle').click();
   await bench.getByRole('checkbox', { name: 'Complete set 3 of Bench Press', exact: true }).check();
   await expect(timer).toHaveText('01:00');
   await page.getByRole('button', { name: 'Skip rest', exact: true }).click();
@@ -392,7 +390,6 @@ test('workout order persists independently and undo follows a moved exercise', a
   expect((await readDb(page)).sessions.find(item => item.id === SESSION_ID)!.exercises).toEqual(expected);
   // Completion may carry loads forward, but must keep the routine's own order.
   await bench.getByRole('checkbox').nth(1).check();
-  await bench.getByTestId('workout-exercise-toggle').click();
   await bench.getByRole('checkbox').nth(2).check();
   await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
   await confirmWorkoutFinish(page);

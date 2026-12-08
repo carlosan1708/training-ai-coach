@@ -8,6 +8,7 @@ const ROUTINE_ID = 'exercise-addition-plan';
 const SESSION_ID = 'exercise-addition-active';
 const SESSION_PATH = `/routines/${ROUTINE_ID}/session/${SESSION_ID}`;
 const LIBRARY_EXERCISE = 'Dumbbell Lateral Raise';
+const LIBRARY_URL = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/dist/exercises.json';
 
 async function openSession(page: Page, status: 'active' | 'completed' = 'active') {
   const cloudRequests: string[] = [];
@@ -15,7 +16,7 @@ async function openSession(page: Page, status: 'active' | 'completed' = 'active'
     cloudRequests.push(route.request().url());
     return route.abort('blockedbyclient');
   });
-  await page.route('https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/dist/exercises.json', route => route.fulfill({
+  await page.route(LIBRARY_URL, route => route.fulfill({
     json: [{ id: 'Synthetic_Lateral_Raise', name: LIBRARY_EXERCISE, primaryMuscles: ['shoulders'],
       secondaryMuscles: [], equipment: 'dumbbell', instructions: ['Raise the weights with control.'], images: [] }],
   }));
@@ -83,7 +84,7 @@ function expectPastUnchanged(after: DemoDb, before: DemoDb) {
 async function configureAddition(page: Page, name: string, library = false, sets = 1) {
   await revealTrainingOptions(page);
   await page.getByRole('button', { name: 'Add exercise', exact: true }).click();
-  if (library) await page.getByRole('button', { name: new RegExp(LIBRARY_EXERCISE) }).click();
+  if (library) await page.getByRole('option', { name: new RegExp(LIBRARY_EXERCISE) }).click();
   else await page.getByRole('button', { name: 'Add custom exercise', exact: true }).click();
   const config = page.getByRole('dialog');
   if (!library) {
@@ -448,13 +449,36 @@ test('an exercise added in the workout editor is temporary until explicitly save
 test('Spanish addition scope and later-save confirmation fit a narrow mobile screen', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   const cloudRequests = await openSession(page);
+  const catalog = Array.from({ length: 12 }, (_, index) => ({
+    id: `Synthetic_Row_${index + 1}`, name: `Remo sentado con polea ${index + 1}`,
+    primaryMuscles: ['lats'], secondaryMuscles: [], equipment: 'cable', instructions: [], images: [],
+  }));
+  await page.route(LIBRARY_URL, route => route.fulfill({ json: catalog }));
   await page.getByRole('button', { name: 'Language', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Español', exact: true }).click();
   const before = await readDb(page);
   await revealTrainingOptions(page);
   await page.getByRole('button', { name: 'Añadir ejercicio', exact: true }).click();
-  await revealTrainingOptions(page);
-  await page.getByRole('button', { name: 'Añadir ejercicio personalizado', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Añadir ejercicio' });
+  const search = picker.getByRole('combobox', { name: 'Buscar ejercicio' });
+  const list = picker.getByRole('listbox');
+  const custom = picker.getByRole('button', { name: 'Añadir ejercicio personalizado', exact: true });
+  await expect(list.getByRole('option')).toHaveCount(catalog.length);
+  await search.focus();
+  await expect(picker.getByText(catalog[0].name, { exact: true })).toHaveCount(1);
+  await page.screenshot({ path: test.info().outputPath('spanish-exercise-picker-mobile.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 320, height: 400 });
+  await list.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  await expect(list.getByRole('option').last()).toBeInViewport();
+  await expect(search).toBeInViewport();
+  await expect(custom).toBeInViewport();
+  await search.fill('movimiento inexistente');
+  await expect(picker.getByRole('status')).toHaveText('No se encontraron ejercicios.');
+  await expect(list).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Borrar búsqueda', exact: true }).click();
+  await expect(list.getByRole('option')).toHaveCount(catalog.length);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await custom.click();
   const config = page.getByRole('dialog');
   const name = config.getByRole('combobox', { name: 'Nombre del ejercicio', exact: true });
   await name.fill('Elevación lateral nueva');

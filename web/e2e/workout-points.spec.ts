@@ -70,7 +70,6 @@ test('points follow saved exercises across the full history, changes and workout
   let sets = await openSets();
   await sets.nth(0).check();
   await expect(notice).toHaveCount(0);
-  await page.getByRole('button', { name: 'Bench Press', exact: true }).click();
   await sets.nth(1).check();
   await expect(notice).toBeVisible();
   await expect(notice).toBeHidden();

@@ -166,7 +166,8 @@ export default function ChatPage() {
               <Stack alignItems="center" sx={{ py: { xs: 1, sm: 4 }, textAlign: 'center' }}>
                 <Box sx={{ width: 66, height: 66, display: 'grid', placeItems: 'center', borderRadius: 5, bgcolor: '#eee4fc', color: 'primary.main', mb: 2.5, transform: 'rotate(-7deg)' }}><SmartToyIcon sx={{ fontSize: 30, transform: 'rotate(7deg)' }} /></Box>
                 <Typography component="h2" variant="h5">{t('redesign.chat.emptyTitle')}</Typography>
-                <Typography color="text.secondary" variant="body2" sx={{ mt: 1, maxWidth: 390, mb: 3 }}>{t('redesign.chat.emptyHint')}</Typography>
+                <Typography color="text.secondary" variant="body2" sx={{ mt: 1, maxWidth: 390 }}>{t('redesign.chat.emptyHint')}</Typography>
+                <Typography color="text.secondary" variant="caption" sx={{ mt: 1, mb: 3, maxWidth: 440 }}>{t('privacy.wellness')}</Typography>
                 <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3,1fr)' }, gap: 1.5, width: '100%', maxWidth: 620 }}>
                   {[
                     { key: 'training', icon: <FitnessCenterRoundedIcon /> },

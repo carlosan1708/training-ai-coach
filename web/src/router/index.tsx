@@ -16,6 +16,7 @@ const QaSignInPage = lazy(() => import('../pages/QaSignInPage'));
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
 const ProgressPage = lazy(() => import('../pages/ProgressPage'));
 const ProfilePage = lazy(() => import('../pages/ProfilePage'));
+const PrivacyPage = lazy(() => import('../pages/PrivacyPage'));
 const LogPage = lazy(() => import('../pages/LogPage'));
 const MealPlansPage = lazy(() => import('../pages/MealPlansPage'));
 const ChatPage = lazy(() => import('../pages/ChatPage'));
@@ -78,6 +79,8 @@ function PublicOnlyRoute() {
 export default function AppRouter() {
   return <Suspense fallback={<FullPageSpinner />}><Routes>
     <Route element={<PublicOnlyRoute />}><Route path="/" element={<SplashPage />} /></Route>
+    <Route path="/privacy" element={<PrivacyPage />} />
+    <Route path="/delete-account" element={<PrivacyPage deletion />} />
     <Route path="/invite" element={<InvitePage />} />
     <Route path="/invite/:invitationId" element={<InvitePage />} />
     <Route path="/qa/sign-in" element={<QaSignInPage />} />

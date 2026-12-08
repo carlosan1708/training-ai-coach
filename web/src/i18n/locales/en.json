@@ -303,6 +303,7 @@
   "routines": {
     "title": "Workout Routines",
     "trainingDay": "Training day",
+    "routineDays": "Routine days",
     "editDayName": "Edit day name",
     "dayName": "Day name",
     "addDay": "Add day",
@@ -341,7 +342,7 @@
     "editRoutine": "Edit routine",
     "description": "Description",
     "addExercise": "Add exercise",
-    "searchExercises": "Search 870+ exercises...",
+    "searchExercises": "Search exercises",
     "addCustom": "Add custom exercise",
     "libraryError": "Exercise library unavailable — you can still add custom exercises.",
     "customExercise": "Custom exercise",
@@ -648,7 +649,7 @@
     "yes": "Yes",
     "no": "No",
     "duration": "How long was it? (minutes)",
-    "maxDuration": "Max {{count}} min",
+    "durationRange": "0–{{count}} min",
     "save": "Log workout"
   },
   "workoutTime": {

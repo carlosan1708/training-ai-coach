@@ -12,6 +12,7 @@ import { useProfileStore } from '../../store/profileStore';
 import { setProfile } from '../../firebase/firestore';
 import type { UserProfile } from '../../types/user';
 import LanguageSwitcher from '../../components/layout/LanguageSwitcher';
+import PrivacyLinks from '../../components/layout/PrivacyLinks';
 import Step3Exercise from './Step3Exercise';
 import Step5Language from './Step5Language';
 
@@ -104,6 +105,7 @@ export default function OnboardingWizard() {
         <Button disabled={step === 0 || saving} startIcon={<ArrowBackRoundedIcon />} onClick={() => { setStep(previous => previous - 1); setError(''); }}>{t('onboarding.back')}</Button>
         <Button variant="contained" disabled={saving} endIcon={step === TOTAL_STEPS - 1 ? <CheckRoundedIcon /> : <ArrowForwardRoundedIcon />} onClick={step === TOTAL_STEPS - 1 ? finish : next}>{saving ? t('redesign.profile.saving') : step === TOTAL_STEPS - 1 ? t('redesign.onboarding.finish') : t('onboarding.next')}</Button>
       </Stack>
+      <Box sx={{ mt: 3 }}><PrivacyLinks /></Box>
     </Container>
   </Box>;
 }

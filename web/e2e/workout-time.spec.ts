@@ -174,6 +174,41 @@ test('Today asks about an unfinished prior-day workout and keeps its original da
   ]);
 });
 
+test('Today saves an explicit zero-minute duration and preserves recorded sets and earlier history', async ({ page }) => {
+  await enterDemo(page);
+  await page.clock.setFixedTime(new Date('2026-10-17T13:00:00Z'));
+  const draft = session();
+  draft.exercises[0].sets.push({ reps: 8, weight_kg: 45, done: false });
+  const earlier = session({ id: 'earlier-workout', date: '2026-10-15', status: 'completed', duration_min: 30 });
+  await seedSessions(page, [draft, earlier]);
+  await page.reload();
+
+  const pending = page.getByRole('region', { name: 'Unfinished workout' });
+  await pending.getByRole('radio', { name: 'No', exact: true }).check();
+  const log = pending.getByRole('button', { name: 'Log workout' });
+  const minutes = pending.getByRole('spinbutton');
+  await expect(log).toBeDisabled();
+  await minutes.fill('-1');
+  await expect(log).toBeDisabled();
+  await minutes.fill('0');
+  await expect(log).toBeEnabled();
+  await log.click();
+  await expect(pending).toHaveCount(0);
+  await page.reload();
+  await expect(pending).toHaveCount(0);
+
+  const data = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!));
+  expect(data.sessions).toEqual([
+    expect.objectContaining({ id: draft.id, date: draft.date, status: 'completed', duration_min: 0, duration_sec: 0, exercises: draft.exercises }),
+    earlier,
+  ]);
+  expect(data.logs[draft.date].exercise_log).toEqual([
+    expect.objectContaining({ workout_session_id: draft.id, sets: 1, reps: 10, weight_kg: 40 }),
+  ]);
+  await page.goto(`/workout-history?session=${draft.id}`);
+  await expect(page.getByTestId(`session-${draft.id}`).getByTestId('workout-elapsed')).toHaveText('00:00');
+});
+
 test('Yesterday can be marked fully complete from Today with a three-hour duration', async ({ page }) => {
   await enterDemo(page);
   await page.clock.setFixedTime(new Date('2026-10-17T13:00:00Z'));

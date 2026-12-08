@@ -69,11 +69,16 @@ const spanishTerms: Readonly<Record<string, string>> = {
   kettlebells: 'pesas rusas', machine: 'máquina', 'medicine ball': 'balón medicinal', other: 'otro',
   beginner: 'principiante', intermediate: 'intermedio', expert: 'avanzado',
 };
-const aliases: Readonly<Record<string, string>> = {
-  Walking_Treadmill: 'caminadora caminata en cinta caminar en cinta cinta de correr treadmill walking',
-  Running_Treadmill: 'correr en caminadora correr en cinta trotadora cinta de correr treadmill running',
-  Plank: 'plancha abdominal abdominal isométrico plank',
-  Pushups: 'flexiones lagartijas push ups',
+const aliases: Readonly<Record<string, readonly string[]>> = {
+  Walking_Treadmill: ['caminadora caminata en cinta caminar en cinta cinta de correr treadmill walking'],
+  Running_Treadmill: ['correr en caminadora correr en cinta trotadora cinta de correr treadmill running'],
+  Plank: ['plancha abdominal abdominal isométrico plank'],
+  Pushups: ['flexiones lagartijas push ups'],
+  Split_Squat_with_Dumbbells: [
+    'Bulgarian split squat', 'Bulgarian squat', 'Bulgarian squad', 'sentadilla búlgara', 'squat búlgaro',
+    'rear foot elevated split squat',
+  ],
+  'Smith_Single-Leg_Split_Squat': ['Bulgarian split squat Smith', 'Smith Bulgarian split squat'],
 };
 
 export const exerciseDisplayName = (name: string, language?: string, libraryId?: string) =>
@@ -91,8 +96,8 @@ export function suggestedExerciseDuration(name: string, category?: string): numb
   return undefined;
 }
 
-const searchableNames = (exercise: LibraryExercise) => [exercise.name, translations[exercise.id], aliases[exercise.id]]
-  .filter(Boolean).map(normalize);
+const searchableNames = (exercise: LibraryExercise) =>
+  [exercise.name, translations[exercise.id], ...(aliases[exercise.id] ?? [])].filter(Boolean).map(normalize);
 
 /** Simple ranked substring/word search for the picker UI. */
 export const searchExercises = (
