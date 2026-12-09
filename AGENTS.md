@@ -1,5 +1,9 @@
 # Training AI Coach
 
+## GitHub publication
+
+- Commit and push completed project changes to the repository on GitHub. When deploying, verify that the exact deployed commit is available on the intended remote branch.
+
 ## Validation
 
 - Run the complete local Playwright suite (`npm run test:playwright`) after the final implementation/test change and before publishing. Focused runs supplement the complete suite. Do not request separate cloud-QA approval for local Playwright.
