@@ -60,7 +60,14 @@ Con los emuladores listos, ejecutá en otra terminal desde la raíz:
 npm run local:accounts
 ```
 
-En la app, elegí **Continuar con Google** y seleccioná una de las [cuentas de desarrollo del README](../README.md#run-locally) en el diálogo del emulador. Podés entrar sin contraseña. Usá **Local Developer** para administración y **Local Athlete 1, 2 o 3** para probar el acceso normal. Completá el perfil en el primer ingreso.
+En la app, elegí **Continuar con Google** y seleccioná una cuenta de prueba en el diálogo del emulador. Podés entrar sin contraseña. Completá el perfil en el primer ingreso.
+
+| Cuenta | Correo | Acceso |
+| --- | --- | --- |
+| Local Developer | `local@example.test` | Administrador |
+| Local Athlete 1 | `athlete-1@example.test` | Usuario aprobado |
+| Local Athlete 2 | `athlete-2@example.test` | Usuario aprobado |
+| Local Athlete 3 | `athlete-3@example.test` | Usuario aprobado |
 
 Volvé a ejecutar el comando si reiniciás los emuladores con una base vacía. Si ya existen las cuentas, el comando conserva los documentos de acceso existentes y los datos de entrenamiento. Para cambiar de cuenta, cerrá sesión en la app y seleccioná otra en el diálogo.
 
