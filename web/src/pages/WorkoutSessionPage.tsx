@@ -692,6 +692,7 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const [helpOpen, setHelpOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
+  const focusAfterCompletion = useRef(false);
   const detailsId = useId();
   const statusId = `${detailsId}-status`;
   const helpTitleId = `${detailsId}-help`;
@@ -699,11 +700,20 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
   const allDone = hasCompletedExercise(ex);
   const expandedDetails = readOnly || expanded;
   const equivalentUnit: WeightUnit = unit === 'kg' ? 'lb' : 'kg';
+
+  useLayoutEffect(() => {
+    if (expanded || !focusAfterCompletion.current) return;
+    focusAfterCompletion.current = false;
+    // Focus the header after the collapsed card has taken its final position.
+    toggle.current?.focus({ preventScroll: true });
+    toggle.current?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+  }, [expanded]);
+
   const toggleSet = (index: number, checked: boolean) => {
     const completedExercise = onSetChange(index, 'done', checked);
     if (completedExercise) {
+      focusAfterCompletion.current = true;
       setExpanded(false);
-      toggle.current?.focus({ preventScroll: true });
     }
   };
 

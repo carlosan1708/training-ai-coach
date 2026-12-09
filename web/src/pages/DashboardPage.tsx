@@ -180,16 +180,15 @@ export default function DashboardPage() {
   const dateLabel = new Intl.DateTimeFormat(locale, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(today + 'T12:00:00'));
   const routinePath = (routine: Routine, dayId?: string) => '/routines/' + encodeURIComponent(routine.id)
     + (dayId ? '?day=' + encodeURIComponent(dayId) : '');
-  const workoutChoices = [nextRoutine, ...activity.routines.filter(routine => routine.id !== nextRoutine?.id)]
-    .flatMap<{ routine: Routine; day?: RoutineDay; key: string }>(routine => {
-      if (!routine) return [];
-      if (routine.days?.length) return routine.days.filter(day => day.exercises.length)
-        .map(day => ({ routine, day, key: `${routine.id}/${day.id}` }));
-      return routine.exercises.length ? [{ routine, day: undefined, key: `${routine.id}/` }] : [];
-    });
+  const choiceRoutine = activity.routines.length === 1 || nextRoutine?.id === profile?.preferred_routine_id
+    ? nextRoutine : undefined;
+  const workoutChoices = !choiceRoutine ? [] : choiceRoutine.days?.length
+    ? choiceRoutine.days.filter(day => day.exercises.length)
+      .map(day => ({ routine: choiceRoutine, day, key: `${choiceRoutine.id}/${day.id}` }))
+    : choiceRoutine.exercises.length ? [{ routine: choiceRoutine, day: undefined, key: `${choiceRoutine.id}/` }] : [];
   const chooseDay = () => {
-    setChosenWorkoutKey(workoutChoices.find(choice => choice.routine.id === nextRoutine?.id
-      && choice.day?.id === todayWorkout?.day?.id)?.key ?? workoutChoices[0]?.key ?? '');
+    setChosenWorkoutKey(workoutChoices.find(choice => choice.day?.id === todayWorkout?.day?.id)?.key
+      ?? workoutChoices[0]?.key ?? '');
     setStartError(false);
     setChooseDayOpen(true);
   };
@@ -205,35 +204,36 @@ export default function DashboardPage() {
     catch { setStartError(true); }
     finally { startLock.current = false; setStarting(false); }
   };
+  const viewRoutine = !!scheduled.length && !pending.length;
+  const canQuickStart = todayWorkout?.day ? !!todayWorkout.day.exercises.length
+    : !nextRoutine?.days?.length && !!nextRoutine?.exercises.length;
   const openTraining = () => {
     if (active) { navigate('/routines/' + active.routine_id + '/session/' + active.id); return; }
-    if (!nextRoutine || !workoutChoices.length) { navigate('/routines'); return; }
-    if (scheduled.length && !pending.length) { navigate(routinePath(nextRoutine, todayWorkout?.day?.id)); return; }
-    if ((!todayWorkout && nextRoutine.days?.length) || !workoutChoices.some(choice => choice.routine.id === nextRoutine.id)) { chooseDay(); return; }
-    void quickStart(nextRoutine, todayWorkout?.day);
+    if (nextRoutine && viewRoutine) { navigate(routinePath(nextRoutine, todayWorkout?.day?.id)); return; }
+    if (nextRoutine && canQuickStart) { void quickStart(nextRoutine, todayWorkout?.day); return; }
+    if (workoutChoices.length) { chooseDay(); return; }
+    navigate('/routines');
   };
   const chosenWorkout = workoutChoices.find(choice => choice.key === chosenWorkoutKey);
   const chosenDay = chosenWorkout?.day;
   const displacedDay = pending[0]?.day;
-  const swap = nextRoutine && chosenWorkout?.routine.id === nextRoutine.id && chosenDay
+  const swap = chosenWorkout && chosenDay
     && !scheduled.some(workout => workout.day?.id === chosenDay.id)
     && !drafts.some(session => (session.date === today || !isDateKey(session.date)) && workoutMatchesSession(chosenWorkout, session))
-    ? buildWorkoutDaySwap(nextRoutine, today, chosenDay.id, displacedDay?.id) : undefined;
+    ? buildWorkoutDaySwap(chosenWorkout.routine, today, chosenDay.id, displacedDay?.id) : undefined;
   const confirmDay = async (updateSchedule: boolean) => {
     if (!uid || !chosenWorkout || startLock.current) return;
     startLock.current = true; setStarting(true); setStartError(false);
     try {
       await beginWorkout(chosenWorkout.routine, chosenDay, {
-        oneOff: chosenWorkout.routine.id !== nextRoutine?.id,
         swap: updateSchedule && swap?.fromDate ? { displacedDayId: displacedDay?.id } : undefined,
       });
       setChooseDayOpen(false);
     } catch { setStartError(true); }
     finally { startLock.current = false; setStarting(false); }
   };
-  const actionKey = active ? 'redesign.today.resumeWorkout' : !workoutChoices.length ? 'schedule.chooseRoutine'
-    : scheduled.length && !pending.length ? 'schedule.viewRoutine'
-    : !todayWorkout && nextRoutine?.days?.length ? 'schedule.chooseDay' : 'dashboard.startWorkout';
+  const actionKey = active ? 'redesign.today.resumeWorkout' : viewRoutine ? 'schedule.viewRoutine'
+    : canQuickStart ? 'dashboard.startWorkout' : workoutChoices.length ? 'schedule.chooseDay' : 'schedule.chooseRoutine';
 
   return <Container maxWidth="sm" sx={{ py: { xs: 3, md: 4 }, px: { xs: 2, sm: 3 } }}>
     <Stack spacing={3}>

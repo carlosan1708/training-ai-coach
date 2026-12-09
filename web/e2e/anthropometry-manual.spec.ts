@@ -109,6 +109,7 @@ test('progress shows concise facts and keeps the full report accessible on mobil
   await expect(points.nth(3)).toContainText('3 completed workouts in the last 90 days');
   await expect(overview.getByTestId('assistant-markdown')).toHaveCount(0);
   await overview.getByRole('button', { name: 'View full report' }).click();
+  await expect(overview.locator('.MuiCollapse-root')).toHaveClass(/\bMuiCollapse-entered\b/);
   await expect(overview.getByTestId('assistant-markdown').getByRole('heading')).toHaveCount(sections.length);
   expect(await overview.getByTestId('assistant-markdown').evaluate(element => getComputedStyle(element).maxHeight)).toBe('none');
   await overview.getByRole('heading', { name: sections.at(-1), exact: true }).scrollIntoViewIfNeeded();

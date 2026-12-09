@@ -186,6 +186,34 @@ test('an exercise only collapses after its last pending set, including added set
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
 
+test('tapping the final set keeps the collapsed exercise in view below the rest timer', async ({ page }) => {
+  await openSession(page, 'active', 'metric', false);
+  await page.evaluate(() => {
+    const db = JSON.parse(localStorage.getItem('tac_demo_db')!);
+    const exercises = db.sessions[0].exercises as WorkoutSession['exercises'];
+    exercises[0].sets[1].done = true;
+    const laterExercise = exercises[1];
+    exercises.push(...Array.from({ length: 10 }, (_, index) => ({ ...laterExercise, name: `Exercise ${index + 3}` })));
+    localStorage.setItem('tac_demo_db', JSON.stringify(db));
+    localStorage.setItem('tac_rest_timer_enabled', 'true');
+  });
+  await page.reload();
+
+  const bench = page.getByRole('region', { name: 'Bench Press', exact: true });
+  const toggle = bench.getByTestId('workout-exercise-toggle');
+  await toggle.tap();
+  await bench.getByText('Complete set', { exact: true }).tap();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toBeInViewport({ ratio: 1 });
+  const timer = page.getByTestId('rest-timer');
+  await expect.poll(async () => {
+    const header = (await toggle.boundingBox())!;
+    const rest = (await timer.boundingBox())!;
+    return header.y - rest.y - rest.height;
+  }).toBeGreaterThanOrEqual(0);
+});
+
 test('recording takes priority over secondary options and finishing on mobile', async ({ page }) => {
   await openSession(page);
   const before = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!));

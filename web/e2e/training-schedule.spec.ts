@@ -172,20 +172,56 @@ test('changing today to Friday swaps dated assignments and starts directly witho
   expect(resumed.filter(session => session.status === 'completed')).toEqual(before.sessions);
 });
 
-test('choosing another routine for today leaves the existing schedule and completed workouts intact', async ({ page }) => {
+test('Today only offers days from the preferred routine and keeps history intact when starting one', async ({ page }) => {
   await seedSchedule(page);
   const getDb = () => page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb);
   const before = await getDb();
   await page.getByRole('button', { name: 'Choose another workout', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Choose another workout', exact: true });
-  await dialog.getByRole('radio', { name: new RegExp('^' + 'Newest unused plan') }).check();
+  await expect(dialog.getByRole('radio')).toHaveCount(2);
+  await expect(dialog.getByRole('radio', { name: /^Sunday strength/, checked: true })).toBeVisible();
+  await dialog.getByRole('radio', { name: /^Friday strength/ }).check();
   await dialog.getByRole('button', { name: 'Do this workout today' }).click();
-  await expect(page).toHaveURL(/\/routines\/newer-plan\/session\//);
+  await expect(page).toHaveURL(new RegExp(`/routines/${PREFERRED_ID}/session/`));
   const after = await getDb();
   expect(after.routines).toEqual(before.routines);
   expect(after.sessions.filter(session => session.status === 'completed')).toEqual(before.sessions);
   expect(after.logs).toEqual(before.logs);
-  expect(after.sessions.find(session => session.status === 'active')).toMatchObject({ routine_id: 'newer-plan', date: SUNDAY, one_off: true });
+  expect(after.sessions.find(session => session.status === 'active')).toMatchObject({
+    routine_id: PREFERRED_ID, day_id: 'friday-strength', date: SUNDAY,
+  });
+});
+
+test('Today offers the only routine without requiring a preference', async ({ page }) => {
+  await seedSchedule(page);
+  await page.evaluate(() => {
+    const db = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
+    db.profile.preferred_routine_id = null;
+    db.routines = [db.routines[1]];
+    localStorage.setItem('tac_demo_db', JSON.stringify(db));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Choose another workout', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Choose another workout', exact: true });
+  await expect(dialog.getByRole('radio')).toHaveCount(2);
+  await expect(dialog.getByRole('radio', { name: /^Friday strength/ })).toBeVisible();
+  await expect(dialog.getByRole('radio', { name: /^Sunday strength/, checked: true })).toBeVisible();
+});
+
+test('Today keeps scheduled quick start and hides alternate choices when multiple routines have no preference', async ({ page }) => {
+  await seedSchedule(page);
+  await page.evaluate(() => {
+    const db = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
+    db.profile.preferred_routine_id = null;
+    db.sessions = [];
+    localStorage.setItem('tac_demo_db', JSON.stringify(db));
+  });
+  await page.reload();
+  const start = page.getByRole('button', { name: 'Start Workout', exact: true });
+  await expect(start).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Choose another workout', exact: true })).toHaveCount(0);
+  await start.click();
+  await expect(page).toHaveURL(/\/routines\/newer-plan\/session\//);
 });
 
 test('a matching Sunday completion fulfills the scheduled workout', async ({ page }) => {

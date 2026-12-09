@@ -23,6 +23,7 @@ test('the signed-in profile links to the public pages in Spanish', async ({ page
   const privacyLinks = page.getByRole('navigation', { name: 'Privacy and account' });
   await expect(privacyLinks.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/privacy');
   await privacyLinks.getByRole('link', { name: 'Delete account and data' }).click();
+  await expect(page.getByRole('heading', { name: 'Delete account and data', level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Language', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Español' }).click();
   await expect(page.getByRole('heading', { name: 'Eliminar cuenta y datos', level: 1 })).toBeVisible();
