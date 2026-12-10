@@ -1,23 +1,31 @@
-# Training AI Coach
+<h1 align="center">Training AI Coach</h1>
 
-Plan your training week, log the weight and reps you actually lift, and see how your workouts and body measurements change over time. An optional AI coach uses your training history and goals to help you plan your next session.
+<p align="center">
+  A workout log, routine planner, and AI coach that share the same training history.
+</p>
 
-[Try the browser demo](https://ai-training-coach-6880b.web.app/) · [Run locally](#run-locally) · [Developer guides](#developer-guides)
+<p align="center">
+  <a href="https://ai-training-coach-6880b.web.app/"><strong>Try the interactive demo →</strong></a>
+  · <a href="#run-locally">Run locally</a>
+  · <a href="#developer-guides">Developer guides</a>
+</p>
 
-![Mobile demo showing Today, two sets being logged, and the saved workout in history](docs/demo/workout-overview.gif)
+<p align="center">
+  <a href="https://ai-training-coach-6880b.web.app/">
+    <img src="docs/demo/workout-overview.gif" width="1080" alt="Training AI Coach demo. Open a planned workout, save two sets of bench press, and review workout history and measurement trends.">
+  </a>
+</p>
 
-On the landing page, select **Try the demo**. It runs with sample data and simulated AI replies in your browser, with no account required. Personal accounts require approval. The app is available in English and Spanish.
+<p align="center">
+  <sub>Try the demo without an account. It uses sample workouts and simulated AI replies. Available in English and Spanish.</sub>
+</p>
 
-## What you can do
+## Plan, train, and review
 
-| Area | Features |
-| --- | --- |
-| **Today** | Start or resume a scheduled workout, review your week, and log meals and daily check-ins. |
-| **Train** | Build or generate routines, schedule training days, and log sets with weights, reps and an optional rest timer. |
-| **Progress** | Review completed workouts and exercise progress, chart body measurements, and import PDF or image reports. |
-| **Coach** | Ask about training, nutrition and progress. Review and remove goals or preferences saved in coach memory. |
-
-Routine edits preserve completed workouts and exercise history. Active workouts can be resumed with their recorded sets after you edit the routine.
+- **Plan a training week.** Build a routine or generate one with AI, then assign its days to your weekly schedule.
+- **Log what you lift.** Record weights and reps as you go, use the rest timer, and resume a workout with its completed sets intact.
+- **See your progress.** Compare reps by set, revisit past sessions after changing a routine, and chart measurements you enter or import from reports.
+- **Ask the coach.** Get help adjusting your next session or reviewing nutrition and progress. You can review and remove what the coach remembers.
 
 ## Run locally
 
