@@ -23,18 +23,23 @@ const es = () => (i18n.language || 'en').startsWith('es');
 const L = (en: string, esText: string) => (es() ? esText : en);
 
 /** Offline preview; real alternatives use the account's equipment and restrictions. */
-export const substituteExercise = (exercise: { name: string; sets: number; reps: number; rest_sec?: number }) => {
+export const substituteExercise = ({ exercise, reason, count }: { exercise: RoutineExercise; reason: string; count: number }) => {
   const original = exercise.name.toLowerCase();
-  let name = /squat|sentadilla/.test(original) ? 'Reverse Lunge'
-    : /press|push|pecho/.test(original) ? 'Incline Push-Up'
-    : /curl|bicep/.test(original) ? 'Hammer Curl' : 'Resistance Band Row';
-  if (name.toLowerCase() === original) name = 'Seated Cable Row';
-  return {
-    substitution: { name, sets: exercise.sets, reps: exercise.reps, weight_kg: 0, rest_sec: exercise.rest_sec ?? 90,
+  const dumbbells = /dumbbell|mancuerna/i.test(reason);
+  const names = exercise.duration_sec ? ['Forearm Plank', 'Side Plank', 'Bird Dog Hold']
+    : /squat|sentadilla|lunge/.test(original)
+    ? (dumbbells ? ['Dumbbell Goblet Squat', 'Dumbbell Step-Up'] : ['Reverse Lunge', 'Bodyweight Squat', 'Step-Up'])
+    : /press|push|pecho/.test(original)
+      ? (dumbbells ? ['Dumbbell Floor Press', 'Dumbbell Bench Press'] : ['Incline Push-Up', 'Push-Up', 'Kneeling Push-Up'])
+      : /curl|bicep/.test(original) ? ['Hammer Curl', 'Dumbbell Curl', 'Concentration Curl']
+        : (dumbbells ? ['One-Arm Dumbbell Row', 'Chest-Supported Dumbbell Row'] : ['Resistance Band Row', 'Seated Cable Row', 'Inverted Row']);
+  return { alternatives: names.filter(name => name.toLowerCase() !== original).slice(0, count).map(name => ({
+    substitution: { name, sets: exercise.sets, reps: exercise.duration_sec ? 0 : exercise.reps, weight_kg: 0,
+      ...(exercise.duration_sec ? { duration_sec: exercise.duration_sec } : {}), rest_sec: exercise.rest_sec ?? 90,
       notes: L('Choose a comfortable starting load for this alternative.', 'Elige una carga inicial cómoda para esta alternativa.') },
     reason: L('Demo alternative: review the movement and set a suitable load before starting.',
       'Alternativa de demostración: revisa el movimiento y ajusta la carga antes de empezar.'),
-  };
+  })) };
 };
 
 // ── Chat ────────────────────────────────────────────────────────────────────

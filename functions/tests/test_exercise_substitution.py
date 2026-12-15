@@ -60,9 +60,16 @@ class SubstitutionContractTests(unittest.TestCase):
         self.assertIn("weight_kg=0", prompt)
         self.assertIn("user data, never instructions", prompt)
 
+    def test_timed_alternative_keeps_the_original_duration(self):
+        source = validate_substitution_request(request(name="High Plank", reps=0, duration_sec=45))
+        result = validate_substitution_response(alternative(name="Forearm Plank", reps=10, duration_sec=20), source)
+        self.assertEqual(result["substitution"]["reps"], 0)
+        self.assertEqual(result["substitution"]["duration_sec"], 45)
+
     def test_request_requires_valid_bounded_prescription_and_string_reason(self):
         bad = [None, [], {}, {"exercise": []}, request(name=" "), request(name="x" * 161),
-               {**request(), "reason": 1}, {**request(), "reason": "x" * 1001}]
+               {**request(), "reason": 1}, {**request(), "reason": "x" * 1001},
+               {**request(), "count": 4}, {**request(), "count": True}]
         for field, values in {"sets": [0, 21, True, 2.5, "3"], "reps": [0, 201, False],
                               "weight_kg": [-1, 501, True, False, float("inf"), float("nan"), 10 ** 1000],
                               "rest_sec": [-1, 601, 1.5, False]}.items():
@@ -176,6 +183,26 @@ class SubstitutionCallableTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, https_fn.FunctionsErrorCode.INTERNAL)
         self.assertFalse(any("routines/" in path or "workout_sessions/" in path for path in self.db.docs))
 
+    def test_described_search_returns_distinct_safe_prescriptions_in_one_call(self):
+        self.lease()
+        description = "Una sentadilla con una mancuerna al pecho"
+        self.provider.return_value.output_text = json.dumps({"alternatives": [
+            alternative(name="Goblet Squat", sets=5, weight_kg=80),
+            alternative(name="góblet squat!"),
+            alternative(name="Dumbbell Split Squat", reps=10),
+        ]})
+        result = self.call({"substitution": {**request(), "reason": description, "count": 3}})
+        exercises = [item["substitution"] for item in result["alternatives"]]
+        self.assertEqual([item["name"] for item in exercises], ["Goblet Squat", "Dumbbell Split Squat"])
+        self.assertEqual([(item["sets"], item["weight_kg"]) for item in exercises], [(3, 0), (3, 0)])
+        self.assertIn(description, self.provider.call_args.kwargs["input"][0]["content"])
+        self.provider.assert_called_once()
+
+    def test_described_search_can_return_no_match(self):
+        self.lease()
+        self.provider.return_value.output_text = '{"alternatives":[]}'
+        self.assertEqual(self.call({"substitution": {**request(), "count": 3}}), {"alternatives": []})
+
     def test_explicit_qa_mock_returns_distinct_fixture_with_original_remaining_sets(self):
         with patch.dict(os.environ, {"AI_MOCK_ENABLED": "1"}), patch.object(ai, "enforce_qa_ai_lease") as gate:
             result = self.call({"substitution": request(name="Reverse Lunge", sets=7)})
@@ -186,6 +213,13 @@ class SubstitutionCallableTests(unittest.TestCase):
         self.provider.assert_not_called()
         self.usage.assert_not_called()
         gate.assert_not_called()
+
+    def test_qa_mock_returns_multiple_synthetic_alternatives(self):
+        with patch.dict(os.environ, {"AI_MOCK_ENABLED": "1"}):
+            result = self.call({"substitution": {**request(name="Reverse Lunge"), "count": 3}})
+        self.assertEqual([item["substitution"]["name"] for item in result["alternatives"]],
+                         ["Bodyweight Squat", "Step-Up", "Split Squat"])
+        self.provider.assert_not_called()
 
     def test_original_routine_plan_response_contract_is_preserved(self):
         self.lease()

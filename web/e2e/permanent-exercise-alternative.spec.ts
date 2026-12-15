@@ -124,7 +124,7 @@ async function preview(page: Page, spanish = false) {
   }).click();
   const dialog = page.getByRole('dialog', { name: spanish ? 'Alternativas de ejercicio' : 'Exercise alternatives', exact: true });
   await dialog.getByRole('button', { name: spanish ? 'Sugerir alternativa' : 'Suggest alternative', exact: true }).click();
-  await expect(dialog.getByRole('heading', { name: ALT, exact: true })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: spanish ? 'Empuje inclinado' : ALT, exact: true })).toBeVisible();
   return dialog;
 }
 

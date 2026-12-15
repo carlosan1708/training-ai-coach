@@ -17,10 +17,12 @@ import {
   useAutocomplete,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import AutoFixHighRoundedIcon from '@mui/icons-material/AutoFixHighRounded';
 import CloseIcon from '@mui/icons-material/Close';
 import SearchIcon from '@mui/icons-material/Search';
 import ExerciseGif from '../ExerciseGif';
 import ExerciseConfigDialog from './ExerciseConfigDialog';
+import ExerciseSubstitutionDialog from '../workouts/ExerciseSubstitutionDialog';
 import {
   loadExerciseLibrary,
   exerciseDisplayName,
@@ -44,6 +46,7 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing, 
   const { t } = useTranslation();
   const titleId = useId();
   const [search, setSearch] = useState('');
+  const [showAi, setShowAi] = useState(false);
   const [configuring, setConfiguring] = useState<RoutineExercise | null>(null);
   const [isCustom, setIsCustom] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -90,7 +93,7 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing, 
 
   return (
     <>
-      <Dialog open={open && !configuring} onClose={onClose} aria-labelledby={titleId} fullWidth maxWidth="xs"
+      <Dialog open={open && !configuring && !showAi} onClose={onClose} aria-labelledby={titleId} fullWidth maxWidth="xs"
         slotProps={{ paper: { sx: {
           m: { xs: 1.5, sm: 4 }, width: { xs: 'calc(100% - 24px)', sm: '100%' },
           height: 600, maxHeight: { xs: 'calc(100dvh - 24px)', sm: 'calc(100dvh - 64px)' },
@@ -103,6 +106,12 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing, 
             <CloseIcon fontSize="small" />
           </IconButton>
         </Stack>
+        {replacing && <Box sx={{ px: 2, pb: 1.5 }}>
+          <Button fullWidth variant="contained" startIcon={<AutoFixHighRoundedIcon />} onClick={() => setShowAi(true)}
+            sx={{ minHeight: 48 }}>
+            {t('workoutTools.substitute')}
+          </Button>
+        </Box>}
         <ExerciseLibrarySearch search={search} onSearch={setSearch} onSelect={pickLibrary} onClose={onClose} />
         <DialogActions sx={{ px: 2, py: 1.5, borderTop: 1, borderColor: 'divider' }}>
           <Button fullWidth variant="outlined" startIcon={<AddIcon />} onClick={pickCustom} sx={{ px: 1, lineHeight: 1.4 }}>
@@ -111,6 +120,12 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing, 
         </DialogActions>
       </Dialog>
 
+      {showAi && replacing && <ExerciseSubstitutionDialog exercise={replacing} fromPicker
+        onClose={() => setShowAi(false)} onApply={async exercise => {
+          setIsCustom(false);
+          setConfiguring(exercise);
+          setShowAi(false);
+        }} />}
       <ExerciseConfigDialog
         open={!!configuring}
         initial={configuring}

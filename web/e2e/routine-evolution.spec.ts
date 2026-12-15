@@ -159,6 +159,55 @@ async function expectHistoryUnchanged(page: Page, before: DemoDb) {
   expect(after.logs).toEqual(before.logs);
 }
 
+test('substitution on a narrow screen finds similar exercises and refines them by description', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 660 });
+  const draft: WorkoutSession = { ...session('draft', '2026-10-18'), status: 'active' };
+  draft.exercises[0].sets[1].done = false;
+  await seed(page, undefined, [session('latest', '2026-10-16'), draft]);
+  const before = await stored(page);
+  await exerciseCard(page, ORIGINAL).getByRole('button', { name: `Replace ${ORIGINAL}`, exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Replace exercise' });
+  await picker.getByRole('combobox').fill('my catalog search');
+  const openAi = () => picker.getByRole('button', { name: 'Find an alternative with AI', exact: true }).click();
+  await openAi();
+  const dialog = page.getByRole('dialog', { name: 'Exercise alternatives' });
+  await dialog.getByRole('button', { name: 'Back to exercise library', exact: true }).click();
+  await expect(picker.getByRole('combobox')).toHaveValue('my catalog search');
+  await openAi();
+
+  const description = dialog.getByRole('textbox', { name: 'What would you like to change?' });
+  const suggest = dialog.getByRole('button', { name: 'Suggest alternative', exact: true });
+  const review = dialog.getByRole('button', { name: 'Review exercise', exact: true });
+  await expect(review).toHaveCount(0);
+  await suggest.click();
+  await expect(dialog.getByRole('radio')).toHaveCount(3);
+  await expect(dialog.getByRole('heading', { name: 'Incline Push-Up', exact: true })).toBeVisible();
+  await description.fill('A press from the floor using only dumbbells');
+  await expect(review).toHaveCount(0);
+  await suggest.click();
+  await expect(dialog.getByRole('heading', { name: 'Dumbbell Floor Press', exact: true })).toBeVisible();
+  await dialog.getByRole('radio', { name: 'Dumbbell Bench Press', exact: true }).check();
+  await expect(dialog.getByRole('heading', { name: 'Dumbbell Bench Press', exact: true })).toBeVisible();
+  expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await expect(review).toBeInViewport();
+  expect(await stored(page)).toEqual(before);
+
+  await review.click();
+  const config = page.getByRole('dialog', { name: 'Dumbbell Bench Press' });
+  await expect(config.getByRole('spinbutton', { name: 'Sets', exact: true })).toHaveValue('2');
+  expect(await stored(page)).toEqual(before);
+  await config.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(exerciseCard(page, 'Dumbbell Bench Press')).toBeVisible();
+  expect((await stored(page)).routines[0].exercises[0]).toMatchObject({
+    id: EXERCISE_ID, name: 'Dumbbell Bench Press', weight_kg: 0,
+    progress_previous_exercises: [{ name: ORIGINAL }],
+  });
+  await expectHistoryUnchanged(page, before);
+  await page.getByRole('button', { name: 'View progress', exact: true }).click();
+  await selectProgressExercise(page, ORIGINAL, true);
+  await expectOriginalProgress(page);
+});
+
 test('renaming a stable exercise keeps its earlier progress and exact saved sessions and logs', async ({ page }) => {
   await seed(page);
   const before = await stored(page);

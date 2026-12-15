@@ -220,6 +220,33 @@ test('exercise suggestions require an explicit request and acceptance, preserve 
   expect(aiRequests).toEqual([]);
 });
 
+test('replace for today offers AI and keeps completed sets under the original exercise', async ({ page }) => {
+  const aiRequests = await openToolsSession(page);
+  const before = await readDb(page);
+  const bench = page.getByRole('region', { name: 'Bench Press', exact: true });
+  await bench.getByRole('button', { name: 'Replace for today', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Replace exercise' })
+    .getByRole('button', { name: 'Find an alternative with AI', exact: true }).click();
+  const alternatives = page.getByRole('dialog', { name: 'Exercise alternatives' });
+  await alternatives.getByRole('button', { name: 'Suggest alternative', exact: true }).click();
+  await alternatives.getByRole('radio', { name: 'Push-Up', exact: true }).check();
+  await alternatives.getByRole('button', { name: 'Review exercise', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Push-Up', exact: true }).getByRole('button', { name: 'Save', exact: true }).click();
+  expect(await readDb(page)).toEqual(before);
+  await page.getByRole('button', { name: 'Use this exercise today', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Push-Up', exact: true })).toBeVisible();
+
+  const after = await readDb(page);
+  const original = before.sessions.find(item => item.id === SESSION_ID)!.exercises[0];
+  const updated = after.sessions.find(item => item.id === SESSION_ID)!;
+  expect(updated.exercises[0].sets).toEqual(original.sets.filter(set => set.done));
+  expect(updated.exercises[1]).toMatchObject({ name: 'Push-Up', target_sets: 2, target_weight_kg: 0 });
+  expect(after.sessions.filter(item => item.id !== SESSION_ID)).toEqual(before.sessions.filter(item => item.id !== SESSION_ID));
+  expect(after.routines).toEqual(before.routines);
+  expect(after.logs).toEqual(before.logs);
+  expect(aiRequests).toEqual([]);
+});
+
 test('completed workouts expose neither a rest timer nor exercise substitution', async ({ page }) => {
   const aiRequests = await openToolsSession(page, 'completed');
   const before = await readDb(page);

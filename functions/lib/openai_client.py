@@ -186,23 +186,31 @@ def _mock_response(inputs):
     if "Design ONE workout" in text:
         return json.dumps({"name": "Synthetic QA workout", "description": "Synthetic QA fixture.",
                            "exercises": [{"name": "Bodyweight Squat", "sets": 2, "reps": 8, "weight_kg": 0, "rest_sec": 30}]})
-    if "Suggest ONE exercise substitution" in text:
-        from lib.exercise_substitution import validate_substitution_request, validate_substitution_response
+    if text.startswith(("Suggest ONE exercise substitution", "Suggest up to 2 distinct exercise substitutions",
+                        "Suggest up to 3 distinct exercise substitutions")):
+        from lib.exercise_substitution import validate_substitution_request, validate_substitution_candidate
         try:
             request, _ = json.JSONDecoder().raw_decode(text.split("Original exercise and requested reason:", 1)[1].lstrip())
             request = validate_substitution_request(request)
             source = request["exercise"]
-            for name in ("Reverse Lunge", "Bodyweight Squat"):
+            alternatives = []
+            names = ("Reverse Lunge", "Bodyweight Squat", "Step-Up", "Split Squat")
+            for name in names:
                 try:
-                    fixture = validate_substitution_response({
+                    fixture = validate_substitution_candidate({
                         "substitution": {"name": name, "sets": source["sets"], "reps": source["reps"],
                                          "weight_kg": 0, "rest_sec": source["rest_sec"],
                                          "notes": "Synthetic QA fixture; choose a comfortable starting load."},
                         "reason": "Synthetic QA exercise alternative; no real coaching assessment was performed.",
-                    }, request)
-                    return json.dumps(fixture)
+                    }, source)
                 except ValueError:
-                    continue  # Use the second fixture when the first is the original exercise.
+                    continue
+                alternatives.append(fixture)
+                if len(alternatives) == request["count"]:
+                    break
+            if request["count"] > 1:
+                return json.dumps({"alternatives": alternatives})
+            return json.dumps(alternatives[0] if alternatives else {"substitution": None})
         except (ValueError, IndexError, TypeError):
             pass
         return json.dumps({"substitution": None})

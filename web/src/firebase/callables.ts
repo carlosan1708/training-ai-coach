@@ -9,7 +9,7 @@ import { isDemoMode, demoDelay } from '../demo';
 import { withDemoDbLock } from '../demo/db';
 import * as demoAi from '../demo/ai';
 import type { ExerciseLogEntry, BodyCompositionReport, MealAnalysis } from '../types/log';
-import type { GeneratedRoutine, LoadConvention, RoutineExercise, SessionPlan, TrainingPlanMeasurement, TrainingPlanMeasurementSource, TrainingPlanPreferences } from '../types/routine';
+import type { GeneratedRoutine, RoutineExercise, SessionPlan, TrainingPlanMeasurement, TrainingPlanMeasurementSource, TrainingPlanPreferences } from '../types/routine';
 import type { WeeklyReport } from '../types/report';
 import type { ChatMemoryStatus } from '../types/coachMemory';
 
@@ -63,10 +63,15 @@ export const planWorkoutSessionFn = call<PlanSessionRequest, { plan: SessionPlan
   ({ routine, recentSessions }) => demoAi.planWorkoutSession(routine, recentSessions)
 );
 
+export interface ExerciseAlternative {
+  substitution: RoutineExercise;
+  reason: string;
+}
+
 export const substituteExerciseFn = call<
-  { substitution: { exercise: LoadConvention & { name: string; sets: number; reps: number; weight_kg?: number; rest_sec?: number }; reason: string } },
-  { substitution: RoutineExercise; reason: string }
->('plan_workout_session', ({ substitution }) => demoAi.substituteExercise(substitution.exercise));
+  { substitution: { exercise: RoutineExercise; reason: string; count: number } },
+  { alternatives: ExerciseAlternative[] } | ExerciseAlternative
+>('plan_workout_session', ({ substitution }) => demoAi.substituteExercise(substitution));
 
 export const generateWeeklyReportFn = call<Record<string, never>, { report: WeeklyReport }>(
   'generate_weekly_report',

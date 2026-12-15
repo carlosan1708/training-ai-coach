@@ -489,8 +489,8 @@ def generate_routine(req: https_fn.CallableRequest) -> dict:
 def plan_workout_session(req: https_fn.CallableRequest) -> dict:
     """
     Given a routine and its recent session history, returns AI-adjusted
-    targets (weight / reps / sets) for today's session, or one explicitly
-    requested exercise alternative through the same guarded AI provider.
+    targets (weight / reps / sets) for today's session, or explicitly
+    requested exercise alternatives through the same guarded AI provider.
     """
     set_ai_user(require_approved(req))
 

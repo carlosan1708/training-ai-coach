@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
 import ExercisePickerDialog from '../routines/ExercisePickerDialog';
+import { loadConvention } from '../../lib/loadBasis';
 import type { RoutineExercise, SessionExercise } from '../../types/routine';
 
 export default function TodayExerciseReplacementDialog({ exercise, onClose, onApply }: {
@@ -25,8 +26,10 @@ export default function TodayExerciseReplacementDialog({ exercise, onClose, onAp
 
   if (!alternative) return <ExercisePickerDialog open onClose={onClose} onAdd={picked => {
     setAlternative({ ...picked, id: crypto.randomUUID() });
-  }} replacing={{ name: exercise.name, sets: pending.length, reps: pending[0]?.reps ?? exercise.target_reps,
-    rest_sec: exercise.rest_sec }} />;
+  }} replacing={{ name: exercise.name, library_id: exercise.library_id, ...loadConvention(exercise),
+    sets: pending.length, reps: pending[0]?.reps ?? exercise.target_reps,
+    duration_sec: pending[0]?.duration_sec ?? exercise.target_duration_sec,
+    weight_kg: pending[0]?.weight_kg ?? exercise.target_weight_kg, rest_sec: exercise.rest_sec }} />;
 
   return <Dialog open onClose={saving ? undefined : onClose} fullWidth maxWidth="xs"
     aria-labelledby="replace-today-title">
