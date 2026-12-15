@@ -3,6 +3,7 @@
 from datetime import date, timedelta
 from math import isfinite
 
+from lib.exercise_focus import set_exercise_focus
 from lib.load_basis import generated_convention
 
 
@@ -132,7 +133,7 @@ def validate_generated_plan(value, preferences):
                         "weight_kg": 0 if type(weight) in (int, float) and weight == 0 else None,
                         "muscle_group": label(row.get("muscle_group"), 80), "notes": label(row.get("notes"), 500),
                         "load_basis": row.get("load_basis")}
-            exercises.append(generated_convention(exercise))
+            exercises.append(generated_convention(set_exercise_focus(exercise)))
         # Allow five minutes of warm-up and account for work, rests, and transitions.
         duration = 300 + 30 * (len(exercises) - 1) + sum(
             ex["sets"] * max(30, ex["reps"] * 3) + (ex["sets"] - 1) * ex["rest_sec"] for ex in exercises)

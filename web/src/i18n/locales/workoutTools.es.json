@@ -27,7 +27,7 @@
     "restSkipped": "Descanso omitido",
     "substitute": "Buscar alternativa con IA",
     "substitutionTitle": "Alternativas de ejercicio",
-    "substitutionHint": "Pide ejercicios similares o describe lo que buscas para afinar la búsqueda.",
+    "substitutionHint": "Sin descripción, la IA busca ejercicios para la misma zona y con un movimiento parecido.",
     "substitutionReason": "¿Qué te gustaría cambiar?",
     "substitutionPlaceholder": "Opcional. Ejemplo: un empuje desde el piso, solo con mancuernas.",
     "requestAlternatives": "Sugerir alternativa",

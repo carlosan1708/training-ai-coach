@@ -22,23 +22,68 @@ import type { ChatMemoryStatus } from '../types/coachMemory';
 const es = () => (i18n.language || 'en').startsWith('es');
 const L = (en: string, esText: string) => (es() ? esText : en);
 
+const targetsUpperChest = (value: string) =>
+  /upper chest|pecho superior|pectoral superior|incline.*(?:press|fly)|press.*inclinad/i.test(value);
+
 /** Offline preview; real alternatives use the account's equipment and restrictions. */
 export const substituteExercise = ({ exercise, reason, count }: { exercise: RoutineExercise; reason: string; count: number }) => {
   const original = exercise.name.toLowerCase();
   const dumbbells = /dumbbell|mancuerna/i.test(reason);
-  const names = exercise.duration_sec ? ['Forearm Plank', 'Side Plank', 'Bird Dog Hold']
-    : /squat|sentadilla|lunge/.test(original)
-    ? (dumbbells ? ['Dumbbell Goblet Squat', 'Dumbbell Step-Up'] : ['Reverse Lunge', 'Bodyweight Squat', 'Step-Up'])
-    : /press|push|pecho/.test(original)
-      ? (dumbbells ? ['Dumbbell Floor Press', 'Dumbbell Bench Press'] : ['Incline Push-Up', 'Push-Up', 'Kneeling Push-Up'])
-      : /curl|bicep/.test(original) ? ['Hammer Curl', 'Dumbbell Curl', 'Concentration Curl']
-        : (dumbbells ? ['One-Arm Dumbbell Row', 'Chest-Supported Dumbbell Row'] : ['Resistance Band Row', 'Seated Cable Row', 'Inverted Row']);
+  const focus = `${original} ${exercise.muscle_group ?? ''}`;
+  let muscle = '';
+  let names: string[] = [];
+  let explanation = L('Works the same primary muscle group.', 'Trabaja el mismo grupo muscular principal.');
+  if (/overhead|shoulder press|military press|press de hombros|press militar/.test(focus)) {
+    muscle = 'shoulders';
+    names = ['Dumbbell Shoulder Press', 'Seated Dumbbell Shoulder Press', 'Resistance Band Shoulder Press'];
+  } else if (targetsUpperChest(focus) || (targetsUpperChest(reason) && /bench press|chest|pecho/.test(focus))) {
+    muscle = 'upper chest';
+    if (dumbbells && /floor|piso|suelo/.test(reason.toLowerCase())) {
+      muscle = 'chest';
+      names = ['Dumbbell Floor Press'];
+      explanation = L('Keeps the chest press pattern with your equipment, with less emphasis on the upper chest.',
+        'Mantiene el empuje de pecho con tu equipo, con menos énfasis en el pectoral superior.');
+    } else {
+      names = dumbbells ? ['Incline Dumbbell Bench Press', 'Incline Dumbbell Fly']
+        : ['Incline Dumbbell Bench Press', 'Incline Machine Chest Press', 'Low-to-High Cable Fly'];
+      explanation = L('Keeps the emphasis on the upper chest.', 'Mantiene el énfasis en el pectoral superior.');
+    }
+  } else if (/decline.*press|press.*declinad|lower chest|pecho inferior/.test(focus)) {
+    muscle = 'lower chest';
+    names = ['Decline Dumbbell Bench Press', 'Decline Machine Chest Press'];
+  } else if (exercise.duration_sec && /plank|plancha|bird dog|abdom|core/.test(focus)) {
+    muscle = 'abdominals';
+    names = ['Forearm Plank', 'Side Plank', 'Bird Dog Hold'];
+  } else if (/squat|sentadilla|lunge|quadriceps/.test(focus)) {
+    muscle = 'quadriceps';
+    names = dumbbells ? ['Dumbbell Goblet Squat', 'Dumbbell Step-Up'] : ['Reverse Lunge', 'Bodyweight Squat', 'Step-Up'];
+  } else if (/leg curl|curl femoral|deadlift|hamstring/.test(focus)) {
+    muscle = 'hamstrings';
+    names = ['Dumbbell Romanian Deadlift', 'Lying Leg Curl', 'Seated Leg Curl'];
+  } else if (/hip thrust|glute|puente/.test(focus)) {
+    muscle = 'glutes';
+    names = ['Glute Bridge', 'Barbell Hip Thrust', 'Single-Leg Glute Bridge'];
+  } else if (/tricep|pushdown/.test(focus)) {
+    muscle = 'triceps';
+    names = ['Cable Pushdown', 'Lying Dumbbell Triceps Extension', 'Resistance Band Pushdown'];
+  } else if (/press|push|chest|pecho/.test(focus)) {
+    muscle = 'chest';
+    names = dumbbells ? ['Dumbbell Floor Press', 'Dumbbell Bench Press'] : ['Incline Push-Up', 'Push-Up', 'Kneeling Push-Up'];
+  } else if (/curl|bicep/.test(focus)) {
+    muscle = 'biceps';
+    names = ['Hammer Curl', 'Dumbbell Curl', 'Concentration Curl'];
+  } else if (/pull ?down|pull ?up|jalon|dominada/.test(focus)) {
+    muscle = 'back';
+    names = ['Lat Pulldown', 'Assisted Pull-Up', 'Resistance Band Pulldown'];
+  } else if (/row|remo|back|espalda/.test(focus)) {
+    muscle = 'back';
+    names = dumbbells ? ['One-Arm Dumbbell Row', 'Chest-Supported Dumbbell Row'] : ['Resistance Band Row', 'Seated Cable Row', 'Inverted Row'];
+  }
   return { alternatives: names.filter(name => name.toLowerCase() !== original).slice(0, count).map(name => ({
-    substitution: { name, sets: exercise.sets, reps: exercise.duration_sec ? 0 : exercise.reps, weight_kg: 0,
+    substitution: { name, muscle_group: muscle, sets: exercise.sets, reps: exercise.duration_sec ? 0 : exercise.reps, weight_kg: 0,
       ...(exercise.duration_sec ? { duration_sec: exercise.duration_sec } : {}), rest_sec: exercise.rest_sec ?? 90,
       notes: L('Choose a comfortable starting load for this alternative.', 'Elige una carga inicial cómoda para esta alternativa.') },
-    reason: L('Demo alternative: review the movement and set a suitable load before starting.',
-      'Alternativa de demostración: revisa el movimiento y ajusta la carga antes de empezar.'),
+    reason: explanation,
   })) };
 };
 
@@ -134,6 +179,20 @@ export const generateRoutine = (focus: string): { routine: GeneratedRoutine } =>
       rest_sec: 90,
     }));
 
+  if (targetsUpperChest(f)) {
+    return {
+      routine: {
+        name: L('Upper Chest Training', 'Entrenamiento de pectoral superior'),
+        description: L('Start with the upper-chest press and follow with complementary upper-body work.',
+          'Empieza con el press para pectoral superior y sigue con trabajo complementario de tren superior.'),
+        exercises: [
+          { name: 'Incline Dumbbell Bench Press', muscle_group: 'upper chest', sets: 3, reps: 8, weight_kg: null,
+            rest_sec: 90, load_basis: 'per_dumbbell' },
+          ...pick([LIB.row, LIB.bench, LIB.pushdown], [3, 3, 2], [10, 10, 12], [45, 50, 20]),
+        ],
+      },
+    };
+  }
   if (/(leg|lower|squat|pierna)/.test(f)) {
     return {
       routine: {

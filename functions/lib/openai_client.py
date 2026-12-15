@@ -163,6 +163,16 @@ def _messages(messages):
     return converted
 
 
+def _routine_fixture_exercise(focus):
+    from lib.exercise_focus import requested_area
+
+    return {
+        "upper chest": "Incline Dumbbell Bench Press", "lower chest": "Decline Dumbbell Bench Press",
+        "chest": "Bodyweight Push-Up", "shoulders": "Dumbbell Shoulder Press", "back": "Seated Cable Row",
+        "hamstrings": "Leg Curl", "glutes": "Glute Bridge", "biceps": "Hammer Curl", "triceps": "Cable Pushdown",
+    }.get(requested_area(focus), "Bodyweight Squat")
+
+
 def _mock_response(inputs):
     text = "\n".join(item.get("content", "") if isinstance(item.get("content"), str) else
                      "\n".join(block.get("text", "") for block in item.get("content", []) if isinstance(block, dict))
@@ -179,22 +189,39 @@ def _mock_response(inputs):
         settings = next(line.removeprefix(prefix) for line in reversed(text.splitlines()) if line.startswith(prefix))
         count = json.loads(settings)["days_per_week"]
         spanish = text.endswith("in Spanish.")
+        focus_prefix = "Optional focus and notes: "
+        focus_line = next((line.removeprefix(focus_prefix) for line in text.splitlines() if line.startswith(focus_prefix)), '[""]')
+        exercise = _routine_fixture_exercise(json.loads(focus_line)[0])
         return json.dumps({"name": "Plan de prueba" if spanish else "Synthetic training plan",
                            "days": [{"name": f"{'Día' if spanish else 'Day'} {day}",
-                                     "exercises": [{"name": "Bodyweight Squat", "sets": 2, "reps": 8, "weight_kg": 0, "rest_sec": 30}]}
+                                     "exercises": [{"name": exercise, "sets": 2, "reps": 8, "weight_kg": 0, "rest_sec": 30}]}
                                     for day in range(1, count + 1)]})
     if "Design ONE workout" in text:
+        focus = text.partition("Requested focus: ")[2].partition("\n")[0]
         return json.dumps({"name": "Synthetic QA workout", "description": "Synthetic QA fixture.",
-                           "exercises": [{"name": "Bodyweight Squat", "sets": 2, "reps": 8, "weight_kg": 0, "rest_sec": 30}]})
+                           "exercises": [{"name": _routine_fixture_exercise(focus), "sets": 2, "reps": 8,
+                                          "weight_kg": 0, "rest_sec": 30}]})
     if text.startswith(("Suggest ONE exercise substitution", "Suggest up to 2 distinct exercise substitutions",
                         "Suggest up to 3 distinct exercise substitutions")):
+        from lib.exercise_focus import exercise_focus
         from lib.exercise_substitution import validate_substitution_request, validate_substitution_candidate
         try:
             request, _ = json.JSONDecoder().raw_decode(text.split("Original exercise and requested reason:", 1)[1].lstrip())
             request = validate_substitution_request(request)
             source = request["exercise"]
             alternatives = []
-            names = ("Reverse Lunge", "Bodyweight Squat", "Step-Up", "Split Squat")
+            focus = exercise_focus(source)
+            names = {
+                "upper chest": ("Incline Dumbbell Bench Press", "Incline Machine Chest Press", "Low-to-High Cable Fly"),
+                "lower chest": ("Decline Dumbbell Bench Press", "Decline Barbell Bench Press"),
+                "chest": ("Dumbbell Bench Press", "Push-Up", "Dumbbell Floor Press"),
+                "shoulders": ("Dumbbell Shoulder Press", "Arnold Press"),
+                "back": ("Seated Cable Row", "Dumbbell Row", "Lat Pulldown"),
+                "hamstrings": ("Romanian Deadlift", "Leg Curl"),
+                "glutes": ("Hip Thrust", "Glute Bridge"),
+                "biceps": ("Hammer Curl", "Dumbbell Curl"),
+                "triceps": ("Cable Pushdown", "Triceps Extension"),
+            }.get(focus.region or focus.muscle, ("Reverse Lunge", "Bodyweight Squat", "Step-Up", "Split Squat"))
             for name in names:
                 try:
                     fixture = validate_substitution_candidate({

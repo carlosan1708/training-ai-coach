@@ -10,7 +10,7 @@ import { useTheme } from '@mui/material/styles';
 import AutoFixHighRoundedIcon from '@mui/icons-material/AutoFixHighRounded';
 import { substituteExerciseFn, type ExerciseAlternative } from '../../firebase/callables';
 import { isQaAiPaused } from '../../lib/aiErrors';
-import { exerciseDisplayName } from '../../lib/exerciseLibrary';
+import { exerciseDisplayName, exerciseTerm } from '../../lib/exerciseLibrary';
 import { formatWeight, getExerciseWeightUnit } from '../../lib/units';
 import { prepareWorkoutExerciseAddition } from '../../lib/workoutExerciseAddition';
 import { useProfileStore } from '../../store/profileStore';
@@ -146,6 +146,10 @@ export default function ExerciseSubstitutionDialog({ exercise, fromPicker = fals
           <Stack spacing={1} aria-label={t('workoutTools.suggestedExercise')}
             sx={{ border: 1, borderColor: 'divider', borderRadius: 3, p: 2, minWidth: 0 }}>
             <Typography component="h2" variant="h6" sx={{ overflowWrap: 'anywhere' }}>{displayName(suggestion.substitution)}</Typography>
+            {suggestion.substitution.muscle_group && <Typography variant="body2" color="text.secondary"
+              sx={{ textTransform: 'capitalize', overflowWrap: 'anywhere' }}>
+              {exerciseTerm(suggestion.substitution.muscle_group, i18n.resolvedLanguage)}
+            </Typography>}
             {validLoadBasis(suggestion.substitution.load_basis) && <LoadBasisGuidance exercise={suggestion.substitution} compact />}
             <Typography variant="body2">{t(suggestion.substitution.duration_sec
               ? 'workoutTools.alternativeTimedPrescription' : 'workoutTools.alternativePrescription', {

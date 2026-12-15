@@ -44,3 +44,28 @@ test('plan uses the selected goal and time and waits for approval after an exerc
   expect(after.sessions).toEqual(before.sessions);
   expect(after.logs).toEqual(before.logs);
 });
+
+test('a focused plan and its blank replacement search both keep the upper-chest emphasis on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 660 });
+  await enterDemo(page);
+  await page.goto('/routines');
+  const original = await page.evaluate(() => localStorage.getItem('tac_demo_db'));
+  await page.getByRole('button', { name: 'Generate with AI', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Focus', exact: true }).fill('Upper chest');
+  await page.getByRole('button', { name: 'Generate', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Review your training plan' });
+  const day = review.getByRole('region', { name: 'Day 1', exact: true });
+  const target = day.locator('.MuiCard-root').first();
+  await expect(target.getByText('Incline Dumbbell Bench Press', { exact: true })).toBeVisible();
+  await expect(target.getByText('upper chest', { exact: true })).toBeVisible();
+  await target.getByRole('button', { name: 'Replace Incline Dumbbell Bench Press', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Replace exercise', exact: true })
+    .getByRole('button', { name: 'Find an alternative with AI', exact: true }).click();
+  const alternatives = page.getByRole('dialog', { name: 'Exercise alternatives', exact: true });
+  await expect(alternatives.getByRole('textbox')).toHaveValue('');
+  await alternatives.getByRole('button', { name: 'Suggest alternative', exact: true }).click();
+  await expect(alternatives.getByRole('heading', { name: 'Incline Machine Chest Press', exact: true })).toBeVisible();
+  await expect(alternatives.getByRole('radio', { name: 'Low-to-High Cable Fly', exact: true })).toBeVisible();
+  await expect(alternatives.getByRole('button', { name: 'Review exercise', exact: true })).toBeInViewport();
+  expect(await page.evaluate(() => localStorage.getItem('tac_demo_db'))).toBe(original);
+});

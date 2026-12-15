@@ -331,7 +331,7 @@
     "deleteConfirm": "¿Eliminar la rutina \"{{name}}\"? Las sesiones pasadas se conservan.",
     "generateHint": "El coach de IA creará una rutina según tu perfil (objetivo, equipo, duración). Opcionalmente dile en qué enfocarse.",
     "focus": "Enfoque",
-    "focusPlaceholder": "ej. fuerza de tren superior, piernas, cuerpo completo...",
+    "focusPlaceholder": "ej. pectoral superior, piernas, cuerpo completo...",
     "notesPlaceholder": "ej. hombro sensible, hoy sin barra...",
     "generate": "Generar",
     "generating": "Generando...",

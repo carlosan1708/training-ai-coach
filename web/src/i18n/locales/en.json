@@ -331,7 +331,7 @@
     "deleteConfirm": "Delete routine \"{{name}}\"? Past sessions are kept.",
     "generateHint": "The AI coach will build a routine from your profile (goal, equipment, session length). Optionally tell it what to focus on.",
     "focus": "Focus",
-    "focusPlaceholder": "e.g. upper body strength, legs, full body...",
+    "focusPlaceholder": "e.g. upper chest, legs, full body...",
     "notesPlaceholder": "e.g. shoulder feels tender, no barbell today...",
     "generate": "Generate",
     "generating": "Generating...",

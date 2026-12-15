@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 import main
 import measurement_api
+from firebase_functions import https_fn
 from lib.training_plan import training_measurements, training_measurement_sources, validate_generated_plan, validate_plan_preferences
 from lib.openai_client import _mock_response
 
@@ -79,3 +80,32 @@ class TrainingPlanTests(unittest.TestCase):
         fixture = validate_generated_plan(json.loads(_mock_response([{"content": prompt}])), PREFERENCES)
         self.assertEqual(fixture["days"][0]["name"], "Día 1")
         self.assertEqual([call[0] for call in db.mock_calls], ["document", "document().get"])
+
+    def test_routine_and_weekly_plan_require_work_for_an_explicit_region(self):
+        profile = SimpleNamespace(exists=True, to_dict=lambda: {"response_language": "es"})
+        db = Mock()
+        db.document.return_value.get.return_value = profile
+        for weekly in (False, True):
+            wrong = {**EXERCISE, "name": "Dumbbell Shoulder Press", "muscle_group": "upper chest"}
+            right = {**EXERCISE, "name": "Incline Dumbbell Bench Press", "muscle_group": "chest"}
+            data = {"focus": "Pecho superior", **({"plan": PREFERENCES} if weekly else {})}
+            req = SimpleNamespace(auth=SimpleNamespace(uid="synthetic"), data=data)
+            def result(exercise):
+                if not weekly:
+                    return {"name": "Upper", "exercises": [exercise]}
+                return {**GENERATED, "days": [{**DAY, "exercises": [exercise]}, DAY]}
+
+            with self.subTest(weekly=weekly), patch.object(main.fs, "client", return_value=db), \
+                 patch.object(main, "require_approved", return_value="synthetic"), patch.object(main, "set_ai_user"), \
+                 patch.object(main, "make_llm"), patch.object(measurement_api, "load_measurement_entries", return_value=[]), \
+                 patch.object(main, "_invoke_llm", return_value=SimpleNamespace(content=json.dumps(result(wrong)))) as invoke:
+                with self.assertRaises(https_fn.HttpsError):
+                    inspect.unwrap(main.generate_routine)(req)
+                invoke.return_value.content = json.dumps(result(right))
+                routine = inspect.unwrap(main.generate_routine)(req)["routine"]
+                self.assertEqual(routine["exercises"][0]["muscle_group"], "upper chest")
+                prompt = invoke.call_args.args[1][0].content
+                self.assertIn("primary muscle, movement pattern", prompt)
+                fixture = json.loads(_mock_response([{"content": prompt}]))
+                movements = fixture["days"][0]["exercises"] if weekly else fixture["exercises"]
+                self.assertEqual(movements[0]["name"], "Incline Dumbbell Bench Press")

@@ -27,7 +27,7 @@
     "restSkipped": "Rest skipped",
     "substitute": "Find an alternative with AI",
     "substitutionTitle": "Exercise alternatives",
-    "substitutionHint": "Ask for similar exercises or describe what you want to narrow the search.",
+    "substitutionHint": "Leave the description blank to find exercises that work the same area with a similar movement.",
     "substitutionReason": "What would you like to change?",
     "substitutionPlaceholder": "Optional. For example, a press from the floor using only dumbbells.",
     "requestAlternatives": "Suggest alternative",

@@ -62,7 +62,8 @@ const translations: Readonly<Record<string, string>> = spanishNames;
 const legacyTranslations = new Map(Object.entries(translations).map(([id, name]) => [normalize(id), name]));
 const spanishTerms: Readonly<Record<string, string>> = {
   abdominals: 'abdominales', abductors: 'abductores', adductors: 'aductores', biceps: 'bíceps', calves: 'pantorrillas',
-  chest: 'pecho', forearms: 'antebrazos', glutes: 'glúteos', hamstrings: 'isquiotibiales', lats: 'dorsales',
+  chest: 'pecho', 'upper chest': 'pectoral superior', 'lower chest': 'pectoral inferior', back: 'espalda',
+  forearms: 'antebrazos', glutes: 'glúteos', hamstrings: 'isquiotibiales', lats: 'dorsales',
   'lower back': 'lumbares', 'middle back': 'espalda media', neck: 'cuello', quadriceps: 'cuádriceps', shoulders: 'hombros',
   traps: 'trapecios', triceps: 'tríceps', bands: 'bandas', barbell: 'barra', 'body only': 'peso corporal', cable: 'polea',
   dumbbell: 'mancuerna', 'exercise ball': 'pelota de ejercicio', 'e-z curl bar': 'barra Z', 'foam roll': 'rodillo de espuma',

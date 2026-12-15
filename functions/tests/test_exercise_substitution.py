@@ -45,7 +45,7 @@ class SubstitutionContractTests(unittest.TestCase):
         result = validate_substitution_response(value, source)
         self.assertEqual(result["substitution"], {
             "name": "Reverse Lunge", "sets": 3, "reps": 8, "weight_kg": 0,
-            "rest_sec": 90, "notes": "Control the lowering phase.",
+            "rest_sec": 90, "notes": "Control the lowering phase.", "muscle_group": "quadriceps",
         })
         self.assertEqual(validate_substitution_response(alternative(), source)["substitution"]["weight_kg"], 0)
         self.assertEqual(value["substitution"]["sets"], 5)  # The model object stays untouched.
@@ -93,6 +93,34 @@ class SubstitutionContractTests(unittest.TestCase):
         for value in bad:
             with self.subTest(value=value), self.assertRaises(ValueError):
                 validate_substitution_response(value, source)
+
+    def test_blank_search_ranks_incline_presses_ahead_of_other_upper_chest_work(self):
+        source = validate_substitution_request({
+            **request(name="Press inclinado con barra", muscle_group="chest"), "reason": "", "count": 3,
+        })
+        candidates = [alternative(name="Low-to-High Cable Fly"),
+                      alternative(name="Dumbbell Shoulder Press", muscle_group="upper chest"),
+                      alternative(name="Incline Dumbbell Bench Press")]
+        result = validate_substitution_response({"alternatives": candidates}, source)
+        self.assertEqual([(item["substitution"]["name"], item["substitution"]["muscle_group"]) for item in result["alternatives"]],
+                         [("Incline Dumbbell Bench Press", "upper chest"), ("Low-to-High Cable Fly", "upper chest")])
+        self.assertIn('"region": "upper chest"', build_substitution_prompt(source, {}))
+
+    def test_region_can_broaden_when_described_but_wrong_muscles_are_still_excluded(self):
+        source = validate_substitution_request({**request(name="Incline Barbell Bench Press"), "reason": "", "count": 3})
+        candidates = {"alternatives": [alternative(name="Dumbbell Floor Press"), alternative(name="Arnold Press"),
+                                       alternative(name="Decline Barbell Bench Press")]}
+        self.assertEqual(validate_substitution_response(candidates, source), {"alternatives": []})
+        result = validate_substitution_response(candidates, {**source, "reason": "I only have dumbbells and floor space."})
+        self.assertEqual([item["substitution"]["name"] for item in result["alternatives"]], ["Dumbbell Floor Press"])
+
+    def test_blank_search_prefers_the_same_pull_pattern(self):
+        source = validate_substitution_request({**request(name="Lat Pulldown"), "reason": "", "count": 3})
+        result = validate_substitution_response({"alternatives": [
+            alternative(name="Seated Cable Row"), alternative(name="Dumbbell Curl"), alternative(name="Assisted Pull-Up"),
+        ]}, source)
+        self.assertEqual([item["substitution"]["name"] for item in result["alternatives"]],
+                         ["Assisted Pull-Up", "Seated Cable Row"])
 
 
 class SubstitutionCallableTests(unittest.TestCase):

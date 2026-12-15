@@ -388,6 +388,8 @@ def generate_routine(req: https_fn.CallableRequest) -> dict:
     Generates a structured workout routine from the user's profile plus an
     optional focus/notes prompt. Returns a routine the client can save.
     """
+    from lib.exercise_focus import ROUTINE_FOCUS_RULES, requested_area, set_exercise_focus, validate_requested_area
+
     set_ai_user(require_approved(req))
 
     uid = req.auth.uid
@@ -396,6 +398,7 @@ def generate_routine(req: https_fn.CallableRequest) -> dict:
         raise https_fn.HttpsError(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "A valid routine request is required.")
     focus: str = (data.get("focus") or "").strip()
     notes: str = (data.get("notes") or "").strip()
+    area = requested_area(focus)
 
     db = fs.client()
     profile_snap = db.document(f"users/{uid}/profile/data").get()
@@ -434,13 +437,14 @@ def generate_routine(req: https_fn.CallableRequest) -> dict:
             "Balance recovery across the week. Use lighter days if the frequency is high. Each day must fit the time limit: "
             "allow 5 minutes for warm-up, at least max(30 seconds, 3 seconds per rep) per set, all between-set rests, and 30 seconds between exercises. "
             "Use fewer movements and sets for short sessions. Set weight_kg to null for unknown loads, 0 for bodyweight.\n"
-            + LOAD_RULES + "\nUse standard English exercise names for the library. "
+            + ROUTINE_FOCUS_RULES + "\n" + LOAD_RULES + "\nUse standard English exercise names for the library. "
             f"Write all plan and day names, descriptions and notes in {'Spanish' if language == 'es' else 'English'}."
         )
         response = _invoke_llm(make_llm("general", max_output_tokens=2000 + 1100 * preferences["days_per_week"]),
                                [HumanMessage(content=prompt)])
         try:
             routine = validate_generated_plan(_extract_json(_content_text(response)), preferences)
+            validate_requested_area(area, (exercise for day in routine["days"] for exercise in day["exercises"]))
         except ValueError as error:
             raise https_fn.HttpsError(https_fn.FunctionsErrorCode.INTERNAL, "Could not generate a routine within the selected time. Please try again.") from error
         return {"routine": routine, "measurements": measurements, "measurement_sources": sources}
@@ -459,7 +463,7 @@ def generate_routine(req: https_fn.CallableRequest) -> dict:
         '"notes":"short form cue or intensity guidance"}]}\n'
         "Rules:\n"
         "- 5 to 8 exercises, ordered compound-first.\n"
-        + LOAD_RULES + "\nSpecify load_basis for every exercise: per_dumbbell, total, machine_display or per_side.\n"
+        + ROUTINE_FOCUS_RULES + "\n" + LOAD_RULES + "\nSpecify load_basis for every exercise: per_dumbbell, total, machine_display or per_side.\n"
         "- Use standard, widely-known English exercise names (e.g. 'Barbell Squat', "
         "'Lat Pulldown', 'Dumbbell Shoulder Press') so they can be matched against "
         "an exercise-demo database. Keep names in English even if other text is not.\n"
@@ -473,13 +477,19 @@ def generate_routine(req: https_fn.CallableRequest) -> dict:
     response = _invoke_llm(llm, [HumanMessage(content=prompt)])
     routine = _extract_json(_content_text(response))
 
-    if not isinstance(routine, dict) or not routine.get("exercises"):
+    try:
+        if not isinstance(routine, dict) or not isinstance(routine.get("exercises"), list) or not routine["exercises"]:
+            raise ValueError("A routine exercise list is required.")
+        if not all(isinstance(exercise, dict) for exercise in routine["exercises"]):
+            raise ValueError("Invalid routine exercise.")
+        routine["exercises"] = [generated_convention(set_exercise_focus(exercise)) for exercise in routine["exercises"]]
+        validate_requested_area(area, routine["exercises"])
+    except ValueError as error:
         raise https_fn.HttpsError(
             code=https_fn.FunctionsErrorCode.INTERNAL,
             message="Could not generate a routine. Please try again.",
-        )
+        ) from error
 
-    routine["exercises"] = [generated_convention(ex) for ex in routine["exercises"]]
     return {"routine": routine}
 
 
