@@ -159,6 +159,21 @@ async function expectHistoryUnchanged(page: Page, before: DemoDb) {
   expect(after.logs).toEqual(before.logs);
 }
 
+test('a saved incline press shows its Spanish name even with an older flat-press catalog match', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 660 });
+  await seed(page, { id: ROUTINE_ID, name: 'Evolving training plan', exercises: [
+    { ...exercise('Incline Dumbbell Bench Press'), library_id: 'Dumbbell_Bench_Press' },
+    { ...exercise('Dumbbell Bench Press', 'flat-press'), library_id: 'Dumbbell_Bench_Press' },
+  ] });
+  const before = await stored(page);
+  await page.getByRole('button', { name: 'Language', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Español', exact: true }).click();
+  await expect(page.getByText('Press inclinado con mancuernas', { exact: true })).toBeVisible();
+  await expect(page.getByText('Press de banca con mancuernas', { exact: true })).toBeVisible();
+  expect((await stored(page)).routines).toEqual(before.routines);
+  await expectHistoryUnchanged(page, before);
+});
+
 test('substitution on a narrow screen finds similar exercises and refines them by description', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 660 });
   const draft: WorkoutSession = { ...session('draft', '2026-10-18'), status: 'active' };

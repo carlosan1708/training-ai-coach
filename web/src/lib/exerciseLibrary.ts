@@ -60,6 +60,11 @@ const normalize = (s: string) =>
 
 const translations: Readonly<Record<string, string>> = spanishNames;
 const legacyTranslations = new Map(Object.entries(translations).map(([id, name]) => [normalize(id), name]));
+const catalogNameAliases: Readonly<Record<string, readonly string[]>> = {
+  Incline_Dumbbell_Press: ['Incline Dumbbell Bench Press', 'Dumbbell Incline Bench Press'],
+};
+const catalogIdsByAlias = new Map(Object.entries(catalogNameAliases)
+  .flatMap(([id, names]) => names.map(name => [normalize(name), id] as const)));
 const spanishTerms: Readonly<Record<string, string>> = {
   abdominals: 'abdominales', abductors: 'abductores', adductors: 'aductores', biceps: 'bíceps', calves: 'pantorrillas',
   chest: 'pecho', 'upper chest': 'pectoral superior', 'lower chest': 'pectoral inferior', back: 'espalda',
@@ -82,8 +87,13 @@ const aliases: Readonly<Record<string, readonly string[]>> = {
   'Smith_Single-Leg_Split_Squat': ['Bulgarian split squat Smith', 'Smith Bulgarian split squat'],
 };
 
-export const exerciseDisplayName = (name: string, language?: string, libraryId?: string) =>
-  language?.startsWith('es') ? (libraryId ? translations[libraryId] : legacyTranslations.get(normalize(name))) ?? name : name;
+export function exerciseDisplayName(name: string, language?: string, libraryId?: string) {
+  if (!language?.startsWith('es')) return name;
+  const normalizedName = normalize(name);
+  // A known equivalent name can correct an older fuzzy catalog match.
+  const translatedId = catalogIdsByAlias.get(normalizedName) ?? libraryId;
+  return (translatedId ? translations[translatedId] : legacyTranslations.get(normalizedName)) ?? name;
+}
 
 export const exerciseTerm = (term: string, language?: string) =>
   language?.startsWith('es') ? spanishTerms[term.toLowerCase()] ?? term : term;
@@ -98,7 +108,8 @@ export function suggestedExerciseDuration(name: string, category?: string): numb
 }
 
 const searchableNames = (exercise: LibraryExercise) =>
-  [exercise.name, translations[exercise.id], ...(aliases[exercise.id] ?? [])].filter(Boolean).map(normalize);
+  [exercise.name, translations[exercise.id], ...(catalogNameAliases[exercise.id] ?? []), ...(aliases[exercise.id] ?? [])]
+    .filter(Boolean).map(normalize);
 
 /** Simple ranked substring/word search for the picker UI. */
 export const searchExercises = (

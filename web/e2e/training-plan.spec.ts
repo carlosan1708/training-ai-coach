@@ -47,6 +47,15 @@ test('plan uses the selected goal and time and waits for approval after an exerc
 
 test('a focused plan and its blank replacement search both keep the upper-chest emphasis on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 660 });
+  await page.route('https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/dist/exercises.json', route =>
+    route.fulfill({ json: [
+      { id: 'Dumbbell_Bench_Press', name: 'Dumbbell Bench Press', primaryMuscles: ['chest'],
+        instructions: [], images: ['Dumbbell_Bench_Press/0.jpg'] },
+      { id: 'Incline_Dumbbell_Press', name: 'Incline Dumbbell Press', primaryMuscles: ['chest'],
+        instructions: [], images: ['Incline_Dumbbell_Press/0.jpg'] },
+    ] }));
+  await page.route('https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/**', route =>
+    route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>' }));
   await enterDemo(page);
   await page.goto('/routines');
   const original = await page.evaluate(() => localStorage.getItem('tac_demo_db'));
@@ -57,6 +66,7 @@ test('a focused plan and its blank replacement search both keep the upper-chest 
   const day = review.getByRole('region', { name: 'Day 1', exact: true });
   const target = day.locator('.MuiCard-root').first();
   await expect(target.getByText('Incline Dumbbell Bench Press', { exact: true })).toBeVisible();
+  await expect(target.locator('img')).toHaveAttribute('src', /Incline_Dumbbell_Press\/0\.jpg$/);
   await expect(target.getByText('upper chest', { exact: true })).toBeVisible();
   await target.getByRole('button', { name: 'Replace Incline Dumbbell Bench Press', exact: true }).click();
   await page.getByRole('dialog', { name: 'Replace exercise', exact: true })
