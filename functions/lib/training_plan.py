@@ -1,10 +1,23 @@
 """Inputs and bounded output for a reviewable, measurement-aware training plan."""
 
+import json
 from datetime import date, timedelta
 from math import isfinite
+from pathlib import Path
 
 from lib.exercise_focus import set_exercise_focus
 from lib.load_basis import generated_convention
+
+
+# Compact list checked against the web catalog in training-plan.spec.ts.
+_DEMOS = json.loads(Path(__file__).with_name("plan_demos.json").read_text(encoding="utf-8"))
+DEMO_RULES = (
+    "Use exact English names from the lists below for exercise.name so demonstrations work. "
+    "Keep cues, grip details and per-side instructions in notes. Always respect the requested movement, "
+    "equipment and restrictions. Use an unlisted name only if there is no suitable listed exercise.\n"
+    "Prefer these GIFs: " + " | ".join(_DEMOS["gifs"]) + "\n"
+    "Additional animated exercises: " + " | ".join(_DEMOS["frames"]) + "\n"
+)
 
 
 GOALS = {"fat_loss", "muscle_gain", "endurance", "general"}

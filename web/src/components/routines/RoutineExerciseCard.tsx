@@ -11,6 +11,7 @@ import type { ExerciseDefaults } from '../../lib/exerciseDefaults';
 import { exerciseDisplayName, exerciseTerm } from '../../lib/exerciseLibrary';
 import { formatWeight, getExerciseWeightUnit } from '../../lib/units';
 import { useProfileStore } from '../../store/profileStore';
+import { useExerciseImages } from '../../lib/useExerciseImages';
 import ExerciseGif from '../ExerciseGif';
 import LoadBasisGuidance, { RecordedLoadReference } from '../workouts/LoadBasisGuidance';
 
@@ -33,6 +34,7 @@ export default function RoutineExerciseCard({ exercise, defaults, advice, disabl
   const profile = useProfileStore(state => state.profile);
   const { name, library_id, duration_sec, rest_sec, muscle_group } = exercise;
   const label = exerciseDisplayName(name, i18n.resolvedLanguage, library_id);
+  const demoImages = useExerciseImages(exercise);
   const firstSet = defaults?.sets[0] ?? exercise.set_defaults?.[0];
   const weight = firstSet?.weight_kg ?? (defaults ? 0 : exercise.weight_kg);
   const target = duration_sec != null ? t('exerciseSearch.seconds', { count: firstSet?.duration_sec ?? duration_sec })
@@ -42,12 +44,13 @@ export default function RoutineExerciseCard({ exercise, defaults, advice, disabl
     <CardContent sx={{ '&:last-child': { pb: 2 } }}>
       <Box sx={{ display: 'grid', alignItems: 'center', gridTemplateColumns: { xs: '56px minmax(0,1fr)', md: '72px minmax(0,1fr) auto' }, gap: { xs: 1.25, sm: 2 } }}>
         <Box sx={{ bgcolor: '#f6f3fb', borderRadius: 3, overflow: 'hidden', width: { xs: 56, md: 72 }, height: { xs: 56, md: 72 } }}>
-          <ExerciseGif gifUrl={exercise.gif_url} images={exercise.images} size="100%" />
+          <ExerciseGif gifUrl={exercise.gif_url} images={demoImages} size="100%" />
         </Box>
         <Box sx={{ minWidth: 0 }}>
           <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{label}</Typography>
           <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
             <Chip size="small" label={`${exercise.sets}×${target}`} />
+            {!exercise.gif_url && demoImages?.length === 0 && <Chip size="small" variant="outlined" label={t('exerciseSearch.noDemo')} />}
             {!!rest_sec && <Chip size="small" variant="outlined" icon={<TimerIcon />} label={`${rest_sec}s`} />}
             {muscle_group && <Chip size="small" variant="outlined" label={exerciseTerm(muscle_group, i18n.resolvedLanguage)} sx={{ textTransform: 'capitalize' }} />}
           </Stack>

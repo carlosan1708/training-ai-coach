@@ -39,6 +39,23 @@ async function storedSession(page: Page) {
   return page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!).sessions[0] as WorkoutSession);
 }
 
+test('an active snapshot with no images recovers the same animation in the card and enlarged help', async ({ page }) => {
+  await openSession(page, 'active', 'metric', false);
+  const original = await page.evaluate(() => {
+    const db = JSON.parse(localStorage.getItem('tac_demo_db')!);
+    db.sessions[0].exercises[1].name = 'Machine chest press';
+    localStorage.setItem('tac_demo_db', JSON.stringify(db));
+    return db.sessions[0];
+  });
+  await page.reload();
+  const card = page.getByRole('region', { name: 'Machine chest press', exact: true });
+  await expect(card.locator('img')).toHaveAttribute('src', '/demos/1694.gif');
+  await card.getByTestId('workout-exercise-toggle').tap();
+  await card.getByRole('button', { name: 'Exercise help' }).tap();
+  await expect(page.getByRole('dialog').locator('img')).toHaveAttribute('src', '/demos/1694.gif');
+  expect(await storedSession(page)).toEqual(original);
+});
+
 test('the incline dumbbell press uses its Spanish name without rewriting recorded workouts', async ({ page }) => {
   await openSession(page, 'active', 'imperial', false);
   const before = await page.evaluate(() => {

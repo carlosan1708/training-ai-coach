@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Box } from '@mui/material';
 import FitnessCenterIcon from '@mui/icons-material/FitnessCenter';
+import { useExerciseImages, type SavedExerciseMedia } from '../lib/useExerciseImages';
 import { demoId, exerciseImageUrl } from '../lib/exerciseLibrary';
 
 interface Props {
@@ -14,6 +15,12 @@ interface Props {
   /** Set false to show only the first frame (e.g. list thumbnails). */
   animate?: boolean;
   alt?: string;
+}
+
+export function SavedExerciseGif({ exercise, hideMissing, ...props }: Omit<Props, 'images' | 'gifUrl'> & { exercise: SavedExerciseMedia; hideMissing?: boolean }) {
+  const images = useExerciseImages(exercise);
+  if (hideMissing && !exercise.gif_url && !images?.length) return null;
+  return <ExerciseGif {...props} gifUrl={exercise.gif_url} images={images} />;
 }
 
 /**

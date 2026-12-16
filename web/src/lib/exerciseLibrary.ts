@@ -80,6 +80,27 @@ const spanishTerms: Readonly<Record<string, string>> = {
   beginner: 'principiante', intermediate: 'intermedio', expert: 'avanzado',
 };
 const aliases: Readonly<Record<string, readonly string[]>> = {
+  Machine_Bench_Press: ['Machine Chest Press', 'Seated Machine Chest Press', 'Press de pecho en máquina'],
+  Dumbbell_Shoulder_Press: ['Seated Dumbbell Shoulder Press', 'Seated DB Overhead Press', 'Press de hombros sentado con mancuernas'],
+  'Close-Grip_Barbell_Bench_Press': ['Close-Grip Bench Press', 'Close Grip Barbell Press', 'Press banca cerrado'],
+  Thigh_Abductor: ['Hip Abduction Machine', 'Seated Hip Abduction', 'Machine Hip Abductor'],
+  Thigh_Adductor: ['Hip Adduction Machine', 'Seated Hip Adduction', 'Machine Hip Adductor'],
+  'Lying_T-Bar_Row': ['Chest Supported T Bar Row', 'Supported T-Bar Row'],
+  Arnold_Dumbbell_Press: ['Arnold Press', 'Seated Arnold Press', 'Seated Dumbbell Arnold Press'],
+  Cable_Crossover: ['Cable Fly', 'Cable Chest Fly', 'Standing Cable Fly', 'Standing Cable Chest Fly', 'Aperturas en polea'],
+  Cable_Rope_Overhead_Triceps_Extension: ['Overhead Cable Triceps Extension'],
+  Front_Barbell_Squat: ['Front Squat', 'Sentadilla frontal'],
+  Neutral_Grip_Lat_Pulldown: ['Neutral Grip Pulldown', 'Neutral Grip Cable Lat Pulldown'],
+  Hyperextensions_Back_Extensions: ['Back Extension', 'Hyperextension', '45 Degree Back Extension', 'Extensión lumbar en banco'],
+  Pull_Through: ['Cable Pull Through', 'Cable Rope Pull Through'],
+  Machine_Shoulder_Military_Press: ['Machine Shoulder Press', 'Seated Machine Shoulder Press', 'Machine Overhead Press'],
+  Preacher_Curl: ['EZ Bar Preacher Curl', 'EZ Preacher Curl', 'Curl predicador con barra Z'],
+  'EZ-Bar_Skullcrusher': ['Lying EZ Bar Triceps Extension', 'EZ Bar Skull Crusher'],
+  Lean_Away_Cable_Lateral_Raise: ['Leaning Cable Lateral Raise', 'Single Arm Lean Away Cable Lateral Raise'],
+  Bayesian_Cable_Curl: ['Bayesian Curl', 'Single Arm Bayesian Cable Curl', 'Behind the Back Cable Curl'],
+  Cable_One_Arm_Tricep_Extension: ['Single Arm Cable Triceps Extension', 'Single Arm Cable Pushdown', 'One Arm Cable Triceps Pushdown'],
+  Single_Arm_Overhead_Cable_Triceps_Extension: ['One Arm Cable Overhead Triceps Extension'],
+  Standing_Biceps_Cable_Curl: ['Cable Biceps Curl', 'Standing Cable Curl'],
   Barbell_Squat: ['Barbell Back Squat', 'Back Squat', 'sentadilla trasera'],
   Barbell_Deadlift: ['Conventional Deadlift', 'Deadlift', 'peso muerto convencional'],
   Barbell_Hip_Thrust: ['Hip thrust', 'hip thrust con barra'],
@@ -92,7 +113,7 @@ const aliases: Readonly<Record<string, readonly string[]>> = {
   Seated_Cable_Rows: ['Seated Cable Row', 'Cable Row', 'Remo en polea baja', 'remo bajo'],
   Bent_Over_Barbell_Row: ['Barbell Row', 'Bent Over Row', 'Barbell Bent Over Row'],
   'One-Arm_Dumbbell_Row': ['Single Arm Dumbbell Row', 'Dumbbell Row', 'remo con mancuerna'],
-  Standing_Military_Press: ['Overhead Press', 'Barbell Overhead Press', 'OHP', 'press militar'],
+  Standing_Military_Press: ['Overhead Press', 'Barbell Overhead Press', 'Standing Barbell Overhead Press', 'Standing Overhead Press', 'OHP', 'press militar'],
   Side_Lateral_Raise: ['Dumbbell Lateral Raise', 'Dumbbell Lateral Raises', 'Lateral Raises', 'vuelos laterales'],
   Single_Arm_Cable_Lateral_Raise: ['Cable Lateral Raise', 'One Arm Cable Lateral Raise'],
   Low_Cable_Crossover: ['Low to High Cable Fly', 'Low Cable Fly'],
@@ -203,9 +224,12 @@ export const searchExercises = (
 // Automatic media attachment needs stronger evidence than a picker search.
 // A partial substring such as "squat" must not turn an unknown variant into another movement.
 const movementKey = (name: string) => normalize(name)
+  .replace(/\b(?:per|each) (?:side|arm|leg)\b$|\bpor (?:lado|brazo|pierna)\b$/, '')
+  .replace(/\bpressdowns?\b/g, 'pushdown').replace(/\btricep\b/g, 'triceps')
+  .replace(/\b(?:flies|flyes|flye)\b/g, 'fly').replace(/\b(?:single|one) arm\b/g, 'one arm')
   .replace(/\bdb\b/g, 'dumbbell').replace(/\bbb\b/g, 'barbell').replace(/\brdl\b/g, 'romanian deadlift')
   .replace(/\b(curl|raise|row|fly|extension|lunge|squat|press|pulldown|pushdown)(?:s|es)\b/g, '$1')
-  .split(' ').filter(word => !['with', 'the', 'de', 'con', 'en'].includes(word)).sort().join(' ');
+  .split(' ').filter(word => word && !['with', 'the', 'de', 'con', 'en'].includes(word)).sort().join(' ');
 
 function indexLibrary(list: LibraryExercise[]) {
   const direct = new Map<string, LibraryExercise>();

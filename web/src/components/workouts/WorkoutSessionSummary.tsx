@@ -15,7 +15,7 @@ import type { WorkoutSession } from '../../types/routine';
 import WorkoutTiming from './WorkoutTiming';
 import WorkoutSessionActions from './WorkoutSessionActions';
 import { useProfileStore } from '../../store/profileStore';
-import ExerciseGif from '../ExerciseGif';
+import { SavedExerciseGif } from '../ExerciseGif';
 
 interface Props {
   session: WorkoutSession;
@@ -114,7 +114,7 @@ export default function WorkoutSessionSummary({ session, preferredUnit, initiall
             return (
               <Box key={`${exercise.name}-${exerciseIndex}`} component="section" aria-label={name}>
                 <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0, mb: 0.5 }}>
-                  {expanded && Boolean(exercise.gif_url || exercise.images?.length) && <ExerciseGif gifUrl={exercise.gif_url} images={exercise.images} size={56} />}
+                  {expanded && <SavedExerciseGif exercise={exercise} size={56} hideMissing />}
                   <Typography component="h3" variant="subtitle2" fontWeight={700} sx={{ overflowWrap: 'anywhere', minWidth: 0 }}>
                     {name}
                   </Typography>

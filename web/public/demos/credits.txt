@@ -189,7 +189,7 @@ https://wger.de/media/exercise-video/693/135c4611-8779-416e-9162-9f436b9dd094.mp
 802 · Barbell Lunges Walking
 https://wger.de/media/exercise-video/802/9ebb6c1d-24d0-4ae5-a0ee-06ab7f9662e8.mp4
 
-803 · One Arm Triceps Extensions on Cable
+803 · One Arm Triceps Extensions on Cable (overhead)
 https://wger.de/media/exercise-video/803/1fddad2d-5db2-410c-bab4-e7de13de676b.mp4
 
 909 · Reverse Nordic Curl
@@ -269,3 +269,16 @@ https://wger.de/media/exercise-video/2623/df4f0227-97da-458a-9dbb-113e41e881be.m
 
 2669 · Bent Over Dumbbell Rows (Two Arms)
 https://wger.de/media/exercise-video/2669/812acc12-bc73-4fed-b00f-732c43dcf369.mp4
+
+Original animated illustrations by Training AI Coach
+
+9001 · Close-Grip Barbell Bench Press
+9002 · Lying T-Bar Row
+9003 · Arnold Dumbbell Press
+9004 · Cable Crossover
+9005 · Neutral Grip Lat Pulldown
+9006 · Hyperextensions (Back Extensions)
+9007 · Pull Through
+9008 · Lean-Away Cable Lateral Raise
+9009 · Bayesian Cable Curl
+9010 · Cable One Arm Tricep Extension

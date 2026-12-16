@@ -52,6 +52,7 @@ import {
   getWorkoutSession, updateWorkoutSession, completeWorkoutSession, deleteWorkoutSession, addExerciseToWorkoutSession,
   substituteWorkoutSessionExercise,
 } from '../firebase/firestore';
+import { useExerciseImages } from '../lib/useExerciseImages';
 import ExerciseGif from '../components/ExerciseGif';
 import RepsField from '../components/RepsField';
 import WorkoutTiming from '../components/workouts/WorkoutTiming';
@@ -691,6 +692,7 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
   const { t, i18n } = useTranslation();
   const name = exerciseDisplayName(ex.name, i18n.resolvedLanguage, ex.library_id);
   const timed = ex.target_duration_sec != null;
+  const demoImages = useExerciseImages(ex);
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const [helpOpen, setHelpOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -726,7 +728,7 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
           aria-controls={detailsId} data-testid="workout-exercise-toggle"
           onClick={() => setExpanded(value => !value)} sx={{ display: 'flex', alignItems: 'center', textAlign: 'left', gap: 1.25,
             px: 2, py: 1, minHeight: 64, bgcolor: allDone ? 'success.light' : undefined }}>
-          <ExerciseGif gifUrl={ex.gif_url} images={ex.images} size={48} alt="" />
+          <ExerciseGif gifUrl={ex.gif_url} images={demoImages} size={48} alt="" />
           <Box component="span" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
             <Typography component="span" display="block" fontSize="1.125rem" fontWeight={750}>{name}</Typography>
             <Typography id={statusId} component="span" display="flex" alignItems="center" gap={0.5}
@@ -742,7 +744,7 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
       <CardContent id={detailsId} hidden={!expandedDetails} sx={{ p: { xs: 1.75, sm: 2.5 }, '&:last-child': { pb: { xs: 1.75, sm: 2.5 } } }}>
         <Stack spacing={1.5}>
           <Stack direction="row" spacing={1.5} alignItems="center">
-            {readOnly && <ExerciseGif gifUrl={ex.gif_url} images={ex.images} size={48} />}
+            {readOnly && <ExerciseGif gifUrl={ex.gif_url} images={demoImages} size={48} />}
             <Box sx={{ flex: 1, minWidth: 0 }}>
               {readOnly && <Typography component="h2" fontWeight={750} sx={{ overflowWrap: 'anywhere', mb: 0.75 }}>{name}</Typography>}
               <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
@@ -902,8 +904,8 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
       {helpOpen && <Dialog open onClose={() => setHelpOpen(false)} fullWidth maxWidth="xs" aria-labelledby={helpTitleId}>
         <DialogTitle id={helpTitleId}>{name}</DialogTitle>
         <DialogContent>
-          {ex.gif_url || ex.images?.length ? <Box sx={{ width: 'min(100%, 55vh)', aspectRatio: '1', mx: 'auto' }}>
-            <ExerciseGif gifUrl={ex.gif_url} images={ex.images} size="100%" fit="contain"
+          {ex.gif_url || demoImages?.length ? <Box sx={{ width: 'min(100%, 55vh)', aspectRatio: '1', mx: 'auto' }}>
+            <ExerciseGif gifUrl={ex.gif_url} images={demoImages} size="100%" fit="contain"
               alt={t('workoutSessionUx.exerciseDemo', { exercise: name })} />
           </Box> : <Typography color="text.secondary">{t('workoutSessionUx.noExerciseDemo')}</Typography>}
           {ex.notes && <Typography sx={{ mt: 1.5, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{ex.notes}</Typography>}

@@ -959,13 +959,13 @@
   {"id":"Cable_Front_Squat","name":"Cable Front Squat","primaryMuscles":["quadriceps"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":[],"instructions":[]},
   {"id":"Cable_Y_Raise","name":"Cable Y Raise","primaryMuscles":["shoulders"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":[],"instructions":[]},
   {"id":"Behind_the_Back_Cable_Lateral_Raise","name":"Behind the Back Cable Lateral Raise","primaryMuscles":["shoulders"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":[],"instructions":[]},
-  {"id":"Bayesian_Cable_Curl","name":"Bayesian Cable Curl","primaryMuscles":["biceps"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":[],"instructions":[]},
+  {"id":"Bayesian_Cable_Curl","name":"Bayesian Cable Curl","primaryMuscles":["biceps"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":["demos/9009.jpg"],"instructions":[]},
   {"id":"Cable_Spider_Curl","name":"Cable Spider Curl","primaryMuscles":["biceps"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":[],"instructions":[]},
   {"id":"Cable_Concentration_Curl","name":"Cable Concentration Curl","primaryMuscles":["biceps"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":[],"instructions":[]},
   {"id":"Cable_Cross_Body_Triceps_Extension","name":"Cable Cross Body Triceps Extension","primaryMuscles":["triceps"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":[],"instructions":[]},
   {"id":"Single_Arm_Cable_Chest_Press","name":"Single Arm Cable Chest Press","primaryMuscles":["chest"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":[],"instructions":[]},
   {"id":"Single_Arm_Straight_Arm_Pulldown","name":"Single Arm Straight Arm Pulldown","primaryMuscles":["lats"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":[],"instructions":[]},
-  {"id":"Neutral_Grip_Lat_Pulldown","name":"Neutral Grip Lat Pulldown","primaryMuscles":["lats"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":[],"instructions":[]},
+  {"id":"Neutral_Grip_Lat_Pulldown","name":"Neutral Grip Lat Pulldown","primaryMuscles":["lats"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":["demos/9005.jpg"],"instructions":[]},
   {"id":"Wide_Grip_Seated_Cable_Row","name":"Wide Grip Seated Cable Row","primaryMuscles":["middle back"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":[],"instructions":[]},
   {"id":"Straight_Bar_Seated_Cable_Row","name":"Straight Bar Seated Cable Row","primaryMuscles":["middle back"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":["demos/1117.jpg"],"instructions":[]},
   {"id":"Underhand_Seated_Cable_Row","name":"Underhand Seated Cable Row","primaryMuscles":["middle back"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":[],"instructions":[]},
@@ -1032,5 +1032,7 @@
   {"id":"Frog_Pumps","name":"Frog Pumps","primaryMuscles":["glutes"],"secondaryMuscles":[],"equipment":"body only","category":"strength","images":[],"instructions":[]},
   {"id":"Fire_Hydrant","name":"Fire Hydrant","primaryMuscles":["glutes"],"secondaryMuscles":[],"equipment":"body only","category":"strength","images":[],"instructions":[]},
   {"id":"Glute_Bridge_March","name":"Glute Bridge March","primaryMuscles":["glutes"],"secondaryMuscles":[],"equipment":"body only","category":"strength","images":[],"instructions":[]},
-  {"id":"High_Knees","name":"High Knees","primaryMuscles":["quadriceps"],"secondaryMuscles":[],"equipment":"body only","category":"cardio","images":[],"instructions":[]}
+  {"id":"High_Knees","name":"High Knees","primaryMuscles":["quadriceps"],"secondaryMuscles":[],"equipment":"body only","category":"cardio","images":[],"instructions":[]},
+  {"id":"Lean_Away_Cable_Lateral_Raise","name":"Lean-Away Cable Lateral Raise","primaryMuscles":["shoulders"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":["demos/9008.jpg"],"instructions":[]},
+  {"id":"Single_Arm_Overhead_Cable_Triceps_Extension","name":"Single Arm Overhead Cable Triceps Extension","primaryMuscles":["triceps"],"secondaryMuscles":[],"equipment":"cable","category":"strength","images":["demos/803.jpg"],"instructions":[]}
 ]

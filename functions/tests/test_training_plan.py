@@ -151,6 +151,9 @@ class TrainingPlanTests(unittest.TestCase):
                 self.assertEqual(routine["exercises"][0]["muscle_group"], "upper chest")
                 prompt = invoke.call_args.args[1][0].content
                 self.assertIn("primary muscle, movement pattern", prompt)
+                self.assertIn("Prefer these GIFs", prompt)
+                self.assertIn("Arnold Dumbbell Press", prompt)
+                self.assertIn("Bodyweight Squat", prompt)
                 fixture = json.loads(_mock_response([{"content": prompt}]))
                 movements = fixture["days"][0]["exercises"] if weekly else fixture["exercises"]
                 self.assertEqual(movements[0]["name"], "Incline Dumbbell Bench Press")

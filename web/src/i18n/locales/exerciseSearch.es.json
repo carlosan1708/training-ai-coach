@@ -1,6 +1,7 @@
 {
   "exerciseSearch": {
     "placeholder": "Busca un ejercicio o escribe uno propio",
+    "noDemo": "Sin demostración",
     "onlyGifs": "Solo GIF",
     "previous": "Ejercicios anteriores",
     "next": "Siguientes ejercicios",

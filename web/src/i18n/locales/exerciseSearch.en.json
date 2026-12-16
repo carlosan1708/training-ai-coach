@@ -1,6 +1,7 @@
 {
   "exerciseSearch": {
     "placeholder": "Search exercises or enter your own",
+    "noDemo": "No demo",
     "onlyGifs": "GIFs only",
     "previous": "Previous exercises",
     "next": "Next exercises",

@@ -155,7 +155,10 @@ test('all bundled demos, translations and exercise IDs resolve without network r
   expect(new Set(catalog.map(item => item.id)).size).toBe(catalog.length);
   expect(catalog.filter(item => !spanish[item.id])).toEqual([]);
   const demos = catalog.flatMap(item => demoId(item.images) ?? []);
-  expect(new Set(demos).size).toBeGreaterThanOrEqual(87);
+  expect(new Set(demos).size).toBeGreaterThanOrEqual(97);
+  const suggested = JSON.parse(readFileSync('../functions/lib/plan_demos.json', 'utf8'));
+  expect(suggested.gifs).toEqual(catalog.filter(item => demoId(item.images)).map(item => item.name).sort());
+  for (const name of suggested.frames) expect(matchExercise(catalog, name)?.images, name).toHaveLength(2);
   for (const id of demos) {
     const gif = readFileSync(`public/demos/${id}.gif`);
     expect(gif.subarray(0, 6).toString()).toBe('GIF89a');
@@ -169,6 +172,48 @@ test('all bundled demos, translations and exercise IDs resolve without network r
   expect(matchExercise(catalog, 'Jalon al pecho')?.id).toBe('Wide-Grip_Lat_Pulldown');
   expect(matchExercise(catalog, 'Incline Dumbbell Bench Press')?.id).toBe('Incline_Dumbbell_Press');
   expect(matchExercise(catalog, 'Unlisted cable squat variation')).toBeNull();
+});
+
+test('matching preserves the equipment and variant when resolving demonstration names', () => {
+  const catalog: LibraryExercise[] = JSON.parse(readFileSync('public/exercise-library.json', 'utf8'));
+  const variants: Record<string, number> = {
+    'Machine chest press': 1694, 'Seated DB shoulder presses': 567, 'Close grip bench press': 9001,
+    'Machine hip abduction': 1748, 'Chest supported T bar rows': 9002, 'Standing BB overhead press': 687,
+    'Arnold presses': 9003, 'Cable chest flyes': 9004, 'Cable overhead triceps extensions': 659,
+    'Front squats': 257, 'Neutral-grip pulldown': 9005, 'Back extensions': 9006, 'Cable pull through': 9007,
+    'Shoulder press machine': 543, 'EZ bar preacher curls': 465, 'Triceps cable pressdowns': 660,
+    'EZ bar lying triceps extensions': 246, 'Leaning cable lateral raise (per arm)': 9008,
+    'Bayesian curl': 9009, 'One arm cable triceps extension': 9010, 'Single arm overhead cable triceps extension': 803,
+  };
+  for (const [name, id] of Object.entries(variants)) {
+    expect(demoId(matchExercise(catalog, name)?.images), name).toBe(id);
+  }
+  expect(matchExercise(catalog, 'Arnold press with resistance band')).toBeNull();
+  expect(matchExercise(catalog, 'Front squat with chains')).toBeNull();
+});
+
+test('old exercises recover missing demos on mobile without changing the stored routine', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await enterDemo(page);
+  const original = await page.evaluate(() => {
+    const db = JSON.parse(localStorage.getItem('tac_demo_db')!);
+    db.routines = [{ id: 'demo-recovery', name: 'Media recovery', session_count: 0, exercises: [
+      { id: 'alpha', name: 'Seated Arnold press', sets: 2, reps: 8 },
+      { id: 'beta', name: 'Personal name', library_id: 'Bayesian_Cable_Curl', images: [], sets: 3, reps: 9 },
+      { id: 'other', name: 'Custom rotational movement', sets: 1, reps: 7 },
+    ] }];
+    localStorage.setItem('tac_demo_db', JSON.stringify(db));
+    return db.routines;
+  });
+  await page.goto('/routines/demo-recovery');
+  const cards = page.locator('.MuiCard-root');
+  const press = cards.filter({ hasText: 'Seated Arnold press' }).last().locator('img');
+  await expect(press).toHaveAttribute('src', '/demos/9003.gif');
+  await press.scrollIntoViewIfNeeded();
+  await expect.poll(() => press.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(320);
+  await expect(cards.filter({ hasText: 'Personal name' }).last().locator('img')).toHaveAttribute('src', '/demos/9009.gif');
+  await expect(page.getByText('No demo', { exact: true })).toHaveCount(1);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!).routines)).toEqual(original);
 });
 
 test('the estimate uses prescribed seconds, default rest and only the gaps between sets', () => {

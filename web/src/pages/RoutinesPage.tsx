@@ -29,7 +29,7 @@ import HistoryIcon from '@mui/icons-material/History';
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded';
 import { useAuthStore } from '../store/authStore';
 import { getRoutines, addRoutine, deleteRoutine } from '../firebase/firestore';
-import ExerciseGif from '../components/ExerciseGif';
+import { SavedExerciseGif } from '../components/ExerciseGif';
 import GenerateTrainingPlanDialog from '../components/routines/GenerateTrainingPlanDialog';
 import WorkoutWeightPreference from '../components/WorkoutWeightPreference';
 import PageHeader from '../components/layout/PageHeader';
@@ -174,7 +174,7 @@ export default function RoutinesPage() {
           return <Grid key={routine.id} size={{ xs: 12, sm: 6, xl: 4 }}><Card sx={{ height: '100%', display: 'flex', flexDirection: 'column', transition: 'transform 160ms, box-shadow 160ms', '&:hover': { transform: 'translateY(-3px)', boxShadow: '0 12px 32px #38225b0b' } }}>
             <CardActionArea onClick={() => navigate(`/routines/${routine.id}`)} sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start' }}>
               <Box sx={{ px: 3, py: 2.5, bgcolor: tint, display: 'flex', justifyContent: 'space-between', alignItems: 'center', minHeight: 115 }}>
-                <Stack direction="row" spacing={-1.5}>{allExercises.slice(0, 3).map((ex, i) => <Box key={i} sx={{ border: '3px solid #fff', borderRadius: 3, overflow: 'hidden', zIndex: 3 - i, bgcolor: '#fff' }}><ExerciseGif gifUrl={ex.gif_url} images={ex.images} size={57} animate={false} /></Box>)}</Stack>
+                <Stack direction="row" spacing={-1.5}>{allExercises.slice(0, 3).map((ex, i) => <Box key={i} sx={{ border: '3px solid #fff', borderRadius: 3, overflow: 'hidden', zIndex: 3 - i, bgcolor: '#fff' }}><SavedExerciseGif exercise={ex} size={57} animate={false} /></Box>)}</Stack>
                 {!allExercises.length && <FitnessCenterIcon sx={{ fontSize: 42, color: 'primary.light' }} />}
                 <ArrowForwardRoundedIcon sx={{ color: 'text.secondary' }} />
               </Box>

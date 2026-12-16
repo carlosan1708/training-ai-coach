@@ -26,7 +26,7 @@ from lib.measurements import comparable_weight_series, local_today, workout_roll
 from lib.qa_runtime import qa_runtime_options
 from lib.qa_manual_chat import qa_manual_chat_scope
 from lib.smtp_delivery import log_smtp_failure, normalize_smtp_password, smtp_sender
-from lib.training_plan import (SessionTimeError, time_instructions, training_measurements, training_measurement_sources,
+from lib.training_plan import (DEMO_RULES, SessionTimeError, time_instructions, training_measurements, training_measurement_sources,
                                validate_generated_plan, validate_plan_preferences)
 
 # Set before importing access/usage decorators so every function uses the
@@ -438,7 +438,7 @@ def generate_routine(req: https_fn.CallableRequest) -> dict:
             "Balance recovery across the week. Use lighter days if the frequency is high. "
             + time_instructions(preferences["minutes_per_session"]) +
             " Set weight_kg to null for unknown loads, 0 for bodyweight.\n"
-            + ROUTINE_FOCUS_RULES + "\n" + LOAD_RULES + "\nUse standard English exercise names for the library. "
+            + ROUTINE_FOCUS_RULES + "\n" + LOAD_RULES + "\n" + DEMO_RULES +
             f"Write all plan and day names, descriptions and notes in {'Spanish' if language == 'es' else 'English'}."
         )
         llm = make_llm("general", max_output_tokens=2000 + 1400 * preferences["days_per_week"])
@@ -472,9 +472,7 @@ def generate_routine(req: https_fn.CallableRequest) -> dict:
         "Rules:\n"
         "- 5 to 8 exercises, ordered compound-first.\n"
         + ROUTINE_FOCUS_RULES + "\n" + LOAD_RULES + "\nSpecify load_basis for every exercise: per_dumbbell, total, machine_display or per_side.\n"
-        "- Use standard, widely-known English exercise names (e.g. 'Barbell Squat', "
-        "'Lat Pulldown', 'Dumbbell Shoulder Press') so they can be matched against "
-        "an exercise-demo database. Keep names in English even if other text is not.\n"
+        + DEMO_RULES +
         "- weight_kg is a conservative starting working weight; use 0 for "
         "bodyweight exercises. If you cannot estimate, use null.\n"
         "- Respect the user's equipment, restrictions, and session length.\n"

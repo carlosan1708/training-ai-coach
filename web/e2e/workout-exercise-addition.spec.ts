@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import type { LibraryExercise } from '../src/lib/exerciseLibrary';
 import type { DemoDb } from '../src/demo/db';
 import { enterDemo, revealTrainingOptions, openWorkoutExercises, confirmWorkoutFinish, viewSavedWorkoutFromToday } from './helpers';
 
@@ -10,14 +11,14 @@ const SESSION_PATH = `/routines/${ROUTINE_ID}/session/${SESSION_ID}`;
 const LIBRARY_EXERCISE = 'Dumbbell Lateral Raise';
 const LIBRARY_URL = '**/exercise-library.json';
 
-async function openSession(page: Page, status: 'active' | 'completed' = 'active') {
+async function openSession(page: Page, status: 'active' | 'completed' = 'active', catalog?: LibraryExercise[]) {
   const cloudRequests: string[] = [];
   await page.route(/plan_workout_session|cloudfunctions\.net|\.a\.run\.app|api\.openai\.com|generativelanguage\.googleapis\.com/, route => {
     cloudRequests.push(route.request().url());
     return route.abort('blockedbyclient');
   });
   await page.route(LIBRARY_URL, route => route.fulfill({
-    json: [{ id: 'Synthetic_Lateral_Raise', name: LIBRARY_EXERCISE, primaryMuscles: ['shoulders'],
+    json: catalog ?? [{ id: 'Synthetic_Lateral_Raise', name: LIBRARY_EXERCISE, primaryMuscles: ['shoulders'],
       secondaryMuscles: [], equipment: 'dumbbell', instructions: ['Raise the weights with control.'], images: [] }],
   }));
   await page.clock.install({ time: new Date('2026-10-18T16:00:00Z') });
@@ -448,12 +449,11 @@ test('an exercise added in the workout editor is temporary until explicitly save
 
 test('Spanish addition scope and later-save confirmation fit a narrow mobile screen', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
-  const cloudRequests = await openSession(page);
   const catalog = Array.from({ length: 12 }, (_, index) => ({
     id: `Synthetic_Row_${index + 1}`, name: `Remo sentado con polea ${index + 1}`,
     primaryMuscles: ['lats'], secondaryMuscles: [], equipment: 'cable', instructions: [], images: [],
   }));
-  await page.route(LIBRARY_URL, route => route.fulfill({ json: catalog }));
+  const cloudRequests = await openSession(page, 'active', catalog);
   await page.getByRole('button', { name: 'Language', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Español', exact: true }).click();
   const before = await readDb(page);

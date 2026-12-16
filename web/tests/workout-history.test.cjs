@@ -5,11 +5,11 @@ const { createElement } = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 const ts = require('typescript');
 
-// Render the real MUI accordion offline. The history editor and exercise
-// media are outside this test and bring in browser-only Firebase and Vite.
+// Render the real MUI accordion offline. Only stub the editor, which
+// brings in browser-only Firebase and Vite.
 for (const extension of ['.ts', '.tsx']) {
   require.extensions[extension] = (module, filename) => {
-    if (/(?:WorkoutSessionActions|ExerciseGif)\.tsx$/.test(filename)) {
+    if (/WorkoutSessionActions\.tsx$/.test(filename)) {
       module.exports = () => null;
       return;
     }
@@ -27,7 +27,7 @@ const WorkoutSessionSummary = require('../src/components/workouts/WorkoutSession
 
 const session = {
   id: 'saved-workout', routine_name: 'Saved routine', status: 'completed', date: '2026-10-16',
-  exercises: [{ name: 'Saved exercise', sets: [{ done: true, reps: 11, weight_kg: 17.5 }] }],
+  exercises: [{ name: 'Saved exercise', images: ['demos/9009.jpg'], sets: [{ done: true, reps: 11, weight_kg: 17.5 }] }],
 };
 
 function render(initiallyExpanded) {
@@ -47,5 +47,6 @@ test('a workout opened through a saved-session link mounts the recorded detail i
   const markup = render(true);
   assert.equal(markup.includes('data-testid="session-volume"'), true);
   assert.match(markup, />Saved exercise</);
+  assert.ok(markup.includes('/demos/9009.gif'));
   assert.match(markup, />17\.5 kg</);
 });

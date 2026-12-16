@@ -14,6 +14,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
+import { useExerciseImages } from '../../lib/useExerciseImages';
 import ExerciseGif from '../ExerciseGif';
 import ExerciseAutocomplete from '../ExerciseAutocomplete';
 import WeightField from '../WeightField';
@@ -49,6 +50,8 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
   const profile = useProfileStore(state => state.profile);
   const [ex, setEx] = useState<RoutineExercise>(DEFAULTS);
   const [timed, setTimed] = useState(false);
+  const demoImages = useExerciseImages(ex);
+  const animation = demoId(demoImages);
   const [adoptedReference, setAdoptedReference] = useState(false);
 
   // Re-seed the form each time the dialog opens (render-time state adjustment)
@@ -133,11 +136,11 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
       <DialogTitle>{editableName ? t('routines.customExercise') : exerciseDisplayName(ex.name, i18n.resolvedLanguage, ex.library_id)}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
-          {!editableName && <Stack direction={demoId(ex.images) ? 'column' : 'row'} spacing={1} alignItems="center">
-            <ExerciseGif gifUrl={ex.gif_url} images={ex.images} size={demoId(ex.images) ? 'min(100%, 288px)' : 96}
-              height={demoId(ex.images) ? 'auto' : 96} />
-            {demoId(ex.images) && <Typography component="a" href="/demos/credits.txt" target="_blank" rel="noopener noreferrer"
-              variant="caption" color="text.secondary">Goulart · wger · CC BY-SA 4.0</Typography>}
+          {!editableName && <Stack direction={animation ? 'column' : 'row'} spacing={1} alignItems="center">
+            <ExerciseGif gifUrl={ex.gif_url} images={demoImages} size={animation ? 'min(100%, 288px)' : 96}
+              height={animation ? 'auto' : 96} />
+            {animation && <Typography component="a" href="/demos/credits.txt" target="_blank" rel="noopener noreferrer"
+              variant="caption" color="text.secondary">{animation >= 9000 ? 'Training AI Coach' : 'Goulart · wger · CC BY-SA 4.0'}</Typography>}
             {ex.muscle_group && (
               <Typography variant="body2" color="text.secondary" sx={{ textTransform: 'capitalize' }}>
                 {exerciseTerm(ex.muscle_group, i18n.resolvedLanguage)}
