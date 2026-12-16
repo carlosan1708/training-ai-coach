@@ -8,7 +8,7 @@ const ROUTINE_ID = 'exercise-addition-plan';
 const SESSION_ID = 'exercise-addition-active';
 const SESSION_PATH = `/routines/${ROUTINE_ID}/session/${SESSION_ID}`;
 const LIBRARY_EXERCISE = 'Dumbbell Lateral Raise';
-const LIBRARY_URL = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/dist/exercises.json';
+const LIBRARY_URL = '**/exercise-library.json';
 
 async function openSession(page: Page, status: 'active' | 'completed' = 'active') {
   const cloudRequests: string[] = [];

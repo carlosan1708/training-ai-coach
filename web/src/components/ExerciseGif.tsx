@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Box } from '@mui/material';
 import FitnessCenterIcon from '@mui/icons-material/FitnessCenter';
-import { exerciseImageUrl } from '../lib/exerciseLibrary';
+import { demoId, exerciseImageUrl } from '../lib/exerciseLibrary';
 
 interface Props {
   gifUrl?: string;
-  /** free-exercise-db relative paths — frames are cycled to animate. */
+  /** Library frames or a bundled demonstration thumbnail. */
   images?: string[];
   size?: number | string;
+  height?: number | string;
   fit?: 'cover' | 'contain';
   rounded?: number;
   /** Set false to show only the first frame (e.g. list thumbnails). */
@@ -25,12 +26,17 @@ export default function ExerciseGif(props: Props) {
   return <ExerciseGifSource key={source} {...props} />;
 }
 
-function ExerciseGifSource({ gifUrl, images, size = 72, fit = 'cover', rounded = 2, animate = true, alt = 'exercise demo' }: Props) {
+function ExerciseGifSource({ gifUrl, images, size = 72, height = size, fit = 'cover', rounded = 2, animate = true, alt = 'exercise demo' }: Props) {
   const [frame, setFrame] = useState(0);
-  const [failed, setFailed] = useState(false);
-
-  const frames = images ?? [];
-  const shouldCycle = !gifUrl && animate && frames.length > 1 && !failed;
+  const [failed, setFailed] = useState<string[]>([]);
+  const id = demoId(images);
+  const demo = id ? `/demos/${id}.gif` : undefined;
+  const poster = id ? `/demos/${id}.jpg` : undefined;
+  // Keep a broken custom URL visible as a missing preview while the user edits it.
+  const sources = gifUrl ? [gifUrl] : [animate && demo, poster];
+  const preferred = sources.find(url => url && !failed.includes(url));
+  const frames = gifUrl ? [] : (images ?? []).map(exerciseImageUrl).filter(url => !failed.includes(url));
+  const shouldCycle = !preferred && animate && frames.length > 1;
 
   useEffect(() => {
     if (!shouldCycle) return;
@@ -38,9 +44,9 @@ function ExerciseGifSource({ gifUrl, images, size = 72, fit = 'cover', rounded =
     return () => clearInterval(id);
   }, [shouldCycle, frames.length]);
 
-  const src = gifUrl ?? (frames.length ? exerciseImageUrl(frames[frame % frames.length]) : null);
+  const src = preferred || frames[frame] || frames[0];
 
-  if (!src || failed) {
+  if (!src) {
     return (
       <Box
         component="span"
@@ -49,7 +55,7 @@ function ExerciseGifSource({ gifUrl, images, size = 72, fit = 'cover', rounded =
         aria-hidden={!alt || undefined}
         sx={{
           width: size,
-          height: size,
+          height,
           borderRadius: rounded,
           bgcolor: 'grey.100',
           display: 'flex',
@@ -69,12 +75,13 @@ function ExerciseGifSource({ gifUrl, images, size = 72, fit = 'cover', rounded =
       component="img"
       src={src}
       alt={alt}
-      onError={() => setFailed(true)}
+      loading="lazy"
+      onError={() => setFailed(previous => [...previous, src])}
       sx={{
         width: size,
-        height: size,
+        height,
         borderRadius: rounded,
-        objectFit: fit,
+        objectFit: id && src !== gifUrl ? 'contain' : fit,
         bgcolor: 'grey.100',
         flexShrink: 0,
       }}

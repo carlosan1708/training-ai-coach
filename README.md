@@ -56,4 +56,4 @@ The mobile-first client uses **React, TypeScript and Material UI**. **Firebase A
 
 The source requires written permission to reuse. [Project license](LICENSE.md)
 
-Exercise data and demonstrations come from [free-exercise-db](https://github.com/yuhonas/free-exercise-db).
+The local exercise catalog extends [free-exercise-db](https://github.com/yuhonas/free-exercise-db). Its original photo pairs are served by that project. The bundled GIF excerpts and thumbnails are adapted from videos by Goulart via [wger](https://wger.de/), licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). [Individual sources and changes](web/public/demos/credits.txt).

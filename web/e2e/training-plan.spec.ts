@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { demoId, matchExercise, searchExercises, type LibraryExercise } from '../src/lib/exerciseLibrary';
+import { sessionEstimate } from '../src/lib/sessionEstimate';
 import { expect, test } from '@playwright/test';
 import type { DemoDb } from '../src/demo/db';
 import { enterDemo } from './helpers';
@@ -47,7 +50,7 @@ test('plan uses the selected goal and time and waits for approval after an exerc
 
 test('a focused plan and its blank replacement search both keep the upper-chest emphasis on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 660 });
-  await page.route('https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/dist/exercises.json', route =>
+  await page.route('**/exercise-library.json', route =>
     route.fulfill({ json: [
       { id: 'Dumbbell_Bench_Press', name: 'Dumbbell Bench Press', primaryMuscles: ['chest'],
         instructions: [], images: ['Dumbbell_Bench_Press/0.jpg'] },
@@ -66,7 +69,7 @@ test('a focused plan and its blank replacement search both keep the upper-chest 
   const day = review.getByRole('region', { name: 'Day 1', exact: true });
   const target = day.locator('.MuiCard-root').first();
   await expect(target.getByText('Incline Dumbbell Bench Press', { exact: true })).toBeVisible();
-  await expect(target.locator('img')).toHaveAttribute('src', /Incline_Dumbbell_Press\/0\.jpg$/);
+  await expect(target.locator('img')).toHaveAttribute('src', /demos\/537\.gif$/);
   await expect(target.getByText('upper chest', { exact: true })).toBeVisible();
   await target.getByRole('button', { name: 'Replace Incline Dumbbell Bench Press', exact: true }).click();
   await page.getByRole('dialog', { name: 'Replace exercise', exact: true })
@@ -78,4 +81,87 @@ test('a focused plan and its blank replacement search both keep the upper-chest 
   await expect(alternatives.getByRole('radio', { name: 'Low-to-High Cable Fly', exact: true })).toBeVisible();
   await expect(alternatives.getByRole('button', { name: 'Review exercise', exact: true })).toBeInViewport();
   expect(await page.evaluate(() => localStorage.getItem('tac_demo_db'))).toBe(original);
+});
+
+test('90-minute plans show every day’s actual estimate and update immediately after edits', async ({ page }) => {
+  await page.route('https://raw.githubusercontent.com/**', route => route.abort());
+  await enterDemo(page);
+  await page.goto('/routines');
+  const before = await page.evaluate(() => localStorage.getItem('tac_demo_db'));
+  await page.getByRole('button', { name: 'Generate with AI' }).click();
+  await page.getByRole('spinbutton', { name: 'Minutes per session' }).fill('90');
+  await page.getByRole('button', { name: 'Generate', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Review your training plan' });
+  await expect(review.getByText('Estimated time · 88:00 min')).toHaveCount(4);
+  const day = review.getByRole('region', { name: 'Day 1', exact: true });
+  await expect(day.getByText('Warm-up 5:00 · Work 16:00 · Rest 60:00 · Transitions 7:00')).toBeVisible();
+  await expect(day.locator('img').first()).toHaveAttribute('src', '/demos/615.gif');
+  await day.getByRole('button', { name: 'Edit', exact: true }).first().click();
+  const config = page.getByRole('dialog', { name: 'Barbell Squat', exact: true });
+  await config.getByLabel('Rest (sec)').fill('0');
+  await config.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(day.getByText('Estimated time · 80:30 min')).toBeVisible();
+  await expect(day.getByText(/falls short/)).toBeVisible();
+  await expect(review.getByText('Estimated time · 88:00 min')).toHaveCount(3);
+  expect(await page.evaluate(() => localStorage.getItem('tac_demo_db'))).toBe(before);
+});
+
+test('the bundled catalog pages beyond thirty and filters real GIFs on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 690 });
+  await page.route('https://raw.githubusercontent.com/**', route => route.abort());
+  await enterDemo(page);
+  const id = await page.evaluate(() => (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).routines[0].id);
+  await page.goto(`/routines/${id}`);
+  await page.getByRole('button', { name: 'Add exercise', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Add exercise', exact: true });
+  await expect(picker.getByText(/1–30 \/ 1\d{3}/)).toBeVisible();
+  const first = await picker.getByRole('option').first().innerText();
+  await picker.getByRole('button', { name: 'Next exercises' }).click();
+  await expect(picker.getByText(/31–60/)).toBeVisible();
+  expect(await picker.getByRole('option').first().innerText()).not.toBe(first);
+  const query = picker.getByRole('combobox');
+  await query.fill('peso muerto rumano con mancuernas');
+  await expect(picker.getByRole('option').first()).toContainText('Dumbbell Romanian Deadlift');
+  await query.fill('jalón al pecho');
+  await picker.getByRole('button', { name: 'GIFs only' }).click();
+  const lat = picker.getByRole('option').first();
+  await expect(lat).toContainText('Wide-Grip Lat Pulldown');
+  await expect(lat.locator('img')).toHaveAttribute('src', '/demos/355.gif');
+  await expect.poll(() => lat.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await query.fill('Pendlay');
+  await picker.getByRole('option', { name: /Pendlay Row/ }).click();
+  const config = page.getByRole('dialog', { name: 'Pendlay Row' });
+  await expect(config.locator('img')).toHaveAttribute('src', '/demos/448.gif');
+  await expect(config.getByRole('button', { name: 'Save', exact: true })).toBeInViewport();
+});
+
+test('all bundled demos, translations and exercise IDs resolve without network requests', () => {
+  const catalog: LibraryExercise[] = JSON.parse(readFileSync('public/exercise-library.json', 'utf8'));
+  const spanish = JSON.parse(readFileSync('src/lib/exerciseNames.es.json', 'utf8'));
+  expect(new Set(catalog.map(item => item.id)).size).toBe(catalog.length);
+  expect(catalog.filter(item => !spanish[item.id])).toEqual([]);
+  const demos = catalog.flatMap(item => demoId(item.images) ?? []);
+  expect(new Set(demos).size).toBeGreaterThanOrEqual(87);
+  for (const id of demos) {
+    const gif = readFileSync(`public/demos/${id}.gif`);
+    expect(gif.subarray(0, 6).toString()).toBe('GIF89a');
+    expect(gif.includes('NETSCAPE2.0')).toBe(true);
+    expect(readFileSync(`public/demos/${id}.jpg`).length).toBeGreaterThan(100);
+  }
+  expect(searchExercises(catalog, 'pecho', 10).every(item => item.primaryMuscles.includes('chest'))).toBe(true);
+  expect(searchExercises(catalog, 'pecho superior').map(item => item.id)).toContain('Incline_Dumbbell_Press');
+  expect(searchExercises(catalog, 'jalón al pecho')[0].id).toBe('Wide-Grip_Lat_Pulldown');
+  expect(matchExercise(catalog, 'DB RDL')?.id).toBe('Dumbbell_Romanian_Deadlift');
+  expect(matchExercise(catalog, 'Jalon al pecho')?.id).toBe('Wide-Grip_Lat_Pulldown');
+  expect(matchExercise(catalog, 'Incline Dumbbell Bench Press')?.id).toBe('Incline_Dumbbell_Press');
+  expect(matchExercise(catalog, 'Unlisted cable squat variation')).toBeNull();
+});
+
+test('the estimate uses prescribed seconds, default rest and only the gaps between sets', () => {
+  expect(sessionEstimate([
+    { name: 'Squat', sets: 3, reps: 12 },
+    { name: 'Hold', sets: 2, reps: 0, duration_sec: 25, rest_sec: 0 },
+  ], 15)).toEqual({ warmup: 300, work: 158, transitions: 60, rest: 180, total: 698, short: true, over: false });
+  expect(sessionEstimate([], 90).total).toBe(0);
+  expect(sessionEstimate([{ name: 'Bike', sets: 1, reps: 0, duration_sec: 5101 }], 90).over).toBe(true);
 });

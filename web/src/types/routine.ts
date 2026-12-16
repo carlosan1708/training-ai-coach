@@ -44,9 +44,9 @@ export interface RoutineExercise extends LoadConvention {
   notes?: string;
   /** Custom animated GIF URL (takes priority over library images). */
   gif_url?: string;
-  /** free-exercise-db relative image paths — two frames animated as a GIF. */
+  /** Library frame paths or a local demonstration thumbnail. */
   images?: string[];
-  /** free-exercise-db id when picked from the library. */
+  /** Stable exercise library ID. */
   library_id?: string;
   instructions?: string[];
 }
@@ -210,6 +210,7 @@ export interface GeneratedRoutine {
     muscle_group?: string;
     sets: number;
     reps: number;
+    duration_sec?: number;
     weight_kg?: number | null;
     rest_sec?: number;
     notes?: string;

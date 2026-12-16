@@ -128,6 +128,15 @@ test('the optional rest timer starts only after a newly completed set and suppor
   expect(aiRequests).toEqual([]);
 });
 
+test('an explicit zero rest does not launch the default countdown', async ({ page }) => {
+  await openToolsSession(page, 'active', 0);
+  await page.getByTestId('workout-options').locator('summary').click();
+  await page.getByRole('switch', { name: 'Rest timer', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Complete set 2 of Bench Press', exact: true }).check();
+  await expect(page.getByRole('timer', { name: 'Rest remaining', exact: true })).toHaveText('00:00');
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toHaveCount(0);
+});
+
 test('rest without an exercise prescription uses ninety seconds', async ({ page }) => {
   const aiRequests = await openToolsSession(page, 'active', null);
   await page.getByTestId('workout-options').locator('summary').click();

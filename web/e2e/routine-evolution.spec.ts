@@ -29,7 +29,7 @@ async function seed(page: Page, routine: Routine = {
   id: ROUTINE_ID, name: 'Evolving training plan', exercises: [exercise()],
 }, workouts: WorkoutSession[] = [session('latest', '2026-10-16'), session('older', '2026-10-09')]) {
   await page.clock.install({ time: new Date('2026-10-18T16:00:00Z') });
-  await page.route('https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/dist/exercises.json', route =>
+  await page.route('**/exercise-library.json', route =>
     route.fulfill({ json: [] }));
   await enterDemo(page);
   await page.evaluate(({ selectedRoutine, sessions }) => {

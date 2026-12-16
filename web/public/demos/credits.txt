@@ -1,0 +1,271 @@
+Exercise demonstrations • Training AI Coach
+
+Original videos by Goulart via https://wger.de/
+Licensed under Creative Commons Attribution-ShareAlike 4.0 International
+https://creativecommons.org/licenses/by-sa/4.0/
+
+These silent, resized GIF excerpts and preview frames are shared under the same license.
+The number before each title is the filename in /demos/.
+Exercise metadata and remote photo pairs from https://github.com/yuhonas/free-exercise-db
+Additional exercises and Spanish names by Training AI Coach.
+
+12 · Seated Hip Adduction
+https://wger.de/media/exercise-video/12/a79a9c84-d84f-4152-a8f1-8c524343f0c3.mp4
+
+46 · Barbell Lunges Standing
+https://wger.de/media/exercise-video/46/2c48bf6f-e1ba-406c-9a5e-48707abcf4c5.mp4
+
+73 · Bench Press
+https://wger.de/media/exercise-video/73/636fc5a2-b156-4de7-9c1a-6f9ff8a74ccb.MP4
+
+75 · Benchpress Dumbbells
+https://wger.de/media/exercise-video/75/9b11376f-ba10-4e74-b43d-fd22a077e960.mp4
+
+81 · Bent Over Dumbbell Rows (Single Arm)
+https://wger.de/media/exercise-video/81/e77555c7-8165-44c9-904d-2007471d8232.mp4
+
+82 · Bent-over Lateral Raises
+https://wger.de/media/exercise-video/82/9f73d70f-3a98-4217-8721-1497b033e224.mp4
+
+83 · Bent Over Rowing
+https://wger.de/media/exercise-video/83/087194df-3359-4137-a902-9f8d20a79d1f.mp4
+
+91 · Biceps Curls With Barbell
+https://wger.de/media/exercise-video/91/116bd377-03f1-4cbb-b766-0e7b71fedc77.mp4
+
+92 · Biceps Curls With Dumbbell
+https://wger.de/media/exercise-video/92/4b2bd6aa-6104-48c1-a7db-4a333dc2aff0.mp4
+
+95 · Biceps Curl With Cable
+https://wger.de/media/exercise-video/95/8294680f-3e56-4947-af14-9d66645dd8e2.MP4
+
+161 · Cross-Bench Dumbbell Pullovers
+https://wger.de/media/exercise-video/161/3d9b72f6-22da-49f1-93eb-3d09ba7070e4.mp4
+
+184 · Deadlifts
+https://wger.de/media/exercise-video/184/264851ae-0fa3-4ff8-9f55-4208c7fe1f2d.mp4
+
+194 · Dips
+https://wger.de/media/exercise-video/194/7bd969ea-a602-420b-ab92-607388f2f91b.mp4
+
+205 · Dumbbell Lunges Standing
+https://wger.de/media/exercise-video/205/93b5f6bd-bddc-4a47-9a7c-f1be45c52b1c.mp4
+
+206 · Dumbbell Lunges Walking
+https://wger.de/media/exercise-video/206/bbf28534-6771-4bb3-934a-e8a7cb7961b8.mp4
+
+211 · Dumbbell Triceps Extension
+https://wger.de/media/exercise-video/211/12fa59a1-5578-4b5c-bb23-f71bc98afa09.MP4
+
+222 · Facepull
+https://wger.de/media/exercise-video/222/8cce1853-e034-4953-8c41-0ba52b4442e7.mp4
+
+238 · Fly With Dumbbells
+https://wger.de/media/exercise-video/238/8b5935a2-0cfb-4579-9e8f-40b6218d1d25.MP4
+
+245 · Skullcrusher Dumbbells
+https://wger.de/media/exercise-video/245/dc3e5939-7f95-44a1-8329-a62941d04a84.MP4
+
+246 · Skullcrusher SZ-bar
+https://wger.de/media/exercise-video/246/0f5dd0d2-6c1e-4482-bdd5-6d4532e2e64d.mp4
+
+256 · Front Raises
+https://wger.de/media/exercise-video/256/c45375e3-e0a6-4d1b-ac0d-0364c97e399f.mp4
+
+257 · Front Squats
+https://wger.de/media/exercise-video/257/2a94a916-5508-41d7-8a6f-d98baf3f085e.mp4
+
+272 · Hammer Curls
+https://wger.de/media/exercise-video/272/90caa959-13da-4620-94cb-d99212158bb8.mp4
+
+275 · Hammercurls on Cable
+https://wger.de/media/exercise-video/275/aa8b1e86-f7ab-45c1-8bc7-19275b47cacb.mp4
+
+294 · Hip Thrust
+https://wger.de/media/exercise-video/294/c6cf78b8-25b8-4afe-854b-6d29af10fcc9.mp4
+
+341 · Squats on Multipress
+https://wger.de/media/exercise-video/341/cef007d0-38a1-4534-a7f9-bed5309e0c95.mp4
+
+348 · Lateral Raises
+https://wger.de/media/exercise-video/348/db747ec0-6f38-4735-a0e4-5e5048a7536c.mp4
+
+349 · Lateral Rows on Cable, One Armed
+https://wger.de/media/exercise-video/349/c4f0a4e3-fac5-427e-952e-32f68f759730.mp4
+
+355 · Lat Pull Down (Straight Back)
+https://wger.de/media/exercise-video/355/f4e760e3-bc34-4aa1-a1b4-650a07338377.mp4
+
+365 · Leg Curls (laying)
+https://wger.de/media/exercise-video/365/61c8c988-2a61-4254-b992-52f68b822eff.mp4
+
+366 · Leg Curls (sitting)
+https://wger.de/media/exercise-video/366/b230ec0b-1c08-4578-9d27-7e7fd5ff6392.mp4
+
+367 · Leg Curls (standing)
+https://wger.de/media/exercise-video/367/514f8af8-876e-43c5-9b44-54c984d94f88.mp4
+
+371 · Leg Press
+https://wger.de/media/exercise-video/371/ead7ed04-41e9-46f2-86c4-72694229ba72.mp4
+
+374 · Leg Presses (wide)
+https://wger.de/media/exercise-video/374/4f1ab810-83fd-44c7-9587-71b569781102.mp4
+
+375 · Leg Press on Hackenschmidt Machine
+https://wger.de/media/exercise-video/375/042c0c50-5186-439f-acd7-653880231508.mp4
+
+380 · Leverage Machine Iso Row
+https://wger.de/media/exercise-video/380/ecf00a6d-4f92-4ee6-88eb-dbc4ba613120.mp4
+
+448 · Pendelay Rows
+https://wger.de/media/exercise-video/448/00aeec11-15ff-4ce0-a880-b0f411632987.mp4
+
+465 · Preacher Curls
+https://wger.de/media/exercise-video/465/be212721-5167-4a2f-9a16-70d8a8c5aec7.mp4
+
+475 · Pull-ups
+https://wger.de/media/exercise-video/475/11ab2a25-ca6b-481f-9161-1043c17e2534.mp4
+
+507 · Romanian Deadlift
+https://wger.de/media/exercise-video/507/b683ff23-5eb7-4631-bd82-12ca7cd61165.mp4
+
+512 · Rowing seated, narrow grip
+https://wger.de/media/exercise-video/512/ab5212dc-7bd7-499e-9cc1-c6449948fe1b.mp4
+
+537 · Incline Bench Press - Dumbbell
+https://wger.de/media/exercise-video/537/e8987644-a057-43e4-a404-b9794dfe23ad.mp4
+
+538 · Incline Bench Press - Barbell
+https://wger.de/media/exercise-video/538/1add5513-4c51-49d1-affe-e8ccfc6a4526.mp4
+
+543 · Shoulder Press, on Machine
+https://wger.de/media/exercise-video/543/73d2d156-0e3d-4a2b-8849-a3365863e83a.mp4
+
+566 · Shoulder Press, Barbell
+https://wger.de/media/exercise-video/566/7e0d9484-1226-486c-9c57-990fac0e258a.mp4
+
+567 · Shoulder Press, Dumbbells
+https://wger.de/media/exercise-video/567/f8d771f9-492f-4743-a45d-747a3ef735ae.mp4
+
+570 · Shoulder Shrug
+https://wger.de/media/exercise-video/570/d79897e2-4593-4e50-8e8f-eb43a692c123.mp4
+
+572 · Shrugs, Dumbbells
+https://wger.de/media/exercise-video/572/06aa0297-4619-45d5-bc25-90cce4979d1a.mp4
+
+575 · Shrugs on Multipress
+https://wger.de/media/exercise-video/575/412b58c0-b11a-4f05-9a3b-f57076ad3082.mp4
+
+584 · Single-arm Preacher Curl
+https://wger.de/media/exercise-video/584/b9e771b9-0a63-4157-9aa2-6c3ccbeccfc3.mp4
+
+590 · Sitting Calf Raises
+https://wger.de/media/exercise-video/590/aced4d22-1d08-49a0-90e8-09b2c07b7f00.mp4
+
+615 · Squats
+https://wger.de/media/exercise-video/615/4a49b327-60a9-4e14-838f-42146a0f8c47.mp4
+
+622 · Standing Calf Raises
+https://wger.de/media/exercise-video/622/53776e4d-a2f3-4042-b3c1-b0f2be2d99af.mp4
+
+630 · Sumo Deadlift
+https://wger.de/media/exercise-video/630/f5e3c55a-d660-446d-90ae-692b07cfaec0.mp4
+
+655 · Tricep Dumbbell Kickback
+https://wger.de/media/exercise-video/655/ccc244f4-5963-40f0-9135-b215c3b173cb.mp4
+
+659 · Triceps Extensions on Cable
+https://wger.de/media/exercise-video/659/79051f8d-83b4-47e5-8397-234f6a7fde22.mp4
+
+660 · Triceps Extensions on Cable With Bar
+https://wger.de/media/exercise-video/660/be6eded8-0bbb-4590-8240-07fc3f1fee36.MP4
+
+687 · Overhead Press
+https://wger.de/media/exercise-video/687/736a5e12-013b-4fdc-a053-c855757f706d.mp4
+
+693 · Upright Row, SZ-bar
+https://wger.de/media/exercise-video/693/135c4611-8779-416e-9162-9f436b9dd094.mp4
+
+802 · Barbell Lunges Walking
+https://wger.de/media/exercise-video/802/9ebb6c1d-24d0-4ae5-a0ee-06ab7f9662e8.mp4
+
+803 · One Arm Triceps Extensions on Cable
+https://wger.de/media/exercise-video/803/1fddad2d-5db2-410c-bab4-e7de13de676b.mp4
+
+909 · Reverse Nordic Curl
+https://wger.de/media/exercise-video/909/2ba309a0-451a-4cd5-bc4e-72c075ab70b2.mp4
+
+1117 · Seated Cable Row
+https://wger.de/media/exercise-video/1117/164a6d0d-dacf-44f3-81f1-8e74a35b0300.mp4
+
+1138 · Incline bench pulldown
+https://wger.de/media/exercise-video/1138/2000c007-1e08-4999-9515-da5b84f277b9.mp4
+
+1192 · Alternating Biceps Curls With Dumbbell
+https://wger.de/media/exercise-video/1192/83e33344-7543-4e0f-81b4-43990d38e7f3.mp4
+
+1270 · Low Pulley Cable Fly
+https://wger.de/media/exercise-video/1270/ba908bfe-ce54-4d14-be88-f5f5827761f0.MP4
+
+1304 · Meadows Row
+https://wger.de/media/exercise-video/1304/ce88956b-bc16-499d-a71d-7cf4d7147906.mp4
+
+1414 · Hack Squats
+https://wger.de/media/exercise-video/1414/c2928ee4-f89a-458c-aa44-eadc36049a17.mp4
+
+1480 · Lying Triceps Extensions
+https://wger.de/media/exercise-video/1480/c02011b0-2a2e-4fc1-a5d7-fb5c861b65ad.mp4
+
+1509 · Cable Tricep Kickback
+https://wger.de/media/exercise-video/1509/2a423950-1004-4f5c-a36c-a94d66e40749.MP4
+
+1513 · Overhead Cable Tricep Extension
+https://wger.de/media/exercise-video/1513/fd300c18-73e5-4441-a863-833e5bde49a2.MP4
+
+1593 · Smith Machine Split Squat
+https://wger.de/media/exercise-video/1593/7a191c6a-5fa5-49d0-b62c-8e7d609a6e21.mp4
+
+1660 · Cable Chest Press - Incline
+https://wger.de/media/exercise-video/1660/af97b9ee-c20c-48d1-9618-c660cf9627c3.MP4
+
+1691 · Cable Fly Lower Chest
+https://wger.de/media/exercise-video/1691/d6f679ac-5ab1-489b-97e5-2425d4606698.MP4
+
+1694 · Flat Machine Press
+https://wger.de/media/exercise-video/1694/f6e35627-9e39-4feb-92be-21e7837afe0c.MP4
+
+1706 · Bulgarian Squat with Dumbbells
+https://wger.de/media/exercise-video/1706/b49070e3-e460-4ad5-be17-fbcaa13ba6e9.mp4
+
+1725 · Seated Row (Machine)
+https://wger.de/media/exercise-video/1725/c0b21805-f0f8-4d42-8e09-595b6232c3e7.mp4
+
+1726 · Straight-Arm Pulldown (Cable)
+https://wger.de/media/exercise-video/1726/5225e2d2-7491-46d6-8fe4-935dadee9342.mp4
+
+1731 · Front Raise (Cable)
+https://wger.de/media/exercise-video/1731/9b6c6282-b62a-43aa-98a4-98f236e3a7ee.mp4
+
+1744 · Machine Side Lateral Raises
+https://wger.de/media/exercise-video/1744/252137db-e041-426c-8445-dc1278283e1d.mp4
+
+1748 · Machine Hip Abduction
+https://wger.de/media/exercise-video/1748/a98aa4e6-59be-44f0-83a6-f389e7395d8a.mp4
+
+1773 · Legend Incline Bench Press
+https://wger.de/media/exercise-video/1773/616c91f9-2970-4632-958f-a41a4a699bdd.MP4
+
+1775 · Pec deck rear delt fly
+https://wger.de/media/exercise-video/1775/4e40061f-6f69-4ba0-9938-af7081180401.mp4
+
+1900 · Tricep Rope Pushdowns
+https://wger.de/media/exercise-video/1900/007caf9d-6be0-4e9e-8b72-577a666d23e5.MP4
+
+1922 · Seated Cable chest fly
+https://wger.de/media/exercise-video/1922/ca41bcdc-e07b-40d3-a8c5-49cc59713710.MP4
+
+2623 · Plate-Loaded Lat Pulldown
+https://wger.de/media/exercise-video/2623/df4f0227-97da-458a-9dbb-113e41e881be.mp4
+
+2669 · Bent Over Dumbbell Rows (Two Arms)
+https://wger.de/media/exercise-video/2669/812acc12-bc73-4fed-b00f-732c43dcf369.mp4

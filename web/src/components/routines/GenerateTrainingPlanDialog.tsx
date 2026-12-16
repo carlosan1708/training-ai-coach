@@ -1,3 +1,4 @@
+import SessionEstimate from './SessionEstimate';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField, Typography, useMediaQuery, type Theme } from '@mui/material';
@@ -130,9 +131,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
           {draft.days.map((day, dayIndex) => <Stack key={day.id} spacing={1} component="section" aria-labelledby={`plan-day-${day.id}`}
             sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1.5 }}>
             <Typography id={`plan-day-${day.id}`} component="h3" variant="subtitle1" fontWeight={700}>{day.name}</Typography>
-            {300 + 30 * (day.exercises.length - 1) + day.exercises.reduce((seconds, exercise) => seconds
-              + exercise.sets * (exercise.duration_sec ?? Math.max(30, exercise.reps * 3)) + (exercise.sets - 1) * (exercise.rest_sec ?? 60), 0)
-              > preferences.minutes_per_session * 60 && <Alert severity="warning">{t('trainingPlan.overTime')}</Alert>}
+            <SessionEstimate exercises={day.exercises} minutes={preferences.minutes_per_session} />
             {day.exercises.map((exercise, index) => <RoutineExerciseCard key={exercise.id} exercise={exercise}
               disabled={!!busy} canMoveUp={index > 0} canMoveDown={index < day.exercises.length - 1}
               onEdit={() => setSelection({ day: dayIndex, exercise: index, mode: 'edit' })}
@@ -160,6 +159,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
             <TextField fullWidth type="number" label={t('trainingPlan.minutes')} value={minutes} disabled={!!busy} error={!validMinutes}
               slotProps={{ htmlInput: { min: 15, max: 120, step: 1 } }} onChange={event => setMinutes(event.target.value)} />
           </Stack>
+          <Typography variant="caption" color="text.secondary">{t('trainingPlan.timeHint')}</Typography>
           <TextField fullWidth label={t('routines.focus')} value={focus} disabled={!!busy} placeholder={t('routines.focusPlaceholder')}
             slotProps={{ htmlInput: { maxLength: 250 } }} onChange={event => setFocus(event.target.value)} />
           <TextField fullWidth multiline rows={2} label={t('exerciseLog.notes')} value={notes} disabled={!!busy}

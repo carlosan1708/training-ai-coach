@@ -10,6 +10,7 @@ import { completeWorkoutSession, getActiveWorkoutSessions, getRoutines, getWorko
 import { isDateKey, localDateKey } from '../lib/dates';
 import { compareWorkoutSessionsNewestFirst } from '../lib/sessionOrder';
 import { buildWorkoutDaySwap, getScheduledWorkouts, hasRoutineSchedule, selectTrainingRoutine, workoutMatchesSession } from '../lib/trainingSchedule';
+import { sessionEstimate } from '../lib/sessionEstimate';
 import { startSavedWorkout } from '../lib/startWorkout';
 import { waitForWorkoutAutosaves } from '../lib/workoutAutosaves';
 import { getWorkoutWeightUnit } from '../lib/units';
@@ -169,6 +170,8 @@ export default function DashboardPage() {
   const todayWorkout = pending[0] ?? scheduled[0];
   const hasSchedule = !!nextRoutine && hasRoutineSchedule(nextRoutine);
   const heroRoutine = active ? activity.routines.find(routine => routine.id === active.routine_id) : nextRoutine;
+  const heroExercises = active ? undefined : todayWorkout?.day?.exercises
+    ?? (heroRoutine?.days?.length ? undefined : heroRoutine?.exercises);
   const heroDay = active
     ? active.day_name ?? heroRoutine?.days?.find(day => day.id === active.day_id)?.name
     : todayWorkout?.day?.name;
@@ -259,7 +262,8 @@ export default function DashboardPage() {
               </Typography>
               {heroDay && <Typography sx={{ mt: 0.5, overflowWrap: 'anywhere' }}>{heroDay}</Typography>}
               {heroRoutine?.training_plan?.minutes_per_session && <Typography color="text.secondary">
-                {t('redesign.today.workoutMinutes', { count: heroRoutine.training_plan.minutes_per_session })}
+                {heroExercises?.length ? t('trainingPlan.estimatedMinutes', { count: Math.round(sessionEstimate(heroExercises).total / 60) })
+                  : t('trainingPlan.targetMinutes', { count: heroRoutine.training_plan.minutes_per_session })}
               </Typography>}
             </Box>}
             <Button onClick={openTraining} variant="contained" disabled={loading || starting} startIcon={<PlayArrowRoundedIcon />}
@@ -307,7 +311,7 @@ export default function DashboardPage() {
               <Typography component="span" display="block" fontWeight={650}>{day?.name ?? routine.name}</Typography>
               {!!(day || routine.training_plan?.minutes_per_session) && <Typography component="span" display="block" color="text.secondary">
                 {[day ? routine.name : '', routine.training_plan?.minutes_per_session
-                  ? t('redesign.today.workoutMinutes', { count: routine.training_plan.minutes_per_session }) : ''].filter(Boolean).join(' · ')}
+                  ? t('trainingPlan.estimatedMinutes', { count: Math.round(sessionEstimate(day?.exercises ?? routine.exercises).total / 60) }) : ''].filter(Boolean).join(' · ')}
               </Typography>}
             </Box>} sx={{ m: 0, px: 0.5, py: 0.5, minHeight: 56, border: 1, borderRadius: 2,
               borderColor: key === chosenWorkoutKey ? 'primary.main' : 'divider',

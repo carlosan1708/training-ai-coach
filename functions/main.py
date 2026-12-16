@@ -26,7 +26,8 @@ from lib.measurements import comparable_weight_series, local_today, workout_roll
 from lib.qa_runtime import qa_runtime_options
 from lib.qa_manual_chat import qa_manual_chat_scope
 from lib.smtp_delivery import log_smtp_failure, normalize_smtp_password, smtp_sender
-from lib.training_plan import training_measurements, training_measurement_sources, validate_generated_plan, validate_plan_preferences
+from lib.training_plan import (SessionTimeError, time_instructions, training_measurements, training_measurement_sources,
+                               validate_generated_plan, validate_plan_preferences)
 
 # Set before importing access/usage decorators so every function uses the
 # configured environment identity, including notifications and schedulers.
@@ -434,16 +435,23 @@ def generate_routine(req: https_fn.CallableRequest) -> dict:
             "Return JSON only: {\"name\":\"...\",\"description\":\"...\",\"days\":[{\"name\":\"...\",\"exercises\":["
             "{\"name\":\"...\",\"muscle_group\":\"...\",\"sets\":2,\"reps\":8,\"weight_kg\":null,\"rest_sec\":60,\"notes\":\"...\"}]}]}.\n"
             "Return exactly the requested number of days, with distinct focus names that do not specify weekdays. "
-            "Balance recovery across the week. Use lighter days if the frequency is high. Each day must fit the time limit: "
-            "allow 5 minutes for warm-up, at least max(30 seconds, 3 seconds per rep) per set, all between-set rests, and 30 seconds between exercises. "
-            "Use fewer movements and sets for short sessions. Set weight_kg to null for unknown loads, 0 for bodyweight.\n"
+            "Balance recovery across the week. Use lighter days if the frequency is high. "
+            + time_instructions(preferences["minutes_per_session"]) +
+            " Set weight_kg to null for unknown loads, 0 for bodyweight.\n"
             + ROUTINE_FOCUS_RULES + "\n" + LOAD_RULES + "\nUse standard English exercise names for the library. "
             f"Write all plan and day names, descriptions and notes in {'Spanish' if language == 'es' else 'English'}."
         )
-        response = _invoke_llm(make_llm("general", max_output_tokens=2000 + 1100 * preferences["days_per_week"]),
-                               [HumanMessage(content=prompt)])
+        llm = make_llm("general", max_output_tokens=2000 + 1400 * preferences["days_per_week"])
+        messages = [HumanMessage(content=prompt)]
         try:
-            routine = validate_generated_plan(_extract_json(_content_text(response)), preferences)
+            response = _invoke_llm(llm, messages)
+            try:
+                routine = validate_generated_plan(_extract_json(_content_text(response)), preferences)
+            except SessionTimeError as timing:
+                # One bounded correction with measured totals. Never mutate an existing plan or inflate loads.
+                correction = f"{timing} Revise the full JSON plan, preserving the focus and all restrictions."
+                response = _invoke_llm(llm, [*messages, response, HumanMessage(content=correction)])
+                routine = validate_generated_plan(_extract_json(_content_text(response)), preferences)
             validate_requested_area(area, (exercise for day in routine["days"] for exercise in day["exercises"]))
         except ValueError as error:
             raise https_fn.HttpsError(https_fn.FunctionsErrorCode.INTERNAL, "Could not generate a routine within the selected time. Please try again.") from error

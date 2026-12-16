@@ -124,7 +124,7 @@ export default function WorkoutSessionPage() {
       .then(next => {
         exerciseKeys.current = next?.exercises.map(() => crypto.randomUUID()) ?? [];
         sessionRef.current = next; setSession(next);
-        setRest({ trigger: 0, seconds: next?.exercises.find(exercise => exercise.sets.some(set => !set.done))?.rest_sec || 90 });
+        setRest({ trigger: 0, seconds: next?.exercises.find(exercise => exercise.sets.some(set => !set.done))?.rest_sec ?? 90 });
       })
       .catch(() => setSaveError(true))
       .finally(() => setLoading(false));
@@ -331,8 +331,10 @@ export default function WorkoutSessionPage() {
       ),
     }));
     if (updated && field === 'done' && value === true && !set.done) {
-      setRest(previous => ({ trigger: previous.trigger + 1, seconds: exercise.rest_sec || 90 }));
       const updatedExercise = updated.exercises[exIdx];
+      const nextMovement = hasCompletedExercise(updatedExercise)
+        && updated.exercises.some(item => item.sets.some(set => !set.done));
+      setRest(previous => ({ trigger: previous.trigger + 1, seconds: nextMovement ? 60 : exercise.rest_sec ?? 90 }));
       if (earnsExercisePoints(updatedExercise)) {
         setPointsNotice({ id: crypto.randomUUID(), sessionId: updated.id });
       }

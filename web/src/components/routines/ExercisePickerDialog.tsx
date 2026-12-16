@@ -16,6 +16,8 @@ import {
   Typography,
   useAutocomplete,
 } from '@mui/material';
+import ChevronLeft from '@mui/icons-material/ChevronLeft';
+import ChevronRight from '@mui/icons-material/ChevronRight';
 import AddIcon from '@mui/icons-material/Add';
 import AutoFixHighRoundedIcon from '@mui/icons-material/AutoFixHighRounded';
 import CloseIcon from '@mui/icons-material/Close';
@@ -24,7 +26,9 @@ import ExerciseGif from '../ExerciseGif';
 import ExerciseConfigDialog from './ExerciseConfigDialog';
 import ExerciseSubstitutionDialog from '../workouts/ExerciseSubstitutionDialog';
 import {
+  demoId,
   loadExerciseLibrary,
+  matchExercise,
   exerciseDisplayName,
   exerciseTerm,
   searchExercises,
@@ -122,8 +126,11 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing, 
 
       {showAi && replacing && <ExerciseSubstitutionDialog exercise={replacing} fromPicker
         onClose={() => setShowAi(false)} onApply={async exercise => {
+          const library = await loadExerciseLibrary().catch(() => []);
+          const match = matchExercise(library, exercise.name);
           setIsCustom(false);
-          setConfiguring(exercise);
+          setConfiguring(match && !exercise.images?.length && !exercise.gif_url
+            ? { ...exercise, library_id: match.id, images: match.images } : exercise);
           setShowAi(false);
         }} />}
       <ExerciseConfigDialog
@@ -147,6 +154,8 @@ interface ExerciseLibrarySearchProps {
   onClose: () => void;
 }
 
+const PAGE_SIZE = 30;
+
 function ExerciseLibrarySearch({ search, onSearch, onSelect, onClose }: ExerciseLibrarySearchProps) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage;
@@ -164,7 +173,15 @@ function ExerciseLibrarySearch({ search, onSearch, onSelect, onClose }: Exercise
     return () => { active = false; };
   }, [loadAttempt]);
 
-  const results = useMemo(() => library ? searchExercises(library, search, 30) : [], [library, search]);
+  const [offset, setOffset] = useState(0);
+  const [onlyGifs, setOnlyGifs] = useState(false);
+  const matches = useMemo(() => {
+    if (!library) return [];
+    const available = onlyGifs ? library.filter(ex => demoId(ex.images)) : library;
+    return searchExercises(available, search, available.length);
+  }, [library, search, onlyGifs]);
+  const results = useMemo(() => matches.slice(offset, offset + PAGE_SIZE), [matches, offset]);
+  const changePage = (start: number) => { setOffset(start); setHighlightedId(null); };
   const { getRootProps, getInputProps, getClearProps, getListboxProps, getOptionProps, groupedOptions } = useAutocomplete({
     options: results,
     open: true,
@@ -177,7 +194,7 @@ function ExerciseLibrarySearch({ search, onSearch, onSelect, onClose }: Exercise
     onInputChange: (_, value, reason) => {
       if (reason === 'input' || reason === 'clear') {
         onSearch(value);
-        setHighlightedId(null);
+        changePage(0);
       }
     },
     onHighlightChange: (_, exercise) => setHighlightedId(exercise?.id ?? null),
@@ -201,6 +218,22 @@ function ExerciseLibrarySearch({ search, onSearch, onSelect, onClose }: Exercise
           sx={{ bgcolor: 'background.default', '& input': { fontSize: 16, py: 1.25, px: 0 } }} />
       </Box>
 
+      {library && <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 2, pb: 0.5 }}>
+        <Button size="small" variant={onlyGifs ? 'contained' : 'outlined'} aria-pressed={onlyGifs}
+          onClick={() => { setOnlyGifs(!onlyGifs); changePage(0); }} sx={{ minWidth: 54, minHeight: 36 }}>
+          {t('exerciseSearch.onlyGifs')}
+        </Button>
+        <Typography variant="caption" aria-live="polite">
+          {matches.length ? `${offset + 1}–${offset + results.length} / ${matches.length}` : 0}
+        </Typography>
+        <Stack direction="row">
+          <IconButton disabled={!offset} aria-label={t('exerciseSearch.previous')} onClick={() => changePage(offset - PAGE_SIZE)}>
+            <ChevronLeft />
+          </IconButton>
+          <IconButton disabled={offset + PAGE_SIZE >= matches.length} aria-label={t('exerciseSearch.next')}
+            onClick={() => changePage(offset + PAGE_SIZE)}><ChevronRight /></IconButton>
+        </Stack>
+      </Stack>}
       {loadError ? (
         <Alert severity="warning" sx={{ mx: 2, mt: 1, '& .MuiAlert-message': { minWidth: 0 } }}>
           {t('exerciseSearch.pickerLoadError')}
@@ -219,19 +252,19 @@ function ExerciseLibrarySearch({ search, onSearch, onSelect, onClose }: Exercise
           {t('exerciseSearch.pickerNoResults')}
         </Typography>
       ) : (
-        <List {...getListboxProps()} aria-labelledby={undefined} aria-label={searchLabel} disablePadding
+        <List key={`${search}-${onlyGifs}-${offset}`} {...getListboxProps()} aria-labelledby={undefined} aria-label={searchLabel} disablePadding
           sx={{ position: 'relative', minHeight: 0, flex: 1, overflowY: 'auto', overscrollBehavior: 'contain', px: 1.5, pb: 0.75 }}>
           {groupedOptions.map((exercise, index) => {
             const { key, ...optionProps } = getOptionProps({ option: exercise, index });
             const name = exerciseDisplayName(exercise.name, language, exercise.id);
             const highlighted = exercise.id === highlightedId;
-            const details = [exercise.primaryMuscles[0], exercise.equipment]
+            const details = [exercise.primaryMuscles[0], exercise.equipment, demoId(exercise.images) ? 'GIF' : null]
               .flatMap(term => term ? [exerciseTerm(term, language)] : []).join(' · ');
             return <Box component="li" key={key} {...optionProps} sx={{ display: 'flex', alignItems: 'center', gap: 1.5,
               minHeight: 64, px: 1, py: 1, borderRadius: 1.5, cursor: 'pointer',
               '&:hover, &.Mui-focused': { bgcolor: 'action.hover' },
               '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
-              <ExerciseGif images={exercise.images} size={48} rounded={1} animate={highlighted}
+              <ExerciseGif images={exercise.images} size={48} rounded={1} animate={highlighted || onlyGifs}
                 alt={highlighted ? t('exerciseSearch.preview', { name }) : ''} />
               <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                 <Typography variant="body2" fontWeight={650} lineHeight={1.35}>{name}</Typography>

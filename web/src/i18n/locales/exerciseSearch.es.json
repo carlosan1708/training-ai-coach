@@ -1,6 +1,9 @@
 {
   "exerciseSearch": {
     "placeholder": "Busca un ejercicio o escribe uno propio",
+    "onlyGifs": "Solo GIF",
+    "previous": "Ejercicios anteriores",
+    "next": "Siguientes ejercicios",
     "loading": "Cargando ejercicios…",
     "noResults": "No hay ejercicios coincidentes. Puedes conservar tu nombre personalizado.",
     "pickerNoResults": "No se encontraron ejercicios.",

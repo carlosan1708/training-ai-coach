@@ -27,6 +27,12 @@
     "unspecifiedSource": "Source not specified",
     "historicalReference": "Reference only",
     "measurementEmpty": "No eligible recent measurements. The draft uses your goal, equipment, and time.",
+    "estimate": "Estimated time · {{time}} min",
+    "breakdown": "Warm-up {{warmup}} · Work {{work}} · Rest {{rest}} · Transitions {{changes}}",
+    "underTime": "This day falls short of your selected time.",
+    "timeHint": "Includes a 5 min warm-up, 1 min between exercises and rests between sets. Each set uses 3 s per rep (minimum 30 s) or its prescribed duration.",
+    "targetMinutes": "{{count}} min target",
+    "estimatedMinutes": "Estimated {{count}} min",
     "overTime": "This day is estimated to take longer than your selected session time.",
     "metrics": {
       "weight_kg": "Weight", "body_fat_pct": "Body fat", "lean_mass_kg": "Lean mass",

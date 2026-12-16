@@ -1,10 +1,7 @@
-import spanishNames from './exerciseNames.es.json';
+import demos from './exerciseDemos.json' with { type: 'json' };
+import spanishNames from './exerciseNames.es.json' with { type: 'json' };
 
-/**
- * Free, open-source exercise demo library (yuhonas/free-exercise-db, public domain).
- * ~870 exercises, each with two photo frames that we animate like a GIF.
- */
-
+// Local catalog with stable free-exercise-db IDs, additional variations and licensed demos.
 export interface LibraryExercise {
   id: string;
   name: string;
@@ -19,12 +16,19 @@ export interface LibraryExercise {
   images: string[]; // relative paths like "3_4_Sit-Up/0.jpg"
 }
 
-const DB_URL =
-  'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/dist/exercises.json';
+const DB_URL = '/exercise-library.json';
+const demoIds: Readonly<Record<string, number>> = demos;
+export const demoId = (images?: string[]) => {
+  const path = images?.[0] ?? '';
+  const local = /^demos\/(\d+)\.jpg$/.exec(path);
+  const id = demoIds[path.split('/')[0]];
+  return local ? Number(local[1]) : typeof id === 'number' ? id : undefined;
+};
 const IMAGE_BASE =
   'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/';
 
-export const exerciseImageUrl = (relativePath: string) => `${IMAGE_BASE}${relativePath}`;
+export const exerciseImageUrl = (relativePath: string) =>
+  /^demos\/\d+\.jpg$/.test(relativePath) ? `/${relativePath}` : `${IMAGE_BASE}${relativePath}`;
 
 let cache: LibraryExercise[] | null = null;
 let pending: Promise<LibraryExercise[]> | null = null;
@@ -76,13 +80,47 @@ const spanishTerms: Readonly<Record<string, string>> = {
   beginner: 'principiante', intermediate: 'intermedio', expert: 'avanzado',
 };
 const aliases: Readonly<Record<string, readonly string[]>> = {
-  Walking_Treadmill: ['caminadora caminata en cinta caminar en cinta cinta de correr treadmill walking'],
-  Running_Treadmill: ['correr en caminadora correr en cinta trotadora cinta de correr treadmill running'],
-  Plank: ['plancha abdominal abdominal isométrico plank'],
-  Pushups: ['flexiones lagartijas push ups'],
+  Barbell_Squat: ['Barbell Back Squat', 'Back Squat', 'sentadilla trasera'],
+  Barbell_Deadlift: ['Conventional Deadlift', 'Deadlift', 'peso muerto convencional'],
+  Barbell_Hip_Thrust: ['Hip thrust', 'hip thrust con barra'],
+  Romanian_Deadlift: ['Barbell Romanian Deadlift', 'Barbell RDL', 'RDL'],
+  Dumbbell_Romanian_Deadlift: ['Dumbbell RDL', 'DB RDL', 'rumano con mancuernas'],
+  'Barbell_Bench_Press_-_Medium_Grip': ['Barbell Bench Press', 'Bench Press', 'Flat Barbell Bench Press', 'press banca plano'],
+  'Barbell_Incline_Bench_Press_-_Medium_Grip': ['Incline Barbell Bench Press', 'Incline Bench Press', 'Incline Barbell Press'],
+  Dumbbell_Bench_Press: ['Flat Dumbbell Press', 'Flat Dumbbell Bench Press'],
+  'Wide-Grip_Lat_Pulldown': ['Lat Pulldown', 'Lat Pull Down', 'Jalón al pecho', 'jalón dorsal'],
+  Seated_Cable_Rows: ['Seated Cable Row', 'Cable Row', 'Remo en polea baja', 'remo bajo'],
+  Bent_Over_Barbell_Row: ['Barbell Row', 'Bent Over Row', 'Barbell Bent Over Row'],
+  'One-Arm_Dumbbell_Row': ['Single Arm Dumbbell Row', 'Dumbbell Row', 'remo con mancuerna'],
+  Standing_Military_Press: ['Overhead Press', 'Barbell Overhead Press', 'OHP', 'press militar'],
+  Side_Lateral_Raise: ['Dumbbell Lateral Raise', 'Dumbbell Lateral Raises', 'Lateral Raises', 'vuelos laterales'],
+  Single_Arm_Cable_Lateral_Raise: ['Cable Lateral Raise', 'One Arm Cable Lateral Raise'],
+  Low_Cable_Crossover: ['Low to High Cable Fly', 'Low Cable Fly'],
+  Leverage_Incline_Chest_Press: ['Incline Machine Chest Press', 'Machine Incline Press'],
+  Reverse_Machine_Flyes: ['Reverse Pec Deck', 'Machine Rear Delt Fly', 'pájaros en máquina'],
+  Butterfly: ['Pec Deck', 'Machine Chest Fly', 'aperturas en máquina'],
+  Dumbbell_Bicep_Curl: ['Dumbbell Biceps Curl', 'Dumbbell Curl'],
+  Hammer_Curls: ['Hammer Curl', 'Dumbbell Hammer Curl'],
+  Face_Pull: ['Cable Face Pull', 'Face Pulls', 'jalón a la cara'],
+  Triceps_Pushdown: ['Cable Triceps Pushdown', 'Cable Pushdown', 'Tricep Pushdown'],
+  'Triceps_Pushdown_-_Rope_Attachment': ['Rope Triceps Pushdown', 'Triceps Rope Pushdown', 'Rope Pushdown'],
+  Leg_Extensions: ['Leg Extension', 'Machine Leg Extension', 'Extensión de piernas'],
+  Lying_Leg_Curls: ['Lying Leg Curl', 'Prone Leg Curl', 'Curl femoral tumbado'],
+  Seated_Leg_Curl: ['Seated Hamstring Curl', 'Curl de piernas sentado'],
+  Standing_Calf_Raises: ['Standing Calf Raise', 'elevaciones de gemelos de pie'],
+  Pullups: ['Pull Up', 'Pull Ups', 'dominada'],
+  'Chin-Up': ['Chin Ups', 'dominadas supinas'],
+  Butt_Lift_Bridge: ['Glute Bridge', 'puente de glúteos'],
+  Side_Bridge: ['Side Plank'],
+  Bicycling_Stationary: ['Stationary Bike', 'Exercise Bike'],
+  Rowing_Stationary: ['Rowing Machine', 'remo indoor'],
+  Walking_Treadmill: ['caminadora', 'caminata en cinta', 'caminar en cinta', 'cinta de correr', 'treadmill walking'],
+  Running_Treadmill: ['correr en caminadora', 'correr en cinta', 'trotadora', 'treadmill running'],
+  Plank: ['plancha abdominal', 'abdominal isométrico', 'forearm plank'],
+  Pushups: ['flexiones', 'lagartijas', 'push ups', 'push up', 'pushup'],
   Split_Squat_with_Dumbbells: [
     'Bulgarian split squat', 'Bulgarian squat', 'Bulgarian squad', 'sentadilla búlgara', 'squat búlgaro',
-    'rear foot elevated split squat',
+    'rear foot elevated split squat', 'Dumbbell Bulgarian Split Squat', 'Bulgarian Split Squat with Dumbbells',
   ],
   'Smith_Single-Leg_Split_Squat': ['Bulgarian split squat Smith', 'Smith Bulgarian split squat'],
 };
@@ -102,16 +140,31 @@ export function suggestedExerciseDuration(name: string, category?: string): numb
   const key = normalize(name);
   if (category === 'cardio' || /\b(treadmill|elliptical|stationary bike|caminadora|trotadora|eliptica|bicicleta estatica)\b/.test(key)
     || /\b(cinta de correr|caminar en cinta|correr en cinta)\b/.test(key)) return 300;
-  if (!/\b(push ?ups?|rows?|crunches|jacks|twists|rotations?|raises?)\b/.test(key)
+  if (!/\b(shoulder taps|push ?ups?|rows?|crunches|jacks|twists|rotations?|raises?)\b/.test(key)
     && /\b(plank|plancha|hold|isometric|isometrico|wall sit|dead hang)\b/.test(key)) return 30;
   return undefined;
 }
 
-const searchableNames = (exercise: LibraryExercise) =>
-  [exercise.name, translations[exercise.id], ...(catalogNameAliases[exercise.id] ?? []), ...(aliases[exercise.id] ?? [])]
+const names = new WeakMap<LibraryExercise, string[]>();
+function searchableNames(exercise: LibraryExercise) {
+  const existing = names.get(exercise);
+  if (existing) return existing;
+  const values = [exercise.name, translations[exercise.id], ...(catalogNameAliases[exercise.id] ?? []), ...(aliases[exercise.id] ?? [])]
     .filter(Boolean).map(normalize);
+  names.set(exercise, values);
+  return values;
+}
 
-/** Simple ranked substring/word search for the picker UI. */
+const muscleGroups: Record<string, string[]> = {
+  chest: ['pectoral', 'pectorales'],
+  lats: ['espalda', 'back'], 'middle back': ['espalda', 'back'], 'lower back': ['espalda', 'back'],
+  quadriceps: ['piernas', 'legs'], hamstrings: ['piernas', 'legs', 'femorales'],
+  calves: ['piernas', 'legs', 'gemelos'], glutes: ['piernas', 'legs'],
+  biceps: ['brazos', 'arms'], triceps: ['brazos', 'arms'], shoulders: ['deltoides'],
+  abdominals: ['core', 'abs'],
+};
+
+/** Search by exercise name, target muscle or equipment in either language. */
 export const searchExercises = (
   list: LibraryExercise[],
   rawQuery: string,
@@ -123,64 +176,59 @@ export const searchExercises = (
 
   const scored: { ex: LibraryExercise; score: number }[] = [];
   for (const ex of list) {
-    const muscles = normalize(ex.primaryMuscles.flatMap(muscle => [muscle, exerciseTerm(muscle, 'es')]).join(' '));
-    const score = Math.max(...searchableNames(ex).map(name => {
+    const muscles = ex.primaryMuscles.flatMap(muscle =>
+      [muscle, exerciseTerm(muscle, 'es'), ...(muscleGroups[muscle] ?? [])]).map(normalize);
+    if (muscles.includes('chest') && (/incline/i.test(ex.name) || ex.id === 'Low_Cable_Crossover')) {
+      muscles.push('upper chest', 'pecho superior', 'pectoral superior');
+    }
+    const equipment = ex.equipment ? [ex.equipment, exerciseTerm(ex.equipment, 'es')].map(normalize) : [];
+    const metadata = [...muscles, ...equipment, ex.category].join(' ');
+    // "Pecho" targets chest before incidental wording such as "jalón al pecho".
+    const muscleScore = muscles.includes(q) ? 90 : 0;
+    const score = Math.max(muscleScore, ...searchableNames(ex).map(name => {
       if (name === q) return 100;
       if (name.startsWith(q)) return 80;
       if (name.includes(q)) return 60;
-      const hits = words.filter(word => name.includes(word)).length;
-      return (hits && hits === words.length ? 40 + hits : hits * 5) + (muscles.includes(q) ? 10 : 0);
+      if (!words.length || !words.every(word => name.includes(word) || metadata.includes(word))) return 0;
+      return 20 + words.filter(word => name.includes(word)).length * 5;
     }));
     if (score > 0) scored.push({ ex, score });
   }
-  scored.sort((a, b) => b.score - a.score || a.ex.name.length - b.ex.name.length);
+  scored.sort((a, b) => b.score - a.score
+    || Number(!!demoId(b.ex.images)) - Number(!!demoId(a.ex.images))
+    || a.ex.name.length - b.ex.name.length);
   return scored.slice(0, max).map((s) => s.ex);
 };
 
-// Common synonyms so AI-generated names match library naming
-const SYNONYMS: Record<string, string> = {
-  db: 'dumbbell',
-  bb: 'barbell',
-  ohp: 'shoulder press',
-  rdl: 'romanian deadlift',
-  lat: 'lat',
-  pullup: 'pullup',
-  'pull up': 'pullup',
-  'chin up': 'chin up',
-  'push up': 'pushups',
-  pushup: 'pushups',
-};
+// Automatic media attachment needs stronger evidence than a picker search.
+// A partial substring such as "squat" must not turn an unknown variant into another movement.
+const movementKey = (name: string) => normalize(name)
+  .replace(/\bdb\b/g, 'dumbbell').replace(/\bbb\b/g, 'barbell').replace(/\brdl\b/g, 'romanian deadlift')
+  .replace(/\b(curl|raise|row|fly|extension|lunge|squat|press|pulldown|pushdown)(?:s|es)\b/g, '$1')
+  .split(' ').filter(word => !['with', 'the', 'de', 'con', 'en'].includes(word)).sort().join(' ');
 
-/**
- * Best-effort match of a free-form (AI-generated) exercise name to a library
- * entry, so generated routines get demo images automatically.
- */
-export const matchExercise = (
-  list: LibraryExercise[],
-  rawName: string
-): LibraryExercise | null => {
-  let q = normalize(rawName);
-  for (const [from, to] of Object.entries(SYNONYMS)) {
-    q = q.replace(new RegExp(`\\b${from}\\b`, 'g'), to);
-  }
-  if (!q) return null;
-  const words = q.split(' ').filter((w) => w.length > 2);
-
-  let best: LibraryExercise | null = null;
-  let bestScore = 0;
-  for (const ex of list) {
-    const names = searchableNames(ex);
-    if (names.includes(q)) return ex;
-    const score = Math.max(...names.map(name => {
-      const nameWords = new Set(name.split(' '));
-      const hits = words.filter(word => nameWords.has(word)).length;
-      return (name.includes(q) || q.includes(name) ? 50 : 0) + hits * 10 - Math.abs(name.length - q.length) * 0.1;
-    }));
-    if (score > bestScore) {
-      bestScore = score;
-      best = ex;
+function indexLibrary(list: LibraryExercise[]) {
+  const direct = new Map<string, LibraryExercise>();
+  const variants = new Map<string, LibraryExercise | null>();
+  for (const exercise of list) {
+    direct.set(normalize(exercise.name), exercise);
+    direct.set(normalize(exercise.id), exercise);
+    for (const name of searchableNames(exercise)) {
+      const key = movementKey(name);
+      variants.set(key, variants.has(key) && variants.get(key) !== exercise ? null : exercise);
     }
   }
-  // Require at least two word hits (or a strong containment) to avoid bad GIFs
-  return bestScore >= 20 ? best : null;
+  return { direct, variants };
+}
+
+const indexes = new WeakMap<LibraryExercise[], ReturnType<typeof indexLibrary>>();
+export const matchExercise = (list: LibraryExercise[], rawName: string): LibraryExercise | null => {
+  const q = normalize(rawName);
+  if (!q) return null;
+  let index = indexes.get(list);
+  if (!index) {
+    index = indexLibrary(list);
+    indexes.set(list, index);
+  }
+  return index.direct.get(q) ?? index.variants.get(movementKey(q)) ?? null;
 };

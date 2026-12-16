@@ -10,7 +10,7 @@ const HISTORY_DATE = '2026-10-15';
 const LIBRARY_NAME = 'Dumbbell Lateral Raise';
 const LIBRARY_ID = 'Synthetic_Lateral_Raise';
 const IMAGES = [`${LIBRARY_ID}/0.jpg`, `${LIBRARY_ID}/1.jpg`];
-const LIBRARY_URL = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/dist/exercises.json';
+const LIBRARY_URL = '**/exercise-library.json';
 
 async function seed(page: Page, options: { active?: boolean; unavailableLibrary?: boolean } = {}) {
   const cloudRequests: string[] = [];

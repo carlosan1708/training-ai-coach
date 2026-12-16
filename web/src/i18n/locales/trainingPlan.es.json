@@ -27,6 +27,12 @@
     "unspecifiedSource": "Fuente sin especificar",
     "historicalReference": "Solo como referencia",
     "measurementEmpty": "No hay mediciones recientes válidas. El borrador usa tu objetivo, equipo y tiempo disponible.",
+    "estimate": "Tiempo estimado · {{time}} min",
+    "breakdown": "Calentamiento {{warmup}} · Trabajo {{work}} · Descanso {{rest}} · Cambios {{changes}}",
+    "underTime": "Este día queda por debajo del tiempo seleccionado.",
+    "timeHint": "El cálculo incluye 5 min de calentamiento, 1 min entre ejercicios y los descansos entre series. Se usan 3 s por repetición (mínimo 30 s por serie) o la duración indicada.",
+    "targetMinutes": "Objetivo de {{count}} min",
+    "estimatedMinutes": "Estimación de {{count}} min",
     "overTime": "La duración estimada de este día supera el tiempo que seleccionaste por sesión.",
     "metrics": {
       "weight_kg": "Peso", "body_fat_pct": "Grasa corporal", "lean_mass_kg": "Masa libre de grasa",

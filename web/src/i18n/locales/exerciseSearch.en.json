@@ -1,6 +1,9 @@
 {
   "exerciseSearch": {
     "placeholder": "Search exercises or enter your own",
+    "onlyGifs": "GIFs only",
+    "previous": "Previous exercises",
+    "next": "Next exercises",
     "loading": "Loading exercises…",
     "noResults": "No matching exercises. You can keep your custom name.",
     "pickerNoResults": "No matching exercises.",

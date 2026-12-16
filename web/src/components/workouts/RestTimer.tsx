@@ -18,7 +18,7 @@ interface Props {
 /** One optional wall-clock countdown for the current workout. */
 export default function RestTimer({ sessionId, durationSeconds, trigger, enabled, compact = false, onEnabledChange }: Props) {
   const { t } = useTranslation();
-  const seconds = Number.isFinite(durationSeconds) && durationSeconds > 0
+  const seconds = durationSeconds === 0 ? 0 : Number.isFinite(durationSeconds) && durationSeconds > 0
     ? Math.min(3600, Math.max(1, Math.round(durationSeconds))) : 90;
   const [deadline, setDeadline] = useState<number | null>(null);
   const [pausedSeconds, setPausedSeconds] = useState<number | null>(null);
@@ -29,7 +29,7 @@ export default function RestTimer({ sessionId, durationSeconds, trigger, enabled
   const synchronizeTimer = useEffectEvent(() => {
     const old = previous.current;
     previous.current = { sessionId, trigger };
-    if (old.sessionId !== sessionId || !enabled) {
+    if (old.sessionId !== sessionId || !enabled || !seconds) {
       setDeadline(null);
       setPausedSeconds(null);
       setStatus('ready');
@@ -105,7 +105,7 @@ export default function RestTimer({ sessionId, durationSeconds, trigger, enabled
             ? <Button data-usage-action="rest_paused" variant="outlined" startIcon={<PauseRoundedIcon />} onClick={pause} sx={{ minHeight: 44 }}>
               {t('workoutTools.pause')}
             </Button>
-            : <Button variant="outlined" startIcon={<PlayArrowRoundedIcon />}
+            : <Button disabled={!seconds} variant="outlined" startIcon={<PlayArrowRoundedIcon />}
               onClick={() => start(paused ? pausedSeconds! : seconds)} sx={{ minHeight: 44 }}>
               {t(paused ? 'workoutTools.resume' : 'workoutTools.startRest')}
             </Button>}

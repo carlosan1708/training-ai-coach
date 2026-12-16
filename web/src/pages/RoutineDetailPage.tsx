@@ -41,6 +41,7 @@ import {
 } from '../firebase/firestore';
 import type { RoutineSessionsCursor } from '../firebase/firestore';
 import { planWorkoutSessionFn as planSessionFn } from '../firebase/callables';
+import SessionEstimate from '../components/routines/SessionEstimate';
 import RoutineExerciseCard from '../components/routines/RoutineExerciseCard';
 import ExercisePickerDialog from '../components/routines/ExercisePickerDialog';
 import ExerciseConfigDialog from '../components/routines/ExerciseConfigDialog';
@@ -526,6 +527,7 @@ export default function RoutineDetailPage() {
         </Typography>
         {exercises.length === 0 && <Alert severity="info">{t('routines.emptyDay')}</Alert>}
 
+        <SessionEstimate exercises={exercises} minutes={routine.training_plan?.minutes_per_session} />
         {exercises.map((exercise, index) => <RoutineExerciseCard
           key={exercise.id ?? `${exercise.name}-${index}`}
           exercise={exercise}

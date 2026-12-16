@@ -8,13 +8,13 @@ from unittest.mock import Mock, patch
 import main
 import measurement_api
 from firebase_functions import https_fn
-from lib.training_plan import training_measurements, training_measurement_sources, validate_generated_plan, validate_plan_preferences
+from lib.training_plan import SessionTimeError, session_seconds, time_example, training_measurements, training_measurement_sources, validate_generated_plan, validate_plan_preferences
 from lib.openai_client import _mock_response
 
 
 PREFERENCES = {"goal": "endurance", "days_per_week": 2, "minutes_per_session": 20}
-EXERCISE = {"name": "Bodyweight Squat", "sets": 2, "reps": 10, "rest_sec": 45, "weight_kg": 99}
-DAY = {"name": "Piernas", "exercises": [EXERCISE]}
+EXERCISE = {"name": "Bodyweight Squat", "sets": 3, "reps": 10, "rest_sec": 75, "weight_kg": 99}
+DAY = {"name": "Piernas", "exercises": [EXERCISE, {**EXERCISE, "name": "Glute Bridge"}, {**EXERCISE, "name": "Step Up"}]}
 GENERATED = {"name": "Base funcional", "description": "Propuesta inicial", "days": [DAY, {**DAY, "name": "Cuerpo completo"}]}
 
 
@@ -45,6 +45,48 @@ class TrainingPlanTests(unittest.TestCase):
             validate_generated_plan({**GENERATED, "days": [DAY, over_time]}, PREFERENCES)
         plan = validate_generated_plan(GENERATED, PREFERENCES)
         self.assertIsNone(plan["days"][0]["exercises"][0]["weight_kg"])
+
+    def test_time_window_checks_each_day_and_preserves_timed_sets(self):
+        prefs = {**PREFERENCES, "minutes_per_session": 90}
+        full = {**DAY, "exercises": [{**EXERCISE, "sets": 4, "rest_sec": 120}] * 8}
+        self.assertEqual(session_seconds(full["exercises"]), 76 * 60)
+        for minutes in (8, 13):
+            timed = {"name": "Stationary Bike", "sets": 1, "duration_sec": minutes * 60, "rest_sec": 90}
+            day = {**full, "exercises": [*full["exercises"], timed]}
+            plan = validate_generated_plan({**GENERATED, "days": [day, day]}, prefs)
+            self.assertEqual(session_seconds(plan["exercises"]), (77 + minutes) * 60)
+            self.assertEqual(plan["exercises"][-1]["reps"], 0)
+            with self.assertRaises(SessionTimeError):
+                validate_generated_plan({**GENERATED, "days": [day, full]}, prefs)
+        for seconds in (479, 781, True, -1, 0, 2.5):
+            invalid = {**day, "exercises": [*full["exercises"], {**timed, "duration_sec": seconds}]}
+            with self.assertRaises(ValueError):
+                validate_generated_plan({**GENERATED, "days": [day, invalid]}, prefs)
+        self.assertEqual(session_seconds([{**EXERCISE, "sets": 2, "reps": 15, "rest_sec": 0}]), 390)
+
+    def test_time_examples_fit_every_supported_minute(self):
+        for minutes in range(15, 121):
+            count, sets, rest, seconds = time_example(minutes)
+            self.assertEqual(seconds, session_seconds([{**EXERCISE, "sets": sets, "rest_sec": rest}] * count))
+            self.assertTrue(minutes * 60 - min(300, minutes * 6) <= seconds <= minutes * 60)
+
+    def test_retries_only_once_with_actual_per_day_totals(self):
+        db = Mock()
+        db.document.return_value.get.return_value.exists = False
+        req = SimpleNamespace(auth=SimpleNamespace(uid="synthetic"), data={"plan": PREFERENCES})
+        short = {**GENERATED, "days": [DAY, {**DAY, "exercises": [EXERCISE]}]}
+        bad = SimpleNamespace(content=json.dumps(short))
+        good = SimpleNamespace(content=json.dumps(GENERATED))
+        with patch.object(main.fs, "client", return_value=db), patch.object(main, "require_approved", return_value="synthetic"), \
+             patch.object(main, "set_ai_user"), patch.object(main, "make_llm"), \
+             patch.object(measurement_api, "load_measurement_entries", return_value=[]), \
+             patch.object(main, "_invoke_llm", side_effect=[bad, good, bad, bad]) as invoke:
+            result = inspect.unwrap(main.generate_routine)(req)
+            self.assertEqual(len(result["routine"]["days"]), 2)
+            self.assertIn("[1140, 540]", invoke.call_args.args[1][-1].content)
+            with self.assertRaises(https_fn.HttpsError):
+                inspect.unwrap(main.generate_routine)(req)
+            self.assertEqual(invoke.call_count, 4)
 
     def test_keeps_both_import_sources_without_promoting_old_or_undated_readings(self):
         old_pdf = {**reading("2025-05-01", 91, method="anthropometric"), "storage_path": "old.PDF"}
@@ -93,7 +135,7 @@ class TrainingPlanTests(unittest.TestCase):
             def result(exercise):
                 if not weekly:
                     return {"name": "Upper", "exercises": [exercise]}
-                return {**GENERATED, "days": [{**DAY, "exercises": [exercise]}, DAY]}
+                return {**GENERATED, "days": [{**DAY, "exercises": [exercise, *DAY["exercises"][1:]]}, DAY]}
 
             with self.subTest(weekly=weekly), patch.object(main.fs, "client", return_value=db), \
                  patch.object(main, "require_approved", return_value="synthetic"), patch.object(main, "set_ai_user"), \

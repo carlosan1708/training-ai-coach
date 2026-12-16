@@ -187,14 +187,21 @@ def _mock_response(inputs):
     if text.startswith("Create one reviewable weekly strength and fitness plan."):
         prefix = "This plan's inputs override profile training goal and availability: "
         settings = next(line.removeprefix(prefix) for line in reversed(text.splitlines()) if line.startswith(prefix))
-        count = json.loads(settings)["days_per_week"]
+        from lib.training_plan import time_example
+        preferences = json.loads(settings)
+        count = preferences["days_per_week"]
+        size, sets, rest, _ = time_example(preferences["minutes_per_session"])
         spanish = text.endswith("in Spanish.")
         focus_prefix = "Optional focus and notes: "
         focus_line = next((line.removeprefix(focus_prefix) for line in text.splitlines() if line.startswith(focus_prefix)), '[""]')
         exercise = _routine_fixture_exercise(json.loads(focus_line)[0])
+        pool = [exercise, "Bodyweight Squat", "Pushups", "Glute Bridge", "Reverse Lunge", "Crunches", "Bird Dog",
+                "Dead Bug", "Calf Raise", "Step Up", "Side Lunge", "Wall Pushup", "Jumping Jacks"]
+        movements = list(dict.fromkeys(pool))[:size]
         return json.dumps({"name": "Plan de prueba" if spanish else "Synthetic training plan",
                            "days": [{"name": f"{'Día' if spanish else 'Day'} {day}",
-                                     "exercises": [{"name": exercise, "sets": 2, "reps": 8, "weight_kg": 0, "rest_sec": 30}]}
+                                     "exercises": [{"name": name, "sets": sets, "reps": 10, "weight_kg": 0, "rest_sec": rest}
+                                                   for name in movements]}
                                     for day in range(1, count + 1)]})
     if "Design ONE workout" in text:
         focus = text.partition("Requested focus: ")[2].partition("\n")[0]

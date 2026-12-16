@@ -21,7 +21,7 @@ const call = <In, Out>(name: string, demo: (data: In) => Out | Promise<Out>) =>
       await demoDelay();
       return { data: await demo(data) };
     }
-    const fn = httpsCallable<In, Out>(functions, name);
+    const fn = httpsCallable<In, Out>(functions, name, name === 'generate_routine' ? { timeout: 300_000 } : undefined);
     return fn(data);
   };
 

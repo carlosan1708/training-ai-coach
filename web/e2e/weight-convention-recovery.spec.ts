@@ -51,7 +51,7 @@ async function seed(page: Page, mode: 'blocked' | 'historical-only' | 'active' =
     cloudRequests.push(route.request().url());
     return route.abort('blockedbyclient');
   });
-  await page.route('https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/dist/exercises.json', route =>
+  await page.route('**/exercise-library.json', route =>
     route.fulfill({ json: [] }));
   await page.clock.install({ time: new Date('2026-10-18T16:00:00Z') });
   await enterDemo(page);

@@ -70,7 +70,7 @@ test('the incline dumbbell press uses its Spanish name without rewriting recorde
 });
 
 test('switch machines freely, keep partial sets after reopening and replace only the remaining work', async ({ page }) => {
-  await page.route('**/free-exercise-db/**', route => route.fulfill({ json: [] }));
+  await page.route('**/exercise-library.json', route => route.fulfill({ json: [] }));
   await openSession(page, 'active', 'metric', false);
   const original = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!));
   const bench = page.getByRole('region', { name: 'Bench Press', exact: true });

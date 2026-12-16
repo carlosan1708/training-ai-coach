@@ -24,7 +24,7 @@ import type { RecordedExerciseReference } from '../../lib/exerciseDefaults';
 import { useProfileStore } from '../../store/profileStore';
 import { getExerciseWeightUnit } from '../../lib/units';
 import type { RoutineExercise } from '../../types/routine';
-import { exerciseDisplayName, exerciseTerm, suggestedExerciseDuration } from '../../lib/exerciseLibrary';
+import { demoId, exerciseDisplayName, exerciseTerm, suggestedExerciseDuration } from '../../lib/exerciseLibrary';
 
 interface Props {
   open: boolean;
@@ -133,8 +133,11 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
       <DialogTitle>{editableName ? t('routines.customExercise') : exerciseDisplayName(ex.name, i18n.resolvedLanguage, ex.library_id)}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
-          {!editableName && <Stack direction="row" spacing={2} alignItems="center">
-            <ExerciseGif gifUrl={ex.gif_url} images={ex.images} size={96} />
+          {!editableName && <Stack direction={demoId(ex.images) ? 'column' : 'row'} spacing={1} alignItems="center">
+            <ExerciseGif gifUrl={ex.gif_url} images={ex.images} size={demoId(ex.images) ? 'min(100%, 288px)' : 96}
+              height={demoId(ex.images) ? 'auto' : 96} />
+            {demoId(ex.images) && <Typography component="a" href="/demos/credits.txt" target="_blank" rel="noopener noreferrer"
+              variant="caption" color="text.secondary">Goulart · wger · CC BY-SA 4.0</Typography>}
             {ex.muscle_group && (
               <Typography variant="body2" color="text.secondary" sx={{ textTransform: 'capitalize' }}>
                 {exerciseTerm(ex.muscle_group, i18n.resolvedLanguage)}
@@ -143,7 +146,6 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
           </Stack>}
 
           {editableName && (
-            <>
               <ExerciseAutocomplete
                 label={t('routines.exerciseName')}
                 value={ex.name}
@@ -175,6 +177,8 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
                 }}
                 required
               />
+          )}
+          {(editableName || !ex.images?.length) && (
               <TextField
                 label={t('routines.gifUrl')}
                 value={ex.gif_url ?? ''}
@@ -184,7 +188,6 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
                 placeholder="https://…/exercise.gif"
                 helperText={t('routines.gifUrlHint')}
               />
-            </>
           )}
 
           <ToggleButtonGroup exclusive size="small" value={timed ? 'time' : 'reps'} aria-label={t('exerciseSearch.tracking')}
@@ -231,6 +234,7 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
                 label={t('routines.restSec')}
                 type="number"
                 value={ex.rest_sec ?? ''}
+                placeholder="90"
                 onChange={(e) => numField('rest_sec', e.target.value)}
                 size="small" fullWidth inputProps={{ min: 0, step: 15 }}
               />
@@ -257,9 +261,10 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
         <Button onClick={onClose} disabled={saving}>{t('common.cancel')}</Button>
         <Button
           variant="contained"
-          disabled={saving || !ex.name.trim() || !ex.sets || (timed
+          disabled={saving || !ex.name.trim() || !Number.isInteger(ex.sets) || ex.sets < 1
+            || (ex.rest_sec != null && (!Number.isInteger(ex.rest_sec) || ex.rest_sec < 0)) || (timed
             ? typeof ex.duration_sec !== 'number' || !Number.isInteger(ex.duration_sec) || ex.duration_sec < 1
-            : !ex.reps)}
+            : !Number.isInteger(ex.reps) || ex.reps < 1)}
           onClick={save}
         >
           {t(saving ? 'redesign.profile.saving' : 'common.save')}

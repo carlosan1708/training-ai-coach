@@ -10,6 +10,7 @@ import type { WeeklyReport } from '../types/report';
 import i18n from '../i18n';
 import { topSetWeight, doneSets } from '../lib/workout';
 import { DB_KEY, getProfile, getRecentLogs, getSessionsSince, getSavedWorkoutPoints, saveWeeklyReport } from './db';
+import { sessionEstimate } from '../lib/sessionEstimate';
 import { LIB } from './seed';
 import { consumeDemoChatMessage } from './chatLimit';
 import { getDemoMemory, rememberDemoMessage } from './coachMemory';
@@ -219,17 +220,31 @@ export const generateRoutine = (focus: string): { routine: GeneratedRoutine } =>
 
 export function generateTrainingPlan(focus: string, preferences: TrainingPlanPreferences) {
   const { routine } = generateRoutine(focus);
-  const count = Math.min(routine.exercises.length, Math.max(2, Math.floor((preferences.minutes_per_session - 5) / 6)));
+  const minutes = preferences.minutes_per_session;
   const days = Array.from({ length: preferences.days_per_week }, (_, index) => {
     const alternate = index % 2 === 1 ? generateRoutine(/leg|pierna/i.test(focus) ? '' : 'legs').routine : routine;
-    return {
-      name: i18n.t('routines.defaultDayName', { number: index + 1 }),
-      exercises: alternate.exercises.slice(0, count).map(exercise => ({ ...exercise,
-        sets: preferences.minutes_per_session < 30 ? 2 : 3,
-        reps: preferences.goal === 'endurance' ? 12 : preferences.goal === 'muscle_gain' ? 10 : 8,
-        rest_sec: preferences.minutes_per_session < 30 ? 45 : 60,
-      })),
-    };
+    const pool = [...alternate.exercises, ...generateRoutine('').routine.exercises, ...generateRoutine('legs').routine.exercises,
+      ...[LIB.pulldown, LIB.curl, LIB.pushdown].map(({ name, muscle }) => ({ name, muscle_group: muscle }))];
+    const unique = [...new Map(pool.map(exercise => [exercise.name, exercise])).values()];
+    const reps = preferences.goal === 'endurance' ? 12 : preferences.goal === 'muscle_gain' ? 10 : 8;
+    let best = Infinity;
+    let exercises: GeneratedRoutine['exercises'] = [];
+    // Use the actual estimator even for synthetic plans, including holds and short sessions.
+    for (let count = 2; count <= Math.min(10, unique.length); count++) {
+      for (let sets = minutes < 30 ? 2 : 3; sets <= (minutes < 30 ? 2 : 4); sets++) {
+        for (let rest = 45; rest <= 180; rest += 5) {
+          const candidate = unique.slice(0, count).map(exercise => ({
+            ...exercise, sets, rest_sec: rest, ...(exercise.name === LIB.plank.name ? { reps: 0, duration_sec: 30 } : { reps }),
+          }));
+          const { total, short, over } = sessionEstimate(candidate, minutes);
+          if (short || over) continue;
+          const score = Math.abs(total - (minutes * 60 - Math.min(150, minutes * 3)))
+            + Math.abs(rest - Math.min(150, minutes + 45)) + 25 * Math.abs(sets - 3) + 40 * Math.max(0, count - 8);
+          if (score < best) { best = score; exercises = candidate; }
+        }
+      }
+    }
+    return { name: i18n.t('routines.defaultDayName', { number: index + 1 }), exercises };
   });
   return { routine: { ...routine, days, exercises: days[0].exercises, description: '' },
     measurements: getTrainingPlanMeasurements(), measurement_sources: getTrainingPlanMeasurementSources() };
