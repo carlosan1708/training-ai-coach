@@ -102,7 +102,9 @@ class TrainingPlanTests(unittest.TestCase):
         profile = SimpleNamespace(exists=True, to_dict=lambda: {"response_language": "es", "equipment": "home"})
         db = Mock()
         db.document.return_value.get.return_value = profile
-        req = SimpleNamespace(auth=SimpleNamespace(uid="synthetic"), data={"plan": PREFERENCES, "focus": "Fuerza"})
+        notes = "Preferencias de entrenamiento.\n" * 150 + "Última restricción: sin saltos."
+        req = SimpleNamespace(auth=SimpleNamespace(uid="synthetic"),
+                              data={"plan": PREFERENCES, "focus": "Fuerza", "notes": notes})
         entries = [{**reading("2026-11-29", 88), "source_import_kind": "pdf"},
                    {**reading("2026-11-25", 90), "source_import_kind": "text", "notes": "Medición en casa."}]
         with patch.object(main.fs, "client", return_value=db), patch.object(main, "require_approved", return_value="synthetic"), \
@@ -116,6 +118,7 @@ class TrainingPlanTests(unittest.TestCase):
         self.assertEqual([row["kind"] for row in result["measurement_sources"]], ["pdf", "text"])
         self.assertEqual(len(result["routine"]["days"]), 2)
         prompt = invoke.call_args.args[1][0].content
+        self.assertIn(json.dumps(["Fuerza", notes], ensure_ascii=False), prompt)
         for text in ('"goal": "endurance"', '"minutes_per_session": 20', '"value": 88', '2026-11-29', 'Spanish', 'home',
                      '"kind": "pdf"', '"kind": "text"', 'Medición en casa.'):
             self.assertIn(text, prompt)

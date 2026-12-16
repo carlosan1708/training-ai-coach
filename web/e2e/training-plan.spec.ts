@@ -83,6 +83,20 @@ test('a focused plan and its blank replacement search both keep the upper-chest 
   expect(await page.evaluate(() => localStorage.getItem('tac_demo_db'))).toBe(original);
 });
 
+test('long routine notes survive generation and returning to the form', async ({ page }) => {
+  await enterDemo(page);
+  await page.goto('/routines');
+  await page.getByRole('button', { name: 'Generate with AI' }).click();
+  const notes = page.getByRole('textbox', { name: 'Notes', exact: true });
+  const text = 'Preferencias de entrenamiento.\n'.repeat(150) + 'Última restricción: sin saltos.';
+  expect(await notes.getAttribute('maxlength')).toBeNull();
+  await notes.fill(text);
+  await expect(notes).toHaveValue(text);
+  await page.getByRole('button', { name: 'Generate', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Review your training plan' }).getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(notes).toHaveValue(text);
+});
+
 test('90-minute plans show every day’s actual estimate and update immediately after edits', async ({ page }) => {
   await page.route('https://raw.githubusercontent.com/**', route => route.abort());
   await enterDemo(page);

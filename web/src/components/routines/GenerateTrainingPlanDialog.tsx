@@ -162,8 +162,8 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
           <Typography variant="caption" color="text.secondary">{t('trainingPlan.timeHint')}</Typography>
           <TextField fullWidth label={t('routines.focus')} value={focus} disabled={!!busy} placeholder={t('routines.focusPlaceholder')}
             slotProps={{ htmlInput: { maxLength: 250 } }} onChange={event => setFocus(event.target.value)} />
-          <TextField fullWidth multiline rows={2} label={t('exerciseLog.notes')} value={notes} disabled={!!busy}
-            placeholder={t('routines.notesPlaceholder')} slotProps={{ htmlInput: { maxLength: 1000 } }} onChange={event => setNotes(event.target.value)} />
+          <TextField fullWidth multiline minRows={2} maxRows={8} label={t('exerciseLog.notes')} value={notes} disabled={!!busy}
+            placeholder={t('routines.notesPlaceholder')} onChange={event => setNotes(event.target.value)} />
         </>}
         {error && <Alert severity="error">{t(error)}</Alert>}
       </Stack></DialogContent>
