@@ -1,8 +1,9 @@
 import SessionEstimate from './SessionEstimate';
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField, Typography, useMediaQuery, type Theme } from '@mui/material';
-import { generateRoutineFn } from '../../firebase/callables';
+import { generateRoutineFn, type PlanResult } from '../../firebase/callables';
+import { dismissPlan, newPlanId, watchPlan } from '../../firebase/planDelivery';
 import { addRoutine } from '../../firebase/firestore';
 import { planGenerationError } from '../../lib/aiErrors';
 import { loadExerciseLibrary, matchExercise } from '../../lib/exerciseLibrary';
@@ -18,17 +19,17 @@ type Draft = { id: string; name: string; description: string; days: RoutineDay[]
 type Selection = { day: number; exercise: number; mode: 'edit' | 'replace' | 'add' };
 interface Props { uid: string; onClose: () => void; onSaved: (id: string) => void }
 
-async function prepareDraft(uid: string, generated: GeneratedRoutine, measurements: TrainingPlanMeasurement[], sources: TrainingPlanMeasurementSource[]): Promise<Draft> {
+async function prepareDraft(uid: string, id: string, generated: GeneratedRoutine, measurements: TrainingPlanMeasurement[], sources: TrainingPlanMeasurementSource[]): Promise<Draft> {
   const library = await loadExerciseLibrary().catch(() => []);
   const draft: Draft = {
-    id: crypto.randomUUID(), name: generated.name, description: generated.description ?? '', measurements, sources,
+    id, name: generated.name, description: generated.description ?? '', measurements, sources,
     days: (generated.days ?? []).map(day => ({
-      id: crypto.randomUUID(), name: day.name,
+      id: newPlanId(), name: day.name,
       exercises: day.exercises.map(exercise => {
-        const match = matchExercise(library, exercise.name);
-        return { ...exercise, ...loadConvention(exercise), id: crypto.randomUUID(), ...(match ? {
-          images: match.images, library_id: match.id, muscle_group: exercise.muscle_group || match.primaryMuscles[0],
-          instructions: match.instructions.slice(0, 4), ...(match.equipment ? { equipment: match.equipment } : {}),
+        const match = Array.isArray(library) ? matchExercise(library, exercise.name) : null;
+        return { ...exercise, ...loadConvention(exercise), id: newPlanId(), ...(match ? {
+          images: match.images, library_id: match.id, muscle_group: exercise.muscle_group || match.primaryMuscles?.[0],
+          instructions: match.instructions?.slice(0, 4) ?? [], ...(match.equipment ? { equipment: match.equipment } : {}),
         } : {}) };
       }),
     })),
@@ -56,24 +57,81 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
   const [selection, setSelection] = useState<Selection | null>(null);
   const [busy, setBusy] = useState<'generate' | 'save' | null>(null);
   const lock = useRef(false);
+  const request = useRef<{ id: string; phase: 'sending' | 'processing' | 'received' | 'failed' } | null>(null);
+  const [recoverable, setRecoverable] = useState(false);
   const [error, setError] = useState('');
   const target = selection && draft?.days[selection.day]?.exercises[selection.exercise];
   const duration = Number(minutes);
   const validMinutes = Number.isInteger(duration) && duration >= 15 && duration <= 120;
   const numberFormat = new Intl.NumberFormat(i18n.resolvedLanguage);
 
-  const generate = async () => {
-    if (lock.current || !validMinutes) return;
-    const plan = { ...preferences, minutes_per_session: duration };
+  // The HTTPS response and the account's draft snapshot can arrive in either order.
+  // Accept the first result only, so a late response cannot reset the user's edits.
+  const receive = useCallback(async (id: string, plan: TrainingPlanPreferences, data: PlanResult) => {
+    if (request.current && (request.current.id !== id || request.current.phase === 'received')) return;
+    request.current = { id, phase: 'received' };
     lock.current = true;
     setBusy('generate'); setError('');
     try {
-      const { data } = await generateRoutineFn({ focus, notes, plan });
       if (data.routine.days?.length !== plan.days_per_week) throw new Error('Unexpected number of plan days');
-      setDraft(await prepareDraft(uid, data.routine, data.measurements ?? [], data.measurement_sources ?? []));
+      const prepared = await prepareDraft(uid, id, data.routine, data.measurements ?? [], data.measurement_sources ?? []);
+      setDraft(prepared);
       setPreferences(plan);
-    } catch (failure) { setError(planGenerationError(failure)); }
-    finally { lock.current = false; setBusy(null); }
+      setMinutes(String(plan.minutes_per_session));
+    } catch {
+      request.current.phase = 'failed';
+      setError('trainingPlan.previewError');
+    } finally {
+      lock.current = false;
+      setBusy(null);
+    }
+  }, [uid]);
+
+  useEffect(() => {
+    let timer: number | undefined;
+    const fail = (message: string) => {
+      if (!request.current || request.current.phase !== 'processing') return;
+      request.current.phase = 'failed';
+      lock.current = false;
+      setRecoverable(false); setBusy(null); setError(message);
+    };
+    const stop = watchPlan(uid, delivery => {
+      const id = delivery.request_id;
+      if (request.current && (request.current.id !== id || request.current.phase === 'received')) return;
+      window.clearTimeout(timer);
+      if (delivery.status === 'ready') {
+        void receive(id, delivery.plan, delivery.result);
+      } else if (delivery.status === 'processing') {
+        const remaining = delivery.expires_at.toMillis() - Date.now();
+        if (remaining <= 0) { fail('trainingPlan.deliveryError'); return; }
+        request.current = { id, phase: 'processing' };
+        lock.current = true;
+        setPreferences(delivery.plan); setMinutes(String(delivery.plan.minutes_per_session));
+        setRecoverable(true); setBusy('generate'); setError('');
+        timer = window.setTimeout(() => fail('trainingPlan.deliveryError'), Math.min(remaining, 600_000) + 15_000);
+      } else if (delivery.status === 'failed') {
+        fail(planGenerationError({ details: { reason: delivery.reason } }));
+      } else fail('trainingPlan.deliveryError');
+    }, () => fail('trainingPlan.deliveryError'));
+    return () => { stop(); window.clearTimeout(timer); };
+  }, [uid, receive]);
+
+  const generate = async () => {
+    if (lock.current || !validMinutes) return;
+    const plan = { ...preferences, minutes_per_session: duration };
+    const id = newPlanId();
+    request.current = { id, phase: 'sending' };
+    lock.current = true;
+    setRecoverable(false); setBusy('generate'); setError('');
+    try {
+      const { data } = await generateRoutineFn({ focus, notes, plan, request_id: id });
+      await receive(id, plan, data);
+    } catch (failure) {
+      if (request.current.id !== id || request.current.phase !== 'sending') return;
+      request.current.phase = 'failed';
+      setError(planGenerationError(failure)); setBusy(null);
+      lock.current = false;
+    }
   };
 
   const updateExercises = (dayIndex: number, update: (items: RoutineExercise[]) => RoutineExercise[]) => {
@@ -84,7 +142,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
   const applyExercise = (exercise: RoutineExercise) => {
     if (!selection) return;
     const { day, exercise: index, mode } = selection;
-    const configured = { ...exercise, id: target?.id ?? crypto.randomUUID() };
+    const configured = { ...exercise, id: target?.id ?? newPlanId() };
     updateExercises(day, items => mode === 'add' ? [...items, configured] : items.map((item, at) => at === index ? configured : item));
     setSelection(null);
   };
@@ -96,6 +154,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
     try {
       const id = await addRoutine(uid, { name: draft.name.trim(), description: draft.description, days: draft.days,
         exercises: draft.days.flatMap(day => day.exercises), training_plan: preferences, session_count: 0 }, draft.id);
+      dismissPlan(uid, draft.id);
       onSaved(id);
     } catch { setError('redesign.train.createError'); }
     finally { lock.current = false; setBusy(null); }
@@ -180,10 +239,15 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
         </>}
       </Stack></DialogContent>
       {(busy === 'generate' || error) && <Alert severity={error ? 'error' : 'info'} role={error ? 'alert' : 'status'}
-        sx={{ mx: 2, flexShrink: 0 }}>{t(error || 'trainingPlan.generating')}</Alert>}
+        sx={{ mx: 2, flexShrink: 0 }}>{t(error || (recoverable ? 'trainingPlan.recoverable' : 'trainingPlan.generating'))}</Alert>}
       <DialogActions sx={{ flexWrap: 'wrap' }}>
-        <Button onClick={onClose} disabled={!!busy}>{t(draft ? 'trainingPlan.discard' : 'common.cancel')}</Button>
-        {draft && <Button disabled={!!busy} onClick={() => { setDraft(null); setError(''); }}>{t('onboarding.back')}</Button>}
+        <Button onClick={() => { if (draft) dismissPlan(uid, draft.id); onClose(); }}
+          disabled={!!busy && !(recoverable && busy === 'generate')}>
+          {t(draft ? 'trainingPlan.discard' : recoverable && busy ? 'common.close' : 'common.cancel')}
+        </Button>
+        {draft && <Button disabled={!!busy} onClick={() => {
+          dismissPlan(uid, draft.id); setDraft(null); setError(''); setRecoverable(false);
+        }}>{t('onboarding.back')}</Button>}
         <Button variant="contained" onClick={draft ? save : generate} startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
           disabled={!!busy || (draft ? !draft.name.trim() || draft.days.some(day => !day.exercises.length) : !validMinutes)}>
           {t(draft ? busy ? 'redesign.profile.saving' : 'trainingPlan.approve' : busy ? 'routines.generating' : 'routines.generate')}

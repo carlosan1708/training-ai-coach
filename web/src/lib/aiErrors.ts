@@ -14,7 +14,11 @@ export function planGenerationError(error: unknown) {
   if (isQaAiPaused(error)) return 'redesign.qa.aiPaused';
   if (isWeeklyAiLimit(error)) return 'chat.weeklyAiLimit';
   if (hasReason(error, 'PLAN_REQUIREMENTS')) return 'trainingPlan.requirementsError';
+  if (hasReason(error, 'PLAN_PENDING')) return 'trainingPlan.pendingError';
+  if (hasReason(error, 'PLAN_FAILED')) return 'trainingPlan.serviceError';
   const code = (error as { code?: string } | null)?.code;
   if (code === 'functions/unavailable' || code === 'functions/deadline-exceeded') return 'trainingPlan.serviceError';
+  if (code === 'functions/unauthenticated' || code === 'functions/permission-denied') return 'trainingPlan.accessError';
+  if (code === 'functions/internal' || code === 'functions/unknown' || error instanceof TypeError) return 'trainingPlan.deliveryError';
   return 'routines.generateError';
 }

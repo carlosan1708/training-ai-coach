@@ -219,7 +219,7 @@ export default function RoutinesPage() {
         </Card>}
       </Stack>
 
-      {(aiOpen || searchParams.get('plan') === 'new') && currentUser && <GenerateTrainingPlanDialog uid={currentUser.uid} onClose={closePlan}
+      {(aiOpen || searchParams.get('plan') === 'new') && currentUser && <GenerateTrainingPlanDialog key={currentUser.uid} uid={currentUser.uid} onClose={closePlan}
         onSaved={id => { setAiOpen(false); navigate(`/routines/${id}`, { replace: searchParams.get('plan') === 'new' }); }} />}
 
       {/* ── Manual creation dialog ── */}

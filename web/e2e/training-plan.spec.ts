@@ -6,6 +6,69 @@ import { expect, test } from '@playwright/test';
 import type { DemoDb } from '../src/demo/db';
 import { enterDemo } from './helpers';
 
+test('a mobile user can reopen a draft after losing the HTTP response without generating or saving twice', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.route('https://raw.githubusercontent.com/**', route => route.abort());
+  await page.route('**/src/firebase/planDelivery.ts', route => route.fulfill({ contentType: 'application/javascript', body: `
+    export { newPlanId } from '/src/firebase/planDelivery.ts?realIds';
+    export function watchPlan(uid, receive) {
+      const publish = () => {
+        const job = JSON.parse(sessionStorage.getItem('syntheticJob'));
+        if (job) receive({ ...job, expires_at: { toMillis: () => Date.now() + 600000 } });
+      };
+      window.addEventListener('plan-update', publish);
+      publish();
+      return () => window.removeEventListener('plan-update', publish);
+    }
+    export function dismissPlan(uid, id) {
+      if (id === JSON.parse(sessionStorage.getItem('syntheticJob')).request_id) sessionStorage.removeItem('syntheticJob');
+    }
+  ` }));
+  await page.route('**/src/firebase/callables.ts', route => route.fulfill({ contentType: 'application/javascript', body: `
+    export * from '/src/firebase/callables.ts?offlinePlan';
+    import { generateRoutineFn as demo } from '/src/firebase/callables.ts?offlinePlan';
+    export async function generateRoutineFn(data) {
+      sessionStorage.setItem('calls', String(Number(sessionStorage.getItem('calls')) + 1));
+      const result = (await demo(data)).data;
+      sessionStorage.setItem('syntheticJob', JSON.stringify({ request_id: data.request_id, plan: data.plan, status: 'processing', result }));
+      window.dispatchEvent(new Event('plan-update'));
+      throw { code: 'functions/internal' };
+    }
+  ` }));
+  await enterDemo(page);
+  await page.goto('/routines?plan=new');
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb);
+  const before = await stored();
+  await page.getByRole('spinbutton', { name: 'Minutes per session' }).fill('80');
+  await page.getByRole('button', { name: 'Generate', exact: true }).click();
+  await expect(page.getByText(/Your plan is in progress/)).toBeInViewport();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const requestId = await page.evaluate(() => {
+    const job = JSON.parse(sessionStorage.getItem('syntheticJob')!);
+    sessionStorage.setItem('syntheticJob', JSON.stringify({ ...job, status: 'ready' }));
+    return job.request_id;
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Generate with AI' }).click();
+  const review = page.getByRole('dialog', { name: 'Review your training plan' });
+  await expect(review.getByText(/80 min per session/).first()).toBeVisible();
+  await review.getByLabel('Plan name').fill('Edited after reconnect');
+  await page.evaluate(() => window.dispatchEvent(new Event('plan-update')));
+  await expect(review.getByLabel('Plan name')).toHaveValue('Edited after reconnect');
+  expect((await stored()).routines).toEqual(before.routines);
+  await review.getByRole('button', { name: 'Approve and save' }).click();
+  await expect(page).toHaveURL('/routines/' + requestId);
+  const after = await stored();
+  expect(after.routines[0].name).toBe('Edited after reconnect');
+  expect(after.routines.slice(1)).toEqual(before.routines);
+  expect(after.sessions).toEqual(before.sessions);
+  expect(after.logs).toEqual(before.logs);
+  expect(await page.evaluate(() => sessionStorage.getItem('calls'))).toBe('1');
+  expect(await page.evaluate(() => sessionStorage.getItem('syntheticJob'))).toBeNull();
+});
+
 test('Spanish mobile focus prioritizes chest and shoulders within a full six-day draft', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
   await page.route('https://raw.githubusercontent.com/**', route => route.abort());

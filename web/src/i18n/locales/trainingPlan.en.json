@@ -9,6 +9,11 @@
     "unloggedWorkouts_other": "{{count}} planned workouts went unlogged."
   },
   "trainingPlan": {
+    "recoverable": "Your plan is in progress. You can close this window and return to “Generate with AI” to review it.",
+    "pendingError": "A plan is already in progress. Reopen “Generate with AI” to see it.",
+    "deliveryError": "The connection was interrupted. Reopen “Generate with AI” to recover your draft if it is ready.",
+    "previewError": "The preview could not open. Close this window and reopen “Generate with AI” to recover your draft.",
+    "accessError": "We could not verify account access. Please sign in again.",
     "focusHint": "Choose what to prioritize, such as chest and shoulders. The week will also cover the rest of your body.",
     "timeDetails": "How is session length calculated?",
     "generating": "Preparing your week. Generating and checking the plan can take up to 10 minutes. Keep this window open.",

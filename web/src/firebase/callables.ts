@@ -46,10 +46,13 @@ export const extractMealPlanContentFn = call<
   { content: Record<string, unknown> }
 >('extract_meal_plan_content', () => demoAi.extractMealPlanContent());
 
+export type PlanResult = { routine: GeneratedRoutine; measurements?: TrainingPlanMeasurement[]; measurement_sources?: TrainingPlanMeasurementSource[] };
 export const generateRoutineFn = call<
-  { focus: string; notes?: string; plan?: TrainingPlanPreferences },
-  { routine: GeneratedRoutine; measurements?: TrainingPlanMeasurement[]; measurement_sources?: TrainingPlanMeasurementSource[] }
+  { focus: string; notes?: string; plan?: TrainingPlanPreferences; request_id?: string }, PlanResult
 >('generate_routine', ({ focus, plan }) => plan ? demoAi.generateTrainingPlan(focus, plan) : demoAi.generateRoutine(focus));
+
+export const dismissPlanFn = call<{ request_id: string; dismiss_draft: true }, { dismissed: boolean }>(
+  'generate_routine', () => ({ dismissed: true }));
 
 export interface PlanSessionRequest {
   routine: { name: string; exercises: RoutineExercise[] };

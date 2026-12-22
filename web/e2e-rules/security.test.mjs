@@ -18,7 +18,7 @@ function endpoint(name) {
 let env;
 const dbFor = uid => env.authenticatedContext(uid, { email: `${uid}@example.test`, email_verified: true }).firestore();
 const storageFor = uid => env.authenticatedContext(uid, { email: `${uid}@example.test`, email_verified: true }).storage();
-const privateCollections = ['measurement_entries', 'measurement_imports', 'measurement_jobs', 'measurement_memory', 'progress_insights', 'measurement_state', 'measurement_requests', 'measurement_legacy_overrides'];
+const privateCollections = ['measurement_entries', 'measurement_imports', 'measurement_jobs', 'measurement_memory', 'progress_insights', 'measurement_state', 'measurement_requests', 'measurement_legacy_overrides', 'training_plan_drafts'];
 
 before(async () => {
   env = await initializeTestEnvironment({
@@ -110,6 +110,7 @@ describe('Firestore access boundaries', () => {
     await assertSucceeds(getDocFromServer(doc(db, 'access_audit/private')));
     await assertSucceeds(getDocFromServer(doc(db, 'users/approved/profile/data')));
     await assertSucceeds(getDocs(collection(db, 'users/approved/measurement_memory')));
+    await assertFails(getDocFromServer(doc(db, 'users/approved/training_plan_drafts/private')));
     await assertSucceeds(getDocFromServer(doc(db, 'users/approved/chat_memory/state')));
     await assertFails(setDoc(doc(db, 'users/approved/profile/data'), { name: 'Unexpected change' }));
     await assertFails(getDocFromServer(doc(db, 'pin_logins/private')));

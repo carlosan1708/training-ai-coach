@@ -9,6 +9,11 @@
     "unloggedWorkouts_other": "Quedaron {{count}} entrenamientos del plan sin registrar."
   },
   "trainingPlan": {
+    "recoverable": "Tu plan está en preparación. Puedes cerrar esta ventana y volver a «Generar con IA» para revisarlo.",
+    "pendingError": "Ya hay un plan en preparación. Vuelve a abrir «Generar con IA» para verlo.",
+    "deliveryError": "Se interrumpió la conexión. Vuelve a abrir «Generar con IA» para recuperar el borrador si ya está listo.",
+    "previewError": "No se pudo abrir la vista previa. Cierra esta ventana y vuelve a «Generar con IA» para recuperar el borrador.",
+    "accessError": "No se pudo verificar el acceso a tu cuenta. Vuelve a iniciar sesión.",
     "focusHint": "Estos músculos tendrán prioridad. La semana también incluirá el resto del cuerpo.",
     "timeDetails": "¿Cómo se calcula la duración?",
     "generating": "Preparando tu semana. Generar y revisar el plan puede tardar hasta 10 minutos. Mantén esta ventana abierta.",

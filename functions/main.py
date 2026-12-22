@@ -392,8 +392,6 @@ def generate_routine(req: https_fn.CallableRequest) -> dict:
     Generates a structured workout routine from the user's profile plus an
     optional focus/notes prompt. Returns a routine the client can save.
     """
-    from lib.exercise_focus import ROUTINE_FOCUS_RULES, requested_area, set_exercise_focus, validate_requested_area
-
     # Both model calls share one budget, leaving 45s for startup, accounting and delivery.
     deadline = monotonic() + 555
     set_ai_user(require_approved(req))
@@ -402,11 +400,20 @@ def generate_routine(req: https_fn.CallableRequest) -> dict:
     data = req.data or {}
     if not isinstance(data, dict) or any(not isinstance(data.get(key) or "", str) for key in ("focus", "notes")):
         raise https_fn.HttpsError(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "A valid routine request is required.")
+    db = fs.client()
+    if "request_id" in data or "dismiss_draft" in data:
+        from lib.plan_delivery import deliver_plan
+        return deliver_plan(db, uid, data, lambda: _generate_routine(db, uid, data, deadline))
+    return _generate_routine(db, uid, data, deadline)
+
+
+def _generate_routine(db, uid, data, deadline):
+    from lib.exercise_focus import ROUTINE_FOCUS_RULES, requested_area, set_exercise_focus, validate_requested_area
+
     focus: str = (data.get("focus") or "").strip()
     notes: str = (data.get("notes") or "").strip()
     area = requested_area(focus)
 
-    db = fs.client()
     profile_snap = db.document(f"users/{uid}/profile/data").get()
     profile = profile_snap.to_dict() if profile_snap.exists else {}
 
