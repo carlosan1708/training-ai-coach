@@ -221,9 +221,16 @@ export const generateRoutine = (focus: string): { routine: GeneratedRoutine } =>
 export function generateTrainingPlan(focus: string, preferences: TrainingPlanPreferences) {
   const { routine } = generateRoutine(focus);
   const minutes = preferences.minutes_per_session;
+  const chestAndShoulders = /\b(?:chest|pectoral(?:es)?|pecho)\b/i.test(focus)
+    && /\b(?:shoulders?|hombros?|deltoides)\b/i.test(focus);
   const days = Array.from({ length: preferences.days_per_week }, (_, index) => {
     const alternate = index % 2 === 1 ? generateRoutine(/leg|pierna/i.test(focus) ? '' : 'legs').routine : routine;
-    const pool = [...alternate.exercises, ...generateRoutine('').routine.exercises, ...generateRoutine('legs').routine.exercises,
+    const priority = chestAndShoulders && index % 3 === 0 ? [
+      { name: targetsUpperChest(focus) ? 'Incline Dumbbell Bench Press' : LIB.bench.name, muscle_group: 'chest',
+        load_basis: targetsUpperChest(focus) ? 'per_dumbbell' as const : 'total' as const },
+      { name: 'Side Lateral Raise', muscle_group: 'shoulders', load_basis: 'per_dumbbell' as const },
+    ] : [];
+    const pool = [...priority, ...alternate.exercises, ...generateRoutine('').routine.exercises, ...generateRoutine('legs').routine.exercises,
       ...[LIB.pulldown, LIB.curl, LIB.pushdown].map(({ name, muscle }) => ({ name, muscle_group: muscle }))];
     const unique = [...new Map(pool.map(exercise => [exercise.name, exercise])).values()];
     const reps = preferences.goal === 'endurance' ? 12 : preferences.goal === 'muscle_gain' ? 10 : 8;

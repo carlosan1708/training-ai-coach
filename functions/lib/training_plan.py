@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from math import isfinite
 from pathlib import Path
 
-from lib.exercise_focus import exercise_focus, set_exercise_focus
+from lib.exercise_focus import exercise_focus, requested_area, set_exercise_focus
 from lib.load_basis import generated_convention
 
 
@@ -31,6 +31,26 @@ HYPERTROPHY_BALANCE_RULES = (
     "Count timed cardio separately from hypertrophy sets. Do not add redundant isolation work to fill the session time. "
     "Use adequate rest for compounds and place lighter work or recovery between demanding exposures to the same muscles.\n"
 )
+
+WEEKLY_EMPHASIS_RULES = (
+    "Focus means priorities within a balanced whole-body week, never an exclusive list of muscles. "
+    "Give EACH priority direct work early on relevant days, with recovery between hard exposures. "
+    "Keep complementary pushing, pulling, lower body and core work across the week. Respect restrictions first. "
+    "Do not turn every day into a focus day. On a six-day muscle-gain plan consider two distinct push/pull/legs "
+    "rotations. When shoulders are a priority include lateral raises where suitable. If chest and shoulders are "
+    "both priorities, distribute chest and lateral-delt work across both rotations, with rows, vertical pulls, "
+    "quads and posterior-chain work elsewhere. "
+    "Adapt to the available equipment. Explain how you distributed priorities in the description.\n"
+)
+
+
+def weekly_priorities(text):
+    """Recognize lists of standalone areas without guessing at free text or exclusions."""
+    labels = re.split(r"\s*(?:[,;/+&]|\b(?:and|y)\b)\s*", text, flags=re.I)
+    aliases = {"pectorales": "chest", "pecs": "chest", "hombro": "shoulders", "delts": "shoulders",
+               "deltoides": "shoulders", "piernas": "legs", "legs": "legs"}
+    areas = [aliases.get(label.strip().casefold()) or requested_area(label) for label in labels if label.strip()]
+    return tuple(dict.fromkeys(areas)) if all(areas) else ()
 
 
 GOALS = {"fat_loss", "muscle_gain", "endurance", "general"}
@@ -140,33 +160,60 @@ class TrainingBalanceError(ValueError):
     """A requested balanced draft has a clear concentration of accessory work."""
 
 
-def validate_training_balance(routine):
+def validate_training_balance(routine, *, require_coverage=False, shoulder_priority=False):
     """Flag pronounced imbalances using known movements and explicit primary targets."""
     back = biceps = side_delts = rear_delts = 0
+    muscles = set()
     for day in routine["days"]:
         for exercise in day["exercises"]:
             if not exercise["reps"]:
                 continue
             sets = exercise["sets"]
             focus = exercise_focus(exercise)
+            muscles.add(focus.muscle)
             name = exercise["name"].lower()
             target = exercise["muscle_group"].lower()
             if focus.pattern in ("vertical pull", "horizontal pull") or target == "lats":
                 back += sets
             elif focus.muscle == "biceps":
                 biceps += sets
-            elif "lateral raise" in name or target in ("side delts", "lateral delts"):
+            elif "lateral raise" in name or "elevaciones laterales" in name or target in ("side delts", "lateral delts"):
                 side_delts += sets
             elif any(term in name for term in ("rear delt", "face pull", "reverse machine fly")) or target == "rear delts":
                 rear_delts += sets
 
     findings = []
+    if require_coverage:
+        for label, group in (("upper-body pushing", {"chest", "shoulders"}),
+                             ("back pulling", {"back"}),
+                             ("lower-body work", {"quadriceps", "hamstrings", "glutes"})):
+            if not muscles.intersection(group):
+                findings.append(f"missing {label}")
+        if shoulder_priority and not side_delts:
+            findings.append("include lateral raises for the shoulder emphasis")
     if back and biceps >= 12 and biceps > back:
         findings.append(f"{biceps} direct biceps sets versus {back} back pulling sets")
     if side_delts and rear_delts >= 3 * side_delts and rear_delts - side_delts >= 6:
         findings.append(f"{rear_delts} rear-delt sets versus {side_delts} side-delt sets")
     if findings:
         raise TrainingBalanceError("Weekly set distribution needs revision: " + "; ".join(findings) + ".")
+
+
+def validate_weekly_priorities(routine, priorities, *, repeated=False):
+    days = []
+    for day in routine["days"]:
+        covered = set()
+        for row in day["exercises"]:
+            if row["reps"]:
+                target = exercise_focus(row)
+                covered.update((target.muscle, target.region))
+        if covered.intersection({"quadriceps", "hamstrings", "glutes"}):
+            covered.add("legs")
+        days.append(covered)
+    required = 2 if repeated else 1
+    missing = [area for area in priorities if sum(area in day for day in days) < required]
+    if missing:
+        raise TrainingBalanceError(f"Include direct work on at least {required} day(s) for each of: {', '.join(missing)}.")
 
 
 def session_seconds(exercises):
@@ -213,11 +260,37 @@ def time_instructions(minutes):
     )
 
 
-def validate_generated_plan(value, preferences):
+def _fit_rests(exercises, minimum, target):
+    """Correct small timing errors without adding work or changing reps, sets or holds."""
+    seconds = session_seconds(exercises)
+    if minimum <= seconds <= target:
+        return
+    adjusted = [row.copy() for row in exercises]
+    direction = 1 if seconds < minimum else -1
+    # At most 45 seconds per rest in five-second increments. Leave short
+    # circuits, timed work, and intentionally long rest prescriptions alone.
+    for _ in range(9):
+        for row in adjusted:
+            rest = row["rest_sec"]
+            if not row["reps"] or row["sets"] < 2 or not 60 <= rest <= 180:
+                continue
+            floor = 120 if exercise_focus(row).pattern in (
+                "knee-dominant compound", "hip hinge", "horizontal press", "incline press",
+                "vertical press", "horizontal pull", "vertical pull") else 60
+            if (direction < 0 and rest - 5 < floor) or (direction > 0 and rest + 5 > 180):
+                continue
+            row["rest_sec"] += 5 * direction
+            seconds += 5 * direction * (row["sets"] - 1)
+            if minimum <= seconds <= target:
+                exercises[:] = adjusted
+                return
+
+
+def validate_generated_plan(value, preferences, *, fit_rests=False):
     if not isinstance(value, dict) or not isinstance(value.get("days"), list) or len(value["days"]) != preferences["days_per_week"]:
         raise ValueError("Unexpected training days.")
 
-    def label(text, maximum, required=False):
+    def label(text, maximum=None, required=False):
         text = text.strip()[:maximum] if isinstance(text, str) else ""
         if required and not text:
             raise ValueError("A required name is missing.")
@@ -225,6 +298,7 @@ def validate_generated_plan(value, preferences):
 
     days = []
     times = []
+    minimum, target = session_window(preferences["minutes_per_session"])
     for day in value["days"]:
         if not isinstance(day, dict) or not isinstance(day.get("exercises"), list) or not 1 <= len(day["exercises"]) <= 12:
             raise ValueError("Unexpected training exercises.")
@@ -246,15 +320,16 @@ def validate_generated_plan(value, preferences):
             weight = row.get("weight_kg")
             exercise = {"name": label(row.get("name"), 120, True), "sets": sets, "reps": reps, "rest_sec": rest,
                         "weight_kg": 0 if type(weight) in (int, float) and weight == 0 else None,
-                        "muscle_group": label(row.get("muscle_group"), 80), "notes": label(row.get("notes"), 500),
+                        "muscle_group": label(row.get("muscle_group"), 80), "notes": label(row.get("notes")),
                         "load_basis": row.get("load_basis")}
             if timed is not None:
                 exercise["duration_sec"] = timed
             exercises.append(generated_convention(set_exercise_focus(exercise)))
+        if fit_rests:
+            _fit_rests(exercises, minimum, target)
         times.append(session_seconds(exercises))
         days.append({"name": label(day.get("name"), 80, True), "exercises": exercises})
-    minimum, target = session_window(preferences["minutes_per_session"])
     if any(not minimum <= seconds <= target for seconds in times):
         raise SessionTimeError(f"Calculated seconds by day: {times}. Required range: {minimum}–{target} seconds each.")
-    return {"name": label(value.get("name"), 80, True), "description": label(value.get("description"), 600),
+    return {"name": label(value.get("name"), 80, True), "description": label(value.get("description")),
             "days": days, "exercises": days[0]["exercises"]}

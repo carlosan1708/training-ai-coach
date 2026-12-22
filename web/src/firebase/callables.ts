@@ -21,7 +21,8 @@ const call = <In, Out>(name: string, demo: (data: In) => Out | Promise<Out>) =>
       await demoDelay();
       return { data: await demo(data) };
     }
-    const fn = httpsCallable<In, Out>(functions, name, name === 'generate_routine' ? { timeout: 300_000 } : undefined);
+    // Let the 10-minute generation callable finish and return its response on mobile.
+    const fn = httpsCallable<In, Out>(functions, name, name === 'generate_routine' ? { timeout: 630_000 } : undefined);
     return fn(data);
   };
 

@@ -10,6 +10,7 @@ import measurement_api
 from firebase_functions import https_fn
 from lib.training_plan import SessionTimeError, session_seconds, time_example, training_measurements, training_measurement_sources, validate_generated_plan, validate_plan_preferences
 from lib.openai_client import _mock_response
+from lib.training_plan import weekly_priorities
 
 
 PREFERENCES = {"goal": "endurance", "days_per_week": 2, "minutes_per_session": 20}
@@ -24,6 +25,62 @@ def reading(measured, value, *, confirmed=True, method="manual", key="waist_cm",
 
 
 class TrainingPlanTests(unittest.TestCase):
+    def test_six_day_emphasis_keeps_pulls_legs_and_both_priorities_at_80_and_90_minutes(self):
+        self.assertEqual(weekly_priorities("Pectoral , hombros"), ("chest", "shoulders"))
+        self.assertEqual(weekly_priorities("Pecho y hombros"), ("chest", "shoulders"))
+        self.assertEqual(weekly_priorities("Upper chest and shoulders"), ("upper chest", "shoulders"))
+        self.assertEqual(weekly_priorities("Pecho sin trabajo de hombros"), ())
+        db = Mock()
+        db.document.return_value.get.return_value = SimpleNamespace(
+            exists=True, to_dict=lambda: {"response_language": "es", "equipment": "gym"})
+        push = ["Dumbbell Bench Press", "Incline Dumbbell Press", "Side Lateral Raise",
+                "Dumbbell Shoulder Press", "Cable Crossover", "Triceps Pushdown", "Cable Crunch", "Plank"]
+        pull = ["Seated Cable Rows", "Wide-Grip Lat Pulldown", "Face Pull", "Barbell Curl",
+                "Leverage Iso Row", "Dumbbell Shrug", "Reverse Machine Flyes", "Plank"]
+        legs = ["Front Barbell Squat", "Romanian Deadlift", "Leg Press", "Lying Leg Curls",
+                "Barbell Hip Thrust", "Standing Calf Raises", "Cable Crunch", "Plank"]
+        description = "Weekly progression and recovery. " * 24 + "Last guideline."
+        coaching = "Detailed movement cue. " * 24 + "Last cue."
+        for minutes in (80, 90):
+            prefs = {"goal": "muscle_gain", "days_per_week": 6, "minutes_per_session": minutes}
+            req = SimpleNamespace(auth=SimpleNamespace(uid="synthetic"),
+                                  data={"plan": prefs, "focus": "Pectoral , hombros", "notes": ""})
+
+            def response(days):
+                size = 7 if minutes == 80 else 8
+                return SimpleNamespace(content=json.dumps({"name": "Week", "description": description, "days": [
+                    {"name": f"Day {index + 1}", "exercises": [
+                        {"name": name, "sets": 4, "reps": 0, "rest_sec": 90, "duration_sec": 30} if name == "Plank" else
+                        {"name": name, "sets": 4, "reps": 10, "rest_sec": 135, "notes": coaching,
+                         "load_basis": "per_dumbbell" if "Dumbbell" in name else "total"}
+                        for name in day[:size]]} for index, day in enumerate(days)]}))
+
+            balanced = response([push, pull, legs] * 2)
+            for wrong, reason in (([push] * 6, "missing back pulling"),
+                                  ([pull, legs] * 3, "chest, shoulders"),
+                                  ([push, pull] * 3, "missing lower-body work")):
+                with self.subTest(minutes=minutes, reason=reason), patch.object(main.fs, "client", return_value=db), \
+                     patch.object(main, "require_approved", return_value="synthetic"), patch.object(main, "set_ai_user"), \
+                     patch.object(main, "make_llm") as llm, patch.object(main, "monotonic", return_value=10), \
+                     patch.object(measurement_api, "load_measurement_entries", return_value=[]), \
+                     patch.object(main, "_invoke_llm", side_effect=[response(wrong), balanced]) as invoke:
+                    routine = inspect.unwrap(main.generate_routine)(req)["routine"]
+                    self.assertEqual(llm.call_args.kwargs["deadline"], 565)
+                    self.assertEqual(llm.call_args.kwargs["max_output_tokens"], 14000)
+                    self.assertEqual(routine["description"], description)
+                    self.assertEqual(routine["days"][-1]["exercises"][0]["notes"], coaching)
+                    self.assertIn("chest, shoulders", invoke.call_args_list[0].args[1][0].content)
+                    self.assertIn(reason, invoke.call_args.args[1][-1].content)
+                    self.assertEqual(len(routine["days"]), 6)
+                    self.assertEqual(routine["exercises"][0]["load_basis"], "per_dumbbell")
+                    for day in routine["days"]:
+                        seconds = session_seconds(day["exercises"])
+                        self.assertTrue((minutes - 5) * 60 <= seconds <= minutes * 60)
+                        self.assertEqual(day["exercises"][0]["sets"], 4)
+                        self.assertEqual(day["exercises"][0]["reps"], 10)
+                        if minutes == 90:
+                            self.assertEqual(day["exercises"][-1]["duration_sec"], 30)
+
     def test_picks_recent_confirmed_measurements_with_dates_and_methods(self):
         rows = [reading("2026-12-04", 90), reading("2026-12-03", 91, confirmed=False),
                 reading("2026-11-29", 88, method="anthropometric"), reading("2026-11-12", 93),

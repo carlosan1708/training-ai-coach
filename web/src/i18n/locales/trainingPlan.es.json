@@ -9,6 +9,11 @@
     "unloggedWorkouts_other": "Quedaron {{count}} entrenamientos del plan sin registrar."
   },
   "trainingPlan": {
+    "focusHint": "Estos músculos tendrán prioridad. La semana también incluirá el resto del cuerpo.",
+    "timeDetails": "¿Cómo se calcula la duración?",
+    "generating": "Preparando tu semana. Generar y revisar el plan puede tardar hasta 10 minutos. Mantén esta ventana abierta.",
+    "serviceError": "La IA no pudo responder a tiempo o no está disponible. Tus opciones siguen aquí. Vuelve a intentar en un momento.",
+    "requirementsError": "El borrador no cumplió los requisitos del plan. Conservamos tus opciones para que puedas ajustar las notas o volver a generar.",
     "inheritedWeights": "De tu historial · {{weights}}",
     "setupHint": "Elige tu objetivo y el tiempo disponible. Ai-Coach usa tus mediciones guardadas y las observaciones de informes y texto libre para preparar un plan que puedes revisar.",
     "minutes": "Minutos por sesión",

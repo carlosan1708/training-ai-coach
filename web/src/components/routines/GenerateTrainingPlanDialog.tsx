@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField, Typography, useMediaQuery, type Theme } from '@mui/material';
 import { generateRoutineFn } from '../../firebase/callables';
 import { addRoutine } from '../../firebase/firestore';
-import { isQaAiPaused } from '../../lib/aiErrors';
+import { planGenerationError } from '../../lib/aiErrors';
 import { loadExerciseLibrary, matchExercise } from '../../lib/exerciseLibrary';
 import { loadConvention } from '../../lib/loadBasis';
 import { inheritWeights } from '../../lib/inheritWeights';
@@ -72,7 +72,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
       if (data.routine.days?.length !== plan.days_per_week) throw new Error('Unexpected number of plan days');
       setDraft(await prepareDraft(uid, data.routine, data.measurements ?? [], data.measurement_sources ?? []));
       setPreferences(plan);
-    } catch (failure) { setError(isQaAiPaused(failure) ? 'redesign.qa.aiPaused' : 'routines.generateError'); }
+    } catch (failure) { setError(planGenerationError(failure)); }
     finally { lock.current = false; setBusy(null); }
   };
 
@@ -166,14 +166,21 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
             <TextField fullWidth type="number" label={t('trainingPlan.minutes')} value={minutes} disabled={!!busy} error={!validMinutes}
               slotProps={{ htmlInput: { min: 15, max: 120, step: 1 } }} onChange={event => setMinutes(event.target.value)} />
           </Stack>
-          <Typography variant="caption" color="text.secondary">{t('trainingPlan.timeHint')}</Typography>
+          <Box component="details">
+            <Typography component="summary" variant="body2" color="primary" sx={{ cursor: 'pointer', py: 0.75 }}>
+              {t('trainingPlan.timeDetails')}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">{t('trainingPlan.timeHint')}</Typography>
+          </Box>
           <TextField fullWidth label={t('routines.focus')} value={focus} disabled={!!busy} placeholder={t('routines.focusPlaceholder')}
+            helperText={t('trainingPlan.focusHint')}
             slotProps={{ htmlInput: { maxLength: 250 } }} onChange={event => setFocus(event.target.value)} />
           <TextField fullWidth multiline minRows={2} maxRows={8} label={t('exerciseLog.notes')} value={notes} disabled={!!busy}
             placeholder={t('routines.notesPlaceholder')} onChange={event => setNotes(event.target.value)} />
         </>}
-        {error && <Alert severity="error">{t(error)}</Alert>}
       </Stack></DialogContent>
+      {(busy === 'generate' || error) && <Alert severity={error ? 'error' : 'info'} role={error ? 'alert' : 'status'}
+        sx={{ mx: 2, flexShrink: 0 }}>{t(error || 'trainingPlan.generating')}</Alert>}
       <DialogActions sx={{ flexWrap: 'wrap' }}>
         <Button onClick={onClose} disabled={!!busy}>{t(draft ? 'trainingPlan.discard' : 'common.cancel')}</Button>
         {draft && <Button disabled={!!busy} onClick={() => { setDraft(null); setError(''); }}>{t('onboarding.back')}</Button>}

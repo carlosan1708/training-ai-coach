@@ -76,6 +76,26 @@ class OpenAIClientTests(unittest.TestCase):
         messages = ai._messages([SystemMessage(content="Coach"), HumanMessage(content="Hi"), AIMessage(content="Hello")])
         self.assertEqual([message["role"] for message in messages], ["developer", "user", "assistant"])
 
+    def test_plan_deadline_extends_generation_only_and_bounds_the_correction(self):
+        client = fake_client(Mock(return_value=SimpleNamespace(status="completed", output_text="{}")))
+        with patch.object(ai, "get_client", return_value=client), patch.object(ai, "_record_ai"), \
+                patch.object(budget, "reserve", return_value=None) as reserve, ai.ai_user_scope("fixture"), \
+                patch.object(ai, "monotonic", return_value=10) as clock:
+            llm = ai.make_llm(deadline=565)
+            llm.invoke([HumanMessage(content="Plan")])
+            self.assertEqual(client.responses.input_tokens.count.call_args.kwargs["timeout"], 20)
+            self.assertEqual(client.responses.create.call_args.kwargs["timeout"], 300)
+            clock.return_value = 315
+            llm.invoke([HumanMessage(content="Correction")])
+            self.assertEqual(client.responses.create.call_args.kwargs["timeout"], 250)
+            clock.return_value = 560
+            with self.assertRaises(https_fn.HttpsError) as raised:
+                llm.invoke([HumanMessage(content="Expired")])
+            self.assertEqual(raised.exception.code, https_fn.FunctionsErrorCode.DEADLINE_EXCEEDED)
+            self.assertEqual(reserve.call_count, 2)
+            ai.make_llm().invoke([HumanMessage(content="Chat")])
+            self.assertNotIn("timeout", client.responses.create.call_args.kwargs)
+
     def test_mime_mismatch_and_remote_urls_are_rejected(self):
         with self.assertRaises(ValueError):
             ai.file_content(b"this is not a PNG", "image/png")

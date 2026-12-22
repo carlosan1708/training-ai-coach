@@ -105,9 +105,11 @@ async function publishFunctions(config, functions, commit) {
     const archive = execFileSync('git', ['archive', '--format=tar', `${commit}:functions`], { cwd: root, maxBuffer: 16 * 1024 * 1024 });
     execFileSync('tar', ['-xf', '-', '-C', source], { input: archive });
     for (const name of functions) {
-      // Update source only. Cloud Functions retains the existing runtime settings, trigger and IAM.
+      // gcloud source deploys do not read Firebase decorator timeouts. Keep the
+      // plan generator aligned with main.py and leave other runtime settings alone.
+      const timeout = name === 'generate_routine' ? ['--timeout', '600s'] : [];
       runTool('gcloud', ['functions', 'deploy', ...functionTarget(config, name), '--source', source, '--quiet',
-        '--format=value(state)'], { cwd: root, timeout: 1_200_000 });
+        ...timeout, '--format=value(state)'], { cwd: root, timeout: 1_200_000 });
     }
   } finally {
     await rm(source, { recursive: true, force: true });

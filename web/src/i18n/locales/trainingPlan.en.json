@@ -9,6 +9,11 @@
     "unloggedWorkouts_other": "{{count}} planned workouts went unlogged."
   },
   "trainingPlan": {
+    "focusHint": "Choose what to prioritize, such as chest and shoulders. The week will also cover the rest of your body.",
+    "timeDetails": "How is session length calculated?",
+    "generating": "Preparing your week. Generating and checking the plan can take up to 10 minutes. Keep this window open.",
+    "serviceError": "The AI timed out or is unavailable. Your choices are still here. Try again in a moment.",
+    "requirementsError": "The draft did not meet the plan requirements. Your choices are still here so you can adjust the notes or generate again.",
     "inheritedWeights": "From your history · {{weights}}",
     "setupHint": "Choose your goal and time. Ai-Coach uses your saved measurements and observations from reports and free text to draft a plan for you to review.",
     "minutes": "Minutes per session",

@@ -8,6 +8,7 @@ import base64
 import json
 import os
 import uuid
+from time import monotonic
 from contextvars import ContextVar
 from contextlib import contextmanager
 from functools import lru_cache
@@ -187,15 +188,19 @@ def _mock_response(inputs):
     if text.startswith("Create one reviewable weekly strength and fitness plan."):
         prefix = "This plan's inputs override profile training goal and availability: "
         settings = next(line.removeprefix(prefix) for line in reversed(text.splitlines()) if line.startswith(prefix))
-        from lib.training_plan import time_example
+        from lib.training_plan import time_example, weekly_priorities
         preferences = json.loads(settings)
         count = preferences["days_per_week"]
         size, sets, rest, _ = time_example(preferences["minutes_per_session"])
         spanish = text.endswith("in Spanish.")
         focus_prefix = "Optional focus and notes: "
         focus_line = next((line.removeprefix(focus_prefix) for line in text.splitlines() if line.startswith(focus_prefix)), '[""]')
-        exercise = _routine_fixture_exercise(json.loads(focus_line)[0])
-        pool = [exercise, "Bodyweight Squat", "Pushups", "Glute Bridge", "Reverse Lunge", "Crunches", "Bird Dog",
+        focus = json.loads(focus_line)[0]
+        priorities = weekly_priorities(focus)
+        primary = ["Side Lateral Raise" if area == "shoulders" else _routine_fixture_exercise(area)
+                   for area in priorities]
+        pool = [*(primary or [_routine_fixture_exercise(focus)]), "Bodyweight Squat", "Seated Cable Row",
+                "Pushups", "Glute Bridge", "Reverse Lunge", "Crunches", "Bird Dog",
                 "Dead Bug", "Calf Raise", "Step Up", "Side Lunge", "Wall Pushup", "Jumping Jacks"]
         movements = list(dict.fromkeys(pool))[:size]
         return json.dumps({"name": "Plan de prueba" if spanish else "Synthetic training plan",
@@ -269,7 +274,7 @@ def _mock_response(inputs):
     return "Synthetic QA coach response. Keep recording your training and measurements to review progress."
 
 
-def respond(inputs, *, task="general", schema=None, schema_name="coach_output", max_output_tokens=None):
+def respond(inputs, *, task="general", schema=None, schema_name="coach_output", max_output_tokens=None, deadline=None):
     if mock_enabled():
         if schema is not None:
             raise https_fn.HttpsError(https_fn.FunctionsErrorCode.FAILED_PRECONDITION,
@@ -296,9 +301,13 @@ def respond(inputs, *, task="general", schema=None, schema_name="coach_output", 
     try:
         responses = get_client().responses
         count_args = {key: args[key] for key in ("model", "input", "text") if key in args}
+        if deadline is not None:
+            count_args["timeout"] = _remaining_timeout(deadline, 20)
         counted = responses.input_tokens.count(**count_args).input_tokens
         # Allow for provider-side framing that is only visible in final usage.
         maximum = provider_budget.cost_ceiling(model, counted + 512, args["max_output_tokens"])
+        if deadline is not None:
+            args["timeout"] = _remaining_timeout(deadline, 300)
         reservation = provider_budget.reserve(uid, maximum)
         response = responses.create(**args)
         usage = getattr(response, "usage", None)
@@ -343,15 +352,25 @@ def respond(inputs, *, task="general", schema=None, schema_name="coach_output", 
     return output
 
 
+def _remaining_timeout(deadline, limit):
+    remaining = deadline - monotonic()
+    if remaining < 10:
+        raise https_fn.HttpsError(https_fn.FunctionsErrorCode.DEADLINE_EXCEEDED,
+                                  "The generation time limit was reached.")
+    return min(limit, remaining)
+
+
 class ResponsesChatAdapter:
     """Small LangGraph bridge; no LangChain provider SDK is required."""
 
-    def __init__(self, task="general", *, max_output_tokens=None):
+    def __init__(self, task="general", *, max_output_tokens=None, deadline=None):
         self.task = task
         self.max_output_tokens = max_output_tokens
+        self.deadline = deadline
 
     def invoke(self, messages):
-        return AIMessage(content=respond(_messages(messages), task=self.task, max_output_tokens=self.max_output_tokens))
+        return AIMessage(content=respond(_messages(messages), task=self.task, max_output_tokens=self.max_output_tokens,
+                                         deadline=self.deadline))
 
     def invoke_structured(self, messages, schema, schema_name):
         if mock_enabled():
@@ -359,5 +378,5 @@ class ResponsesChatAdapter:
         return respond(_messages(messages), task=self.task, schema=schema, schema_name=schema_name)
 
 
-def make_llm(task="general", *, max_output_tokens=None):
-    return ResponsesChatAdapter(task, max_output_tokens=max_output_tokens)
+def make_llm(task="general", *, max_output_tokens=None, deadline=None):
+    return ResponsesChatAdapter(task, max_output_tokens=max_output_tokens, deadline=deadline)

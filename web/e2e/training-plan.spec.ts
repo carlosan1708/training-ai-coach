@@ -1,9 +1,66 @@
 import { readFileSync } from 'node:fs';
 import { demoId, matchExercise, searchExercises, type LibraryExercise } from '../src/lib/exerciseLibrary';
 import { sessionEstimate } from '../src/lib/sessionEstimate';
+import { planGenerationError } from '../src/lib/aiErrors';
 import { expect, test } from '@playwright/test';
 import type { DemoDb } from '../src/demo/db';
 import { enterDemo } from './helpers';
+
+test('Spanish mobile focus prioritizes chest and shoulders within a full six-day draft', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.route('https://raw.githubusercontent.com/**', route => route.abort());
+  await page.route('**/src/firebase/callables.ts', route => route.fulfill({ contentType: 'application/javascript', body: `
+    export * from '/src/firebase/callables.ts?planRetry';
+    import { generateRoutineFn as demo } from '/src/firebase/callables.ts?planRetry';
+    let attempts = 0;
+    export async function generateRoutineFn(data) {
+      if (++attempts === 1) throw { code: 'functions/unavailable' };
+      return demo(data);
+    }
+  ` }));
+  await enterDemo(page);
+  await page.evaluate(() => {
+    localStorage.setItem('ui_language', 'es');
+    const db = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
+    db.profile.training_days_per_week = 6;
+    db.profile.session_length_min = 80;
+    db.profile.training_goal = 'muscle_gain';
+    localStorage.setItem('tac_demo_db', JSON.stringify(db));
+  });
+  await page.goto('/routines?plan=new');
+  const dialog = page.getByRole('dialog', { name: 'Generar con IA' });
+  const focus = dialog.getByRole('textbox', { name: 'Énfasis', exact: true });
+  await focus.fill('Pectoral , hombros');
+  await expect(dialog.getByText(/La semana también incluirá el resto del cuerpo/)).toBeVisible();
+  await expect(dialog.getByRole('spinbutton', { name: 'Minutos por sesión' })).toHaveValue('80');
+  const before = await page.evaluate(() => localStorage.getItem('tac_demo_db'));
+  await dialog.getByRole('button', { name: 'Generar', exact: true }).click();
+  await expect(dialog.getByText(/Tus opciones siguen aquí/)).toBeInViewport();
+  await expect(focus).toHaveValue('Pectoral , hombros');
+  await expect(dialog.getByRole('spinbutton', { name: 'Minutos por sesión' })).toHaveValue('80');
+  await dialog.getByRole('button', { name: 'Generar', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Revisa tu plan de entrenamiento' });
+  await expect(review.getByText(/Tiempo estimado · 7[5-9]:\d\d min/)).toHaveCount(6);
+  const days = review.getByRole('region', { name: /^Día \d$/ });
+  await expect(days).toHaveCount(6);
+  for (const index of [0, 3]) {
+    await expect(days.nth(index).locator('.MuiCard-root').first()).toContainText('Press de banca');
+    await expect(days.nth(index).locator('.MuiCard-root').nth(1)).toContainText('Elevaciones laterales');
+  }
+  await expect(review.getByText('Remo inclinado con barra', { exact: true }).first()).toBeVisible();
+  await expect(review.getByText('Sentadilla con barra', { exact: true }).first()).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Aprobar y guardar' })).toBeInViewport();
+  expect(await page.evaluate(() => localStorage.getItem('tac_demo_db'))).toBe(before);
+});
+
+test('generation errors distinguish service timeouts from plan validation and AI limits', () => {
+  for (const code of ['functions/unavailable', 'functions/deadline-exceeded']) {
+    expect(planGenerationError({ code })).toBe('trainingPlan.serviceError');
+  }
+  expect(planGenerationError({ details: { reason: 'PLAN_REQUIREMENTS' } })).toBe('trainingPlan.requirementsError');
+  expect(planGenerationError({ details: { reason: 'QA_AI_PAUSED' } })).toBe('redesign.qa.aiPaused');
+  expect(planGenerationError({ details: { reason: 'AI_WEEKLY_BUDGET' } })).toBe('chat.weeklyAiLimit');
+});
 
 test('plan uses the selected goal and time and waits for approval after an exercise replacement', async ({ page }) => {
   await enterDemo(page);
