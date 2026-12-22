@@ -46,6 +46,7 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import CloseIcon from '@mui/icons-material/Close';
 import CloudDoneIcon from '@mui/icons-material/CloudDone';
 import TimerIcon from '@mui/icons-material/Timer';
+import TuneRoundedIcon from '@mui/icons-material/TuneRounded';
 import { useAuthStore } from '../store/authStore';
 import { useProfileStore } from '../store/profileStore';
 import {
@@ -59,6 +60,7 @@ import WorkoutTiming from '../components/workouts/WorkoutTiming';
 import WorkoutSessionActions from '../components/workouts/WorkoutSessionActions';
 import WorkoutOptions from '../components/workouts/WorkoutOptions';
 import RestTimer from '../components/workouts/RestTimer';
+import WorkoutWeightPicker from '../components/workouts/WorkoutWeightPicker';
 import ExerciseSubstitutionDialog from '../components/workouts/ExerciseSubstitutionDialog';
 import TodayExerciseReplacementDialog from '../components/workouts/TodayExerciseReplacementDialog';
 import WorkoutExerciseAdditionDialog from '../components/workouts/WorkoutExerciseAdditionDialog';
@@ -695,6 +697,8 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
   const demoImages = useExerciseImages(ex);
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [weightSetIndex, setWeightSetIndex] = useState<number>();
+  const weightSet = weightSetIndex === undefined ? undefined : ex.sets[weightSetIndex];
   const toggle = useRef<HTMLButtonElement>(null);
   const focusAfterCompletion = useRef(false);
   const detailsId = useId();
@@ -828,9 +832,15 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
                   usageAction="reps_edited"
                 />
               </Box>}
-              {!readOnly && !timed && <Typography variant="caption" color="text.secondary" sx={{ gridColumn: '2 / -1', lineHeight: 1.2 }}>
-                ≈ {formatWeight(set.weight_kg, equivalentUnit)}
-              </Typography>}
+              {!readOnly && !timed && <Stack direction="row" flexWrap="wrap" alignItems="center" justifyContent="space-between"
+                sx={{ gridColumn: '2 / -1' }}>
+                <Typography variant="caption" color="text.secondary">≈ {formatWeight(set.weight_kg, equivalentUnit)}</Typography>
+                <Button size="small" startIcon={<TuneRoundedIcon />} disabled={disabled}
+                  aria-label={t('workoutSessionUx.chooseSetWeight', { number: setIdx + 1 })} aria-haspopup="dialog"
+                  onClick={() => setWeightSetIndex(setIdx)} sx={{ minHeight: 44 }}>
+                  {t('workoutSessionUx.chooseWeight')}
+                </Button>
+              </Stack>}
               {!readOnly && <FormControlLabel label={t(set.done ? 'workoutSessionUx.setSaved' : 'workoutSessionUx.saveSet')}
                 disabled={disabled} sx={{ gridColumn: '1 / -1', m: 0, minHeight: 48, px: 0.5, borderRadius: 1,
                   bgcolor: set.done ? 'transparent' : 'background.paper', border: 1, borderColor: set.done ? 'transparent' : 'divider',
@@ -901,6 +911,12 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
           </WorkoutOptions>}
         </Stack>
       </CardContent>
+      {weightSetIndex !== undefined && weightSet && !readOnly && !timed && <WorkoutWeightPicker
+        number={weightSetIndex + 1} valueKg={weightSet.weight_kg} unit={unit} disabled={disabled}
+        onClose={() => setWeightSetIndex(undefined)} onSelect={weightKg => {
+          onSetChange(weightSetIndex, 'weight_kg', weightKg);
+          setWeightSetIndex(undefined);
+        }} />}
       {helpOpen && <Dialog open onClose={() => setHelpOpen(false)} fullWidth maxWidth="xs" aria-labelledby={helpTitleId}>
         <DialogTitle id={helpTitleId}>{name}</DialogTitle>
         <DialogContent>

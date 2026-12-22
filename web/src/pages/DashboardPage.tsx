@@ -145,9 +145,13 @@ export default function DashboardPage() {
     };
   }, [uid]);
   const sessions = [...(loading ? [] : activity.sessions)].sort(compareWorkoutSessionsNewestFirst);
+  const nextRoutine = loading ? undefined : selectTrainingRoutine(activity.routines, sessions, profile?.preferred_routine_id);
+  const choiceRoutine = activity.routines.length === 1 || nextRoutine?.id === profile?.preferred_routine_id
+    ? nextRoutine : undefined;
   const drafts = sessions.filter(session => session.status === 'active');
   const active = drafts.find(session => session.date === today) ?? drafts.find(session => !isDateKey(session.date));
-  const pendingWorkout = drafts.find(session => session.date < today && isDateKey(session.date));
+  const pendingWorkout = choiceRoutine && drafts.find(session => session.routine_id === choiceRoutine.id
+    && session.date < today && isDateKey(session.date));
   const closePendingWorkout = async (session: WorkoutSession, allSetsCompleted: boolean, durationMinutes: number) => {
     if (!uid) return;
     await waitForWorkoutAutosaves(uid);
@@ -163,7 +167,6 @@ export default function DashboardPage() {
       }).catch(() => {});
     }
   };
-  const nextRoutine = loading ? undefined : selectTrainingRoutine(activity.routines, sessions, profile?.preferred_routine_id);
   const scheduled = nextRoutine ? getScheduledWorkouts(nextRoutine, today) : [];
   const completedToday = sessions.filter(session => session.status === 'completed' && session.date === today);
   const pending = scheduled.filter(workout => !completedToday.some(session => workoutMatchesSession(workout, session)));
@@ -183,8 +186,6 @@ export default function DashboardPage() {
   const dateLabel = new Intl.DateTimeFormat(locale, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(today + 'T12:00:00'));
   const routinePath = (routine: Routine, dayId?: string) => '/routines/' + encodeURIComponent(routine.id)
     + (dayId ? '?day=' + encodeURIComponent(dayId) : '');
-  const choiceRoutine = activity.routines.length === 1 || nextRoutine?.id === profile?.preferred_routine_id
-    ? nextRoutine : undefined;
   const workoutChoices = !choiceRoutine ? [] : choiceRoutine.days?.length
     ? choiceRoutine.days.filter(day => day.exercises.length)
       .map(day => ({ routine: choiceRoutine, day, key: `${choiceRoutine.id}/${day.id}` }))

@@ -1,11 +1,12 @@
 """Inputs and bounded output for a reviewable, measurement-aware training plan."""
 
 import json
+import re
 from datetime import date, timedelta
 from math import isfinite
 from pathlib import Path
 
-from lib.exercise_focus import set_exercise_focus
+from lib.exercise_focus import exercise_focus, set_exercise_focus
 from lib.load_basis import generated_convention
 
 
@@ -17,6 +18,18 @@ DEMO_RULES = (
     "equipment and restrictions. Use an unlisted name only if there is no suitable listed exercise.\n"
     "Prefer these GIFs: " + " | ".join(_DEMOS["gifs"]) + "\n"
     "Additional animated exercises: " + " | ".join(_DEMOS["frames"]) + "\n"
+)
+
+HYPERTROPHY_BALANCE_RULES = (
+    "For hypertrophy, plan the weekly resistance work across movement patterns before assigning exercises to days. "
+    "For a balanced full-body plan, distribute pressing, horizontal and vertical pulling, "
+    "knee-dominant work, hip hinges and knee flexion across the week as equipment and restrictions allow. "
+    "Review weekly direct sets for chest, back, front/side/rear delts, quads, hamstrings, glutes, calves and arms. "
+    "Count presses and pulls as additional work for the arms and shoulders when choosing isolation volume. "
+    "Avoid two similar curl variations on multiple days when back needs more work, or repeatedly training rear delts "
+    "while giving side delts just one small slot. Keep a requested emphasis without crowding out complementary work. "
+    "Count timed cardio separately from hypertrophy sets. Do not add redundant isolation work to fill the session time. "
+    "Use adequate rest for compounds and place lighter work or recovery between demanding exposures to the same muscles.\n"
 )
 
 
@@ -120,7 +133,40 @@ def training_measurements(entries, today):
 
 
 class SessionTimeError(ValueError):
-    """Only a timing mismatch can request a single corrected draft."""
+    """The draft does not fit the requested time."""
+
+
+class TrainingBalanceError(ValueError):
+    """A requested balanced draft has a clear concentration of accessory work."""
+
+
+def validate_training_balance(routine):
+    """Flag pronounced imbalances using known movements and explicit primary targets."""
+    back = biceps = side_delts = rear_delts = 0
+    for day in routine["days"]:
+        for exercise in day["exercises"]:
+            if not exercise["reps"]:
+                continue
+            sets = exercise["sets"]
+            focus = exercise_focus(exercise)
+            name = exercise["name"].lower()
+            target = exercise["muscle_group"].lower()
+            if focus.pattern in ("vertical pull", "horizontal pull") or target == "lats":
+                back += sets
+            elif focus.muscle == "biceps":
+                biceps += sets
+            elif "lateral raise" in name or target in ("side delts", "lateral delts"):
+                side_delts += sets
+            elif any(term in name for term in ("rear delt", "face pull", "reverse machine fly")) or target == "rear delts":
+                rear_delts += sets
+
+    findings = []
+    if back and biceps >= 12 and biceps > back:
+        findings.append(f"{biceps} direct biceps sets versus {back} back pulling sets")
+    if side_delts and rear_delts >= 3 * side_delts and rear_delts - side_delts >= 6:
+        findings.append(f"{rear_delts} rear-delt sets versus {side_delts} side-delt sets")
+    if findings:
+        raise TrainingBalanceError("Weekly set distribution needs revision: " + "; ".join(findings) + ".")
 
 
 def session_seconds(exercises):

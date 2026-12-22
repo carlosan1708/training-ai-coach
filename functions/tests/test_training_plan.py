@@ -98,6 +98,49 @@ class TrainingPlanTests(unittest.TestCase):
                          [("text", "2026-12-02", False, 88), ("pdf", "2025-05-01", True, 91), ("pdf", None, True, 90)])
         self.assertEqual(sources[0]["notes"], "Medición después de entrenar.")
 
+    def test_balanced_hypertrophy_revises_weekly_sets_even_when_all_days_fit(self):
+        prefs = {"goal": "muscle_gain", "days_per_week": 6, "minutes_per_session": 33}
+        movements = [
+            ["Dumbbell Shoulder Press", "Side Lateral Raise", "Dumbbell Bench Press", "Cable Triceps Pushdown"],
+            ["Wide-Grip Lat Pulldown", "Bayesian Cable Curl", "Hammer Curls", "Reverse Machine Flyes"],
+            ["Front Barbell Squat", "Leg Press", "Romanian Deadlift", "Standing Calf Raises"],
+            ["Incline Dumbbell Press", "Machine Bench Press", "Face Pull", "Cable Triceps Pushdown"],
+            ["Seated Cable Rows", "Dumbbell Bicep Curl", "One Arm Dumbbell Preacher Curl", "Cable Rear Delt Fly"],
+            ["Hack Squat", "Lying Leg Curls", "Barbell Hip Thrust", "Seated Calf Raise"],
+        ]
+
+        def response(days):
+            return SimpleNamespace(content=json.dumps({"name": "Hypertrophy", "days": [
+                {"name": f"Day {index + 1}", "exercises": [
+                    {**EXERCISE, "name": name, "rest_sec": 135,
+                     "muscle_group": "biceps" if "Curl" in name and "Leg" not in name else ""}
+                    for name in day
+                ]} for index, day in enumerate(days)
+            ]}))
+
+        revised = [day.copy() for day in movements]
+        revised[1][2] = "Bent Over Barbell Row"
+        revised[3][2] = "Cable Lateral Raise"
+        revised[4][2] = "Neutral Grip Lat Pulldown"
+        stale = response(movements)
+        revised_response = response(revised)
+        db = Mock()
+        db.document.return_value.get.return_value.exists = False
+        req = SimpleNamespace(auth=SimpleNamespace(uid="synthetic"), data={"plan": prefs, "focus": "Hipertrofia equilibrada"})
+        with patch.object(main.fs, "client", return_value=db), patch.object(main, "require_approved", return_value="synthetic"), \
+             patch.object(main, "set_ai_user"), patch.object(main, "make_llm"), \
+             patch.object(measurement_api, "load_measurement_entries", return_value=[]), \
+             patch.object(main, "_invoke_llm", side_effect=[stale, revised_response, stale, stale]) as invoke:
+            routine = inspect.unwrap(main.generate_routine)(req)["routine"]
+            self.assertEqual(routine["days"][4]["exercises"][2]["name"], "Neutral Grip Lat Pulldown")
+            self.assertIn("Count timed cardio separately", invoke.call_args_list[0].args[1][0].content)
+            correction = invoke.call_args.args[1][-1].content
+            self.assertIn("12 direct biceps sets versus 6 back pulling sets", correction)
+            self.assertIn("9 rear-delt sets versus 3 side-delt sets", correction)
+            with self.assertRaises(https_fn.HttpsError):
+                inspect.unwrap(main.generate_routine)(req)
+            self.assertEqual(invoke.call_count, 4)
+
     def test_callable_uses_only_requesting_users_measurements_and_returns_review_data(self):
         profile = SimpleNamespace(exists=True, to_dict=lambda: {"response_language": "es", "equipment": "home"})
         db = Mock()

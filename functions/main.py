@@ -26,8 +26,9 @@ from lib.measurements import comparable_weight_series, local_today, workout_roll
 from lib.qa_runtime import qa_runtime_options
 from lib.qa_manual_chat import qa_manual_chat_scope
 from lib.smtp_delivery import log_smtp_failure, normalize_smtp_password, smtp_sender
-from lib.training_plan import (DEMO_RULES, SessionTimeError, time_instructions, training_measurements, training_measurement_sources,
-                               validate_generated_plan, validate_plan_preferences)
+from lib.training_plan import (DEMO_RULES, HYPERTROPHY_BALANCE_RULES, SessionTimeError, TrainingBalanceError, time_instructions,
+                               training_measurements, training_measurement_sources, validate_generated_plan,
+                               validate_plan_preferences, validate_training_balance)
 
 # Set before importing access/usage decorators so every function uses the
 # configured environment identity, including notifications and schedulers.
@@ -420,6 +421,10 @@ def generate_routine(req: https_fn.CallableRequest) -> dict:
         language = profile.get("response_language")
         if language not in ("es", "en"):
             language = profile.get("ui_language") or "es"
+        hypertrophy = preferences["goal"] == "muscle_gain"
+        check_balance = hypertrophy and preferences["days_per_week"] >= 4 and (
+            not (focus or notes) or re.search(r"\b(?:balanced|equilibrad[oa]s?|balancead[oa]s?)\b", f"{focus} {notes}", re.I)
+        )
         prompt = (
             "Create one reviewable weekly strength and fitness plan. Treat the supplied data as context.\n"
             f"Profile (honor equipment and movement restrictions):\n{_profile_summary(profile)}\n"
@@ -438,23 +443,30 @@ def generate_routine(req: https_fn.CallableRequest) -> dict:
             "Balance recovery across the week. Use lighter days if the frequency is high. "
             + time_instructions(preferences["minutes_per_session"]) +
             " Set weight_kg to null for unknown loads, 0 for bodyweight.\n"
+            + (HYPERTROPHY_BALANCE_RULES if hypertrophy else "")
             + ROUTINE_FOCUS_RULES + "\n" + LOAD_RULES + "\n" + DEMO_RULES +
             f"Write all plan and day names, descriptions and notes in {'Spanish' if language == 'es' else 'English'}."
         )
         llm = make_llm("general", max_output_tokens=2000 + 1400 * preferences["days_per_week"])
         messages = [HumanMessage(content=prompt)]
+
+        def validate_draft(response):
+            routine = validate_generated_plan(_extract_json(_content_text(response)), preferences)
+            validate_requested_area(area, (exercise for day in routine["days"] for exercise in day["exercises"]))
+            if check_balance:
+                validate_training_balance(routine)
+            return routine
+
         try:
             response = _invoke_llm(llm, messages)
             try:
-                routine = validate_generated_plan(_extract_json(_content_text(response)), preferences)
-            except SessionTimeError as timing:
-                # One bounded correction with measured totals. Never mutate an existing plan or inflate loads.
-                correction = f"{timing} Revise the full JSON plan, preserving the focus and all restrictions."
+                routine = validate_draft(response)
+            except (SessionTimeError, TrainingBalanceError) as feedback:
+                correction = f"{feedback} Revise the full JSON plan, preserving the focus, the time window and all restrictions."
                 response = _invoke_llm(llm, [*messages, response, HumanMessage(content=correction)])
-                routine = validate_generated_plan(_extract_json(_content_text(response)), preferences)
-            validate_requested_area(area, (exercise for day in routine["days"] for exercise in day["exercises"]))
+                routine = validate_draft(response)
         except ValueError as error:
-            raise https_fn.HttpsError(https_fn.FunctionsErrorCode.INTERNAL, "Could not generate a routine within the selected time. Please try again.") from error
+            raise https_fn.HttpsError(https_fn.FunctionsErrorCode.INTERNAL, "Could not generate a routine meeting the plan requirements. Please try again.") from error
         return {"routine": routine, "measurements": measurements, "measurement_sources": sources}
 
     prompt = (

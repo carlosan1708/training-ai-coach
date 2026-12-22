@@ -382,6 +382,47 @@ test('choosing another workout already scheduled today preserves both assignment
   expect(after).toEqual(before);
 });
 
+test('Today asks about unfinished sets only for the preferred routine', async ({ page }) => {
+  await seedSchedule(page);
+  const original = await page.evaluate(({ routineId, dayId }) => {
+    const db = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
+    const exercise = { name: 'Squat', target_sets: 2, target_reps: 8,
+      sets: [{ reps: 8, weight_kg: 30, done: true }, { reps: 8, weight_kg: 30, done: false }] };
+    db.sessions.push({
+      id: 'other-draft', routine_id: 'newer-plan', routine_name: 'Newest unused plan',
+      date: '2026-10-17', status: 'active', exercises: [exercise],
+    }, {
+      id: 'preferred-draft', routine_id: routineId, routine_name: 'Preferred training plan',
+      day_id: dayId, day_name: 'Sunday strength', date: '2026-10-16', status: 'active', exercises: [exercise],
+    });
+    localStorage.setItem('tac_demo_db', JSON.stringify(db));
+    return db;
+  }, { routineId: PREFERRED_ID, dayId: SUNDAY_ID });
+
+  await page.reload();
+  const question = page.getByRole('region', { name: 'Unfinished workout' });
+  await expect(question).toContainText('Preferred training plan');
+  await question.getByRole('radio', { name: 'No', exact: true }).check();
+  await question.getByRole('spinbutton').fill('42');
+  await question.getByRole('button', { name: 'Log workout' }).click();
+  await expect(question).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Preferred training plan' })).toBeVisible();
+  await expect(question).toHaveCount(0);
+  const after = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb);
+  expect(after.routines[0]).toEqual(original.routines[0]);
+  expect(after.routines[1].days).toEqual(original.routines[1].days);
+  expect(after.sessions.filter(session => session.id !== 'preferred-draft'))
+    .toEqual(original.sessions.filter(session => session.id !== 'preferred-draft'));
+  expect(after.sessions.find(session => session.id === 'preferred-draft')).toMatchObject({
+    status: 'completed', date: '2026-10-16', exercises: original.sessions.find(session => session.id === 'preferred-draft')!.exercises,
+  });
+
+  await page.goto('/routines/newer-plan');
+  await page.getByRole('button', { name: 'Resume workout in progress', exact: true }).click();
+  await expect(page).toHaveURL('/routines/newer-plan/session/other-draft');
+});
+
 test('Today finds a pending draft older than paginated history and can start a separate workout', async ({ page }) => {
   await seedSchedule(page);
   await page.evaluate(({ routineId, dayId, date }) => {

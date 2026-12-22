@@ -535,6 +535,8 @@
     "rest": "Descanso {{seconds}}s",
     "exerciseNotes": "Notas del ejercicio",
     "machineUnit": "Unidad de la máquina",
+    "chooseWeight": "Elegir peso",
+    "chooseSetWeight": "Elegir peso para la serie {{number}}",
     "workoutOptions": "Opciones del entrenamiento",
     "exerciseOptions": "Opciones del ejercicio",
     "unitFor": "Unidad de peso para {{exercise}}",
