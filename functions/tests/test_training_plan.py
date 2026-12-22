@@ -10,7 +10,7 @@ import measurement_api
 from firebase_functions import https_fn
 from lib.training_plan import SessionTimeError, session_seconds, time_example, training_measurements, training_measurement_sources, validate_generated_plan, validate_plan_preferences
 from lib.openai_client import _mock_response
-from lib.training_plan import weekly_priorities
+from lib.training_plan import TrainingBalanceError, time_instructions, weekly_priorities
 
 
 PREFERENCES = {"goal": "endurance", "days_per_week": 2, "minutes_per_session": 20}
@@ -51,9 +51,10 @@ class TrainingPlanTests(unittest.TestCase):
                 return SimpleNamespace(content=json.dumps({"name": "Week", "description": description, "days": [
                     {"name": f"Day {index + 1}", "exercises": [
                         {"name": name, "sets": 4, "reps": 0, "rest_sec": 90, "duration_sec": 30} if name == "Plank" else
-                        {"name": name, "sets": 4, "reps": 10, "rest_sec": 135, "notes": coaching,
+                        {"name": name, "sets": 4, "reps": 8 if i < 4 else 15,
+                         "rest_sec": 165 if i < 4 else 120, "notes": coaching,
                          "load_basis": "per_dumbbell" if "Dumbbell" in name else "total"}
-                        for name in day[:size]]} for index, day in enumerate(days)]}))
+                        for i, name in enumerate(day[:size])]} for index, day in enumerate(days)]}))
 
             balanced = response([push, pull, legs] * 2)
             for wrong, reason in (([push] * 6, "missing back pulling"),
@@ -77,9 +78,56 @@ class TrainingPlanTests(unittest.TestCase):
                         seconds = session_seconds(day["exercises"])
                         self.assertTrue((minutes - 5) * 60 <= seconds <= minutes * 60)
                         self.assertEqual(day["exercises"][0]["sets"], 4)
-                        self.assertEqual(day["exercises"][0]["reps"], 10)
+                        self.assertEqual(day["exercises"][0]["reps"], 8)
                         if minutes == 90:
                             self.assertEqual(day["exercises"][-1]["duration_sec"], 30)
+
+    def test_rejects_filler_and_uniform_reps_even_when_six_days_hit_the_time_window(self):
+        prefs = {"goal": "muscle_gain", "days_per_week": 6, "minutes_per_session": 90}
+        lifts = [{**EXERCISE, "name": name, "sets": 4, "rest_sec": 150}
+                 for name in ("Incline Dumbbell Press", "Dumbbell Shoulder Press", "Side Lateral Raise",
+                              "Machine Bench Press", "Triceps Pushdown", "Cable Crunch")]
+        for name in ("Bicycling, Stationary", "Recumbent Bike", "Walking, Treadmill", "Bicicleta", "Plank"):
+            day = {**DAY, "exercises": [*lifts, {"name": name, "sets": 4, "duration_sec": 195, "rest_sec": 90}]}
+            self.assertEqual(session_seconds(day["exercises"]), 5130)
+            with self.assertRaisesRegex(TrainingBalanceError, "No cardio"):
+                validate_generated_plan({**GENERATED, "days": [day] * 6}, prefs, fit_rests=True)
+        lifts.extend([{**lifts[0], "name": "Walking Lunge"}, {**lifts[0], "name": "Bicycle Crunch"}])
+        for lift in lifts:
+            lift["rest_sec"] = 145
+        day = {**DAY, "exercises": lifts}
+        with self.assertRaisesRegex(TrainingBalanceError, "vary rep targets"):
+            validate_generated_plan({**GENERATED, "days": [day] * 6}, prefs)
+        for i, lift in enumerate(lifts):
+            lift["reps"] = 8 if i < 4 else 12
+        value = {**GENERATED, "days": [day] * 6}
+        self.assertEqual(len(validate_generated_plan(value, prefs)["days"]), 6)
+        for field, value_text in (("name", "Stationary Bike"), ("muscle_group", "cardio")):
+            with patch.dict(lifts[-1], {field: value_text}), self.assertRaises(TrainingBalanceError):
+                validate_generated_plan(value, prefs)
+
+    def test_flexible_target_is_optional_and_keeps_the_original_cap(self):
+        strict = {"goal": "muscle_gain", "days_per_week": 1, "minutes_per_session": 90}
+        flexible = {**strict, "target_minutes": 75}
+        self.assertEqual(validate_plan_preferences(flexible), flexible)
+        for invalid in (False, 0, 90, 91, "75"):
+            with self.assertRaises(ValueError):
+                validate_plan_preferences({**strict, "target_minutes": invalid})
+        prompt = time_instructions(90, hypertrophy=True, target_minutes=75)
+        self.assertIn("4500s", prompt)
+        self.assertNotIn("sets of 10", prompt)
+        for rest, fits in ((90, False), (120, True), (140, True), (165, False)):
+            day = {**DAY, "exercises": [{**EXERCISE, "sets": 4, "reps": 8 + i % 3, "rest_sec": rest}
+                                        for i in range(8)]}
+            value = {**GENERATED, "days": [day]}
+            if fits:
+                validate_generated_plan(value, flexible)
+            else:
+                with self.assertRaises(SessionTimeError):
+                    validate_generated_plan(value, flexible)
+            if rest == 120:
+                with self.assertRaises(SessionTimeError):
+                    validate_generated_plan(value, strict)
 
     def test_picks_recent_confirmed_measurements_with_dates_and_methods(self):
         rows = [reading("2026-12-04", 90), reading("2026-12-03", 91, confirmed=False),
@@ -169,9 +217,9 @@ class TrainingPlanTests(unittest.TestCase):
         def response(days):
             return SimpleNamespace(content=json.dumps({"name": "Hypertrophy", "days": [
                 {"name": f"Day {index + 1}", "exercises": [
-                    {**EXERCISE, "name": name, "rest_sec": 135,
+                    {**EXERCISE, "name": name, "rest_sec": 135, "reps": 8 if i < 2 else 10,
                      "muscle_group": "biceps" if "Curl" in name and "Leg" not in name else ""}
-                    for name in day
+                    for i, name in enumerate(day)
                 ]} for index, day in enumerate(days)
             ]}))
 
@@ -190,7 +238,7 @@ class TrainingPlanTests(unittest.TestCase):
              patch.object(main, "_invoke_llm", side_effect=[stale, revised_response, stale, stale]) as invoke:
             routine = inspect.unwrap(main.generate_routine)(req)["routine"]
             self.assertEqual(routine["days"][4]["exercises"][2]["name"], "Neutral Grip Lat Pulldown")
-            self.assertIn("Count timed cardio separately", invoke.call_args_list[0].args[1][0].content)
+            self.assertIn("No cardio", invoke.call_args_list[0].args[1][0].content)
             correction = invoke.call_args.args[1][-1].content
             self.assertIn("12 direct biceps sets versus 6 back pulling sets", correction)
             self.assertIn("9 rear-delt sets versus 3 side-delt sets", correction)

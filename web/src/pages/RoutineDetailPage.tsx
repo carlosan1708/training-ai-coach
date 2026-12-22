@@ -482,7 +482,8 @@ export default function RoutineDetailPage() {
         {routine.archived && <Alert severity="info">{t('routines.archivedHint')}</Alert>}
         {!progressView && routine.training_plan && <Stack direction="row" gap={1} flexWrap="wrap">
           <Chip label={t(`onboarding.exercise.goalOptions.${routine.training_plan.goal}`)} />
-          <Chip label={t('trainingPlan.rhythm', { days: routine.training_plan.days_per_week, minutes: routine.training_plan.minutes_per_session })} />
+          <Chip label={t('trainingPlan.rhythm', { days: routine.training_plan.days_per_week, minutes: routine.training_plan.target_minutes ?? routine.training_plan.minutes_per_session })} />
+          {routine.training_plan.target_minutes && <Chip label={t('trainingPlan.limit', { minutes: routine.training_plan.minutes_per_session })} />}
         </Stack>}
         {!progressView && routine.description && <Box component="details">
           <Box component="summary" sx={{ cursor: 'pointer', minHeight: 44, py: 1.25 }}>{t('routines.description')}</Box>
@@ -531,7 +532,7 @@ export default function RoutineDetailPage() {
         </Typography>
         {exercises.length === 0 && <Alert severity="info">{t('routines.emptyDay')}</Alert>}
 
-        <SessionEstimate exercises={exercises} minutes={routine.training_plan?.minutes_per_session} />
+        <SessionEstimate exercises={exercises} minutes={routine.training_plan?.minutes_per_session} target={routine.training_plan?.target_minutes} />
         {exercises.map((exercise, index) => <RoutineExerciseCard
           key={exercise.id ?? `${exercise.name}-${index}`}
           exercise={exercise}

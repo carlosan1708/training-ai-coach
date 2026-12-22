@@ -31,9 +31,14 @@ class PlanDeliveryTests(unittest.TestCase):
         return inspect.unwrap(main.generate_routine)(req)
 
     def test_result_survives_response_loss_replay_and_stale_dismissal(self):
+        def generating(*_):
+            self.assertEqual(self.db.data[self.path]["focus"], self.data["focus"])
+            return self.result
+
+        self.generate.side_effect = generating
         self.call()
         self.assertEqual(self.db.data, {self.path: {"request_id": "a" * 20, "status": "ready",
-                                                   "plan": self.plan, "result": self.result}})
+                                                   "plan": self.plan, "focus": self.data["focus"], "result": self.result}})
         self.assertEqual(self.call(), self.result)
         self.generate.assert_called_once()
         self.call(request_id="b" * 20)

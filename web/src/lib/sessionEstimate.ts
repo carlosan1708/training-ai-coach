@@ -1,7 +1,7 @@
 import type { RoutineExercise } from '../types/routine';
 
 // Same time budget as functions/lib/training_plan.py. Only current prescriptions enter the estimate.
-export function sessionEstimate(exercises: RoutineExercise[], targetMinutes?: number) {
+export function sessionEstimate(exercises: RoutineExercise[], targetMinutes?: number, limitMinutes = targetMinutes) {
   const warmup = exercises.length ? 300 : 0;
   const transitions = Math.max(0, exercises.length - 1) * 60;
   let work = 0;
@@ -14,5 +14,5 @@ export function sessionEstimate(exercises: RoutineExercise[], targetMinutes?: nu
   const target = targetMinutes ? targetMinutes * 60 : undefined;
   return { warmup, transitions, work, rest, total,
     short: target != null && total < target - Math.min(300, target / 10),
-    over: target != null && total > target };
+    over: limitMinutes != null && total > limitMinutes * 60 };
 }

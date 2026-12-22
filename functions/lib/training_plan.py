@@ -1,5 +1,6 @@
 """Inputs and bounded output for a reviewable, measurement-aware training plan."""
 
+from collections import Counter
 import json
 import re
 from datetime import date, timedelta
@@ -28,8 +29,16 @@ HYPERTROPHY_BALANCE_RULES = (
     "Count presses and pulls as additional work for the arms and shoulders when choosing isolation volume. "
     "Avoid two similar curl variations on multiple days when back needs more work, or repeatedly training rear delts "
     "while giving side delts just one small slot. Keep a requested emphasis without crowding out complementary work. "
-    "Count timed cardio separately from hypertrophy sets. Do not add redundant isolation work to fill the session time. "
-    "Use adequate rest for compounds and place lighter work or recovery between demanding exposures to the same muscles.\n"
+    "Prescribe resistance training only. No cardio, cycling, conditioning, extra warm-up or mobility blocks. "
+    "Do not fill time with redundant exercises, excess sets, prolonged holds or inflated rest. "
+    "Plan recoverable weekly volume first. Around 10 challenging weekly sets per major muscle is a reference, "
+    "not a quota. Scale to experience and capacity. For a six-day gym split prioritizing chest and shoulders, "
+    "consider 12-16 weekly chest sets and 8-10 lateral raise sets over two separated exposures if appropriate. "
+    "Allow recovery between hard exposures. Vary sets, reps and rest by movement on each day. "
+    "For example, demanding compounds 3-4 sets of 6-9 reps with 150-240s rest, secondary lifts 3 sets of "
+    "8-12 with 120-180s, isolation 2-3 sets of 12-20 with 60-120s. Choose a specific rep target per lift. "
+    "Use controlled full comfortable range, usually 1-3 reps in reserve, no required failure. Explain when to "
+    "add reps or load and when to reduce volume. Never prescribe the same rep scheme across a workout.\n"
 )
 
 WEEKLY_EMPHASIS_RULES = (
@@ -127,7 +136,13 @@ def validate_plan_preferences(value):
     if (not isinstance(goal, str) or goal not in GOALS or type(days) is not int or not 1 <= days <= 7
             or type(minutes) is not int or not 15 <= minutes <= 120):
         raise ValueError("Choose a valid goal, 1–7 days per week and 15–120 minutes per session.")
-    return {"goal": goal, "days_per_week": days, "minutes_per_session": minutes}
+    plan = {"goal": goal, "days_per_week": days, "minutes_per_session": minutes}
+    if "target_minutes" in value:
+        target = value["target_minutes"]
+        if goal != "muscle_gain" or type(target) is not int or not 15 <= target < minutes:
+            raise ValueError("The preferred duration must be below the session limit.")
+        plan["target_minutes"] = target
+    return plan
 
 
 def training_measurements(entries, today):
@@ -225,9 +240,9 @@ def session_seconds(exercises):
         + (ex["sets"] - 1) * ex["rest_sec"] for ex in exercises)
 
 
-def session_window(minutes):
-    target = minutes * 60
-    return target - min(300, target // 10), target
+def session_window(minutes, target_minutes=None):
+    target = (target_minutes or minutes) * 60
+    return target - min(300, target // 10), minutes * 60
 
 
 def time_example(minutes):
@@ -245,22 +260,65 @@ def time_example(minutes):
     return count, sets, rest, seconds
 
 
-def time_instructions(minutes):
-    minimum, target = session_window(minutes)
-    count, sets, rest, seconds = time_example(minutes)
-    return (
+def time_instructions(minutes, *, hypertrophy=False, target_minutes=None):
+    minimum, target = session_window(minutes, target_minutes)
+    instructions = (
         f"Each individual day must total {minimum} to {target} seconds. "
         "Include 300 seconds of warm-up implicitly and 60 seconds between exercises. "
         "Add sets * max(30, 3 * reps) + (sets - 1) * rest_sec for each exercise. "
-        "For holds and cardio use reps=0 and duration_sec (seconds per set) instead of max(30, 3 * reps). "
+        "For timed work use reps=0 and duration_sec (seconds per set) instead of max(30, 3 * reps). "
         "Use total reps or seconds across both sides per set. Do not count unlisted work or duplicate the warm-up. "
+        "Check each day separately. Use up to 12 distinct movements. "
+    )
+    if hypertrophy:
+        if target_minutes:
+            instructions += (f"Aim close to {target_minutes * 60}s per day. {target}s is only a hard ceiling. "
+                             "Go over the preferred duration only for useful strength work or recovery. ")
+        if (target_minutes or minutes) == 90:
+            instructions += (
+                "For scale, 8 movements with 3 main lifts at 4x8 resting 240s, 2 secondary at 3x10 resting "
+                "180s and 3 accessories at 3x15 resting 110s total 5205s including warm-up and changes. "
+                "Adapt each day to the actual lifts and weekly volume rather than copying this example. ")
+        return instructions + (
+            "Budget time by exercise role. One main lift at 4x8 with 180s rest costs 660s, "
+            "a secondary lift at 3x10 with 150s costs 390s, an isolation at 3x15 with 90s costs 315s. "
+            "Reserve timed work for brief loaded carries or isometric strength holds of at most 90s per set. "
+            "Do not include calculated totals in the description. The app computes them."
+        )
+    count, sets, rest, seconds = time_example(minutes)
+    return instructions + (
         f"Example that fits: {count} distinct exercises, each {sets} sets of 10 with {rest}s rest = {seconds}s. "
-        "Adapt this to the goal and restrictions. Use up to 12 distinct movements, including appropriate timed "
-        "conditioning or mobility if useful. Never pad with excessive sets or rests. Check each day separately."
+        "Adapt this to the goal and restrictions, including conditioning or mobility if useful."
     )
 
 
-def _fit_rests(exercises, minimum, target):
+_CONDITIONING = re.compile(
+    r"\b(?:cardio|conditioning|aerobics?|bicycling|cycling|bike|bicycle(?! crunch)|bicicleta|ciclismo|"
+    r"treadmill|caminadora|elliptical|el[ií]ptica|stairmaster|stair climber|rowing[ ,]+(?:stationary|machine)|"
+    r"jump rope|rope jumping|jumping jacks|jogging|running|mountain climbers?|warm[ -]?up|cool[ -]?down)\b",
+    re.I,
+)
+
+
+def validate_hypertrophy_day(exercises, day):
+    """Check movement names as well as labels. Timed holds cannot mask uniform lifting."""
+    reps = Counter()
+    for row in exercises:
+        if (_CONDITIONING.search(row["name"]) or _CONDITIONING.search(row["muscle_group"])
+                or row.get("duration_sec", 0) > 90):
+            raise TrainingBalanceError(
+                f"Day {day}: replace {row['name']} with purposeful resistance work. "
+                "No cardio or long timed blocks anywhere in the week.")
+        if row["reps"]:
+            reps[row["reps"]] += 1
+    total = sum(reps.values())
+    if not total or (total >= 4 and max(reps.values()) * 4 > total * 3):
+        raise TrainingBalanceError(
+            f"Day {day}: vary rep targets by movement across all days. "
+            "Use lower reps for demanding lifts and higher reps for isolation work.")
+
+
+def _fit_rests(exercises, minimum, target, *, hypertrophy=False):
     """Correct small timing errors without adding work or changing reps, sets or holds."""
     seconds = session_seconds(exercises)
     if minimum <= seconds <= target:
@@ -272,12 +330,13 @@ def _fit_rests(exercises, minimum, target):
     for _ in range(9):
         for row in adjusted:
             rest = row["rest_sec"]
-            if not row["reps"] or row["sets"] < 2 or not 60 <= rest <= 180:
+            if not row["reps"] or row["sets"] < 2 or not 60 <= rest <= (240 if hypertrophy else 180):
                 continue
             floor = 120 if exercise_focus(row).pattern in (
                 "knee-dominant compound", "hip hinge", "horizontal press", "incline press",
                 "vertical press", "horizontal pull", "vertical pull") else 60
-            if (direction < 0 and rest - 5 < floor) or (direction > 0 and rest + 5 > 180):
+            ceiling = (210 if floor == 120 else 120) if hypertrophy else 180
+            if (direction < 0 and rest - 5 < floor) or (direction > 0 and rest + 5 > ceiling):
                 continue
             row["rest_sec"] += 5 * direction
             seconds += 5 * direction * (row["sets"] - 1)
@@ -298,7 +357,7 @@ def validate_generated_plan(value, preferences, *, fit_rests=False):
 
     days = []
     times = []
-    minimum, target = session_window(preferences["minutes_per_session"])
+    minimum, target = session_window(preferences["minutes_per_session"], preferences.get("target_minutes"))
     for day in value["days"]:
         if not isinstance(day, dict) or not isinstance(day.get("exercises"), list) or not 1 <= len(day["exercises"]) <= 12:
             raise ValueError("Unexpected training exercises.")
@@ -325,8 +384,10 @@ def validate_generated_plan(value, preferences, *, fit_rests=False):
             if timed is not None:
                 exercise["duration_sec"] = timed
             exercises.append(generated_convention(set_exercise_focus(exercise)))
+        if preferences["goal"] == "muscle_gain":
+            validate_hypertrophy_day(exercises, len(days) + 1)
         if fit_rests:
-            _fit_rests(exercises, minimum, target)
+            _fit_rests(exercises, minimum, target, hypertrophy=preferences["goal"] == "muscle_gain")
         times.append(session_seconds(exercises))
         days.append({"name": label(day.get("name"), 80, True), "exercises": exercises})
     if any(not minimum <= seconds <= target for seconds in times):

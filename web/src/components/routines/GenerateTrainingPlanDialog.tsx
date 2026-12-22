@@ -1,7 +1,7 @@
 import SessionEstimate from './SessionEstimate';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Stack, TextField, Typography, useMediaQuery, type Theme } from '@mui/material';
+import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Radio, RadioGroup, Stack, TextField, Typography, useMediaQuery, type Theme } from '@mui/material';
 import { generateRoutineFn, type PlanResult } from '../../firebase/callables';
 import { dismissPlan, newPlanId, watchPlan } from '../../firebase/planDelivery';
 import { addRoutine } from '../../firebase/firestore';
@@ -51,6 +51,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
     minutes_per_session: profile?.session_length_min ?? 45,
   });
   const [minutes, setMinutes] = useState(String(preferences.minutes_per_session));
+  const [flexibleChoice, setFlexibleChoice] = useState<boolean | null>(null);
   const [focus, setFocus] = useState('');
   const [notes, setNotes] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -63,6 +64,9 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
   const target = selection && draft?.days[selection.day]?.exercises[selection.exercise];
   const duration = Number(minutes);
   const validMinutes = Number.isInteger(duration) && duration >= 15 && duration <= 120;
+  const offerFlexible = preferences.goal === 'muscle_gain' && validMinutes && duration >= 85;
+  const frequentWeek = preferences.days_per_week >= 6;
+  const flexible = offerFlexible && (flexibleChoice ?? frequentWeek);
   const numberFormat = new Intl.NumberFormat(i18n.resolvedLanguage);
 
   // The HTTPS response and the account's draft snapshot can arrive in either order.
@@ -77,6 +81,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
       const prepared = await prepareDraft(uid, id, data.routine, data.measurements ?? [], data.measurement_sources ?? []);
       setDraft(prepared);
       setPreferences(plan);
+      setFlexibleChoice(plan.target_minutes != null);
       setMinutes(String(plan.minutes_per_session));
     } catch {
       request.current.phase = 'failed';
@@ -99,6 +104,9 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
       const id = delivery.request_id;
       if (request.current && (request.current.id !== id || request.current.phase === 'received')) return;
       window.clearTimeout(timer);
+      if (delivery.focus !== undefined && (delivery.status === 'processing' || delivery.status === 'ready')) {
+        setFocus(delivery.focus);
+      }
       if (delivery.status === 'ready') {
         void receive(id, delivery.plan, delivery.result);
       } else if (delivery.status === 'processing') {
@@ -107,6 +115,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
         request.current = { id, phase: 'processing' };
         lock.current = true;
         setPreferences(delivery.plan); setMinutes(String(delivery.plan.minutes_per_session));
+        setFlexibleChoice(delivery.plan.target_minutes != null);
         setRecoverable(true); setBusy('generate'); setError('');
         timer = window.setTimeout(() => fail('trainingPlan.deliveryError'), Math.min(remaining, 600_000) + 15_000);
       } else if (delivery.status === 'failed') {
@@ -118,7 +127,8 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
 
   const generate = async () => {
     if (lock.current || !validMinutes) return;
-    const plan = { ...preferences, minutes_per_session: duration };
+    const plan = { goal: preferences.goal, days_per_week: preferences.days_per_week,
+      minutes_per_session: duration, ...(flexible ? { target_minutes: 75 } : {}) };
     const id = newPlanId();
     request.current = { id, phase: 'sending' };
     lock.current = true;
@@ -172,7 +182,8 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
             onChange={event => setDraft({ ...draft, name: event.target.value })} />
           <Stack direction="row" gap={1} flexWrap="wrap">
             <Chip label={t(`onboarding.exercise.goalOptions.${preferences.goal}`)} />
-            <Chip label={t('trainingPlan.rhythm', { days: preferences.days_per_week, minutes: preferences.minutes_per_session })} />
+            <Chip label={t('trainingPlan.rhythm', { days: preferences.days_per_week, minutes: preferences.target_minutes ?? preferences.minutes_per_session })} />
+            {preferences.target_minutes && <Chip label={t('trainingPlan.limit', { minutes: preferences.minutes_per_session })} />}
           </Stack>
           <TextField fullWidth multiline minRows={2} label={t('routines.description')} value={draft.description} disabled={!!busy}
             onChange={event => setDraft({ ...draft, description: event.target.value })} />
@@ -197,7 +208,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
           {draft.days.map((day, dayIndex) => <Stack key={day.id} spacing={1} component="section" aria-labelledby={`plan-day-${day.id}`}
             sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1.5 }}>
             <Typography id={`plan-day-${day.id}`} component="h3" variant="subtitle1" fontWeight={700}>{day.name}</Typography>
-            <SessionEstimate exercises={day.exercises} minutes={preferences.minutes_per_session} />
+            <SessionEstimate exercises={day.exercises} minutes={preferences.minutes_per_session} target={preferences.target_minutes} />
             {day.exercises.map((exercise, index) => <RoutineExerciseCard key={exercise.id} exercise={exercise}
               disabled={!!busy} canMoveUp={index > 0} canMoveDown={index < day.exercises.length - 1}
               onEdit={() => setSelection({ day: dayIndex, exercise: index, mode: 'edit' })}
@@ -225,11 +236,27 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
             <TextField fullWidth type="number" label={t('trainingPlan.minutes')} value={minutes} disabled={!!busy} error={!validMinutes}
               slotProps={{ htmlInput: { min: 15, max: 120, step: 1 } }} onChange={event => setMinutes(event.target.value)} />
           </Stack>
+          {offerFlexible && <Box>
+            <Typography id="plan-duration-hint" variant="body2" color="text.secondary">
+              {frequentWeek ? t('trainingPlan.frequentWeek', { days: preferences.days_per_week }) : t('trainingPlan.durationHint')}
+            </Typography>
+            <RadioGroup aria-labelledby="plan-duration-hint" value={flexible ? 'flexible' : 'full'}
+              onChange={event => setFlexibleChoice(event.target.value === 'flexible')}>
+              <FormControlLabel disabled={!!busy} value="flexible" control={<Radio />} sx={{ minHeight: 48, mr: 0 }}
+                label={t('trainingPlan.flexible', { minutes: duration })} />
+              <FormControlLabel disabled={!!busy} value="full" control={<Radio />} sx={{ minHeight: 48, mr: 0 }}
+                label={t('trainingPlan.full', { min: duration - 5, minutes: duration })} />
+            </RadioGroup>
+          </Box>}
           <Box component="details">
             <Typography component="summary" variant="body2" color="primary" sx={{ cursor: 'pointer', py: 0.75 }}>
               {t('trainingPlan.timeDetails')}
             </Typography>
             <Typography variant="caption" color="text.secondary">{t('trainingPlan.timeHint')}</Typography>
+            {offerFlexible && frequentWeek && <Typography component="p" variant="caption" color="text.secondary" sx={{ mt: 1 }}>
+              {t('trainingPlan.trainingEvidence')}{' '}
+              <a href="https://acsm.org/resistance-training-guidelines-update-2026/" target="_blank" rel="noopener noreferrer">ACSM (2026)</a>
+            </Typography>}
           </Box>
           <TextField fullWidth label={t('routines.focus')} value={focus} disabled={!!busy} placeholder={t('routines.focusPlaceholder')}
             helperText={t('trainingPlan.focusHint')}

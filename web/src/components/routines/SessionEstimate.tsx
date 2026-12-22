@@ -5,10 +5,10 @@ import type { RoutineExercise } from '../../types/routine';
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
-export default function SessionEstimate({ exercises, minutes }: { exercises: RoutineExercise[]; minutes?: number }) {
+export default function SessionEstimate({ exercises, minutes, target }: { exercises: RoutineExercise[]; minutes?: number; target?: number }) {
   const { t } = useTranslation();
   if (!exercises.length) return null;
-  const estimate = sessionEstimate(exercises, minutes);
+  const estimate = sessionEstimate(exercises, target ?? minutes, minutes);
   return <Box>
     <Typography fontWeight={650} variant="body2" aria-live="polite">
       {t('trainingPlan.estimate', { time: clock(estimate.total) })}

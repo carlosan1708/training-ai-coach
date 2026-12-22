@@ -266,7 +266,7 @@ export default function DashboardPage() {
               {heroDay && <Typography sx={{ mt: 0.5, overflowWrap: 'anywhere' }}>{heroDay}</Typography>}
               {heroRoutine?.training_plan?.minutes_per_session && <Typography color="text.secondary">
                 {heroExercises?.length ? t('trainingPlan.estimatedMinutes', { count: Math.round(sessionEstimate(heroExercises).total / 60) })
-                  : t('trainingPlan.targetMinutes', { count: heroRoutine.training_plan.minutes_per_session })}
+                  : t('trainingPlan.targetMinutes', { count: heroRoutine.training_plan.target_minutes ?? heroRoutine.training_plan.minutes_per_session })}
               </Typography>}
             </Box>}
             <Button onClick={openTraining} variant="contained" disabled={loading || starting} startIcon={<PlayArrowRoundedIcon />}

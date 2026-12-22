@@ -225,6 +225,7 @@ export interface TrainingPlanPreferences {
   goal: UserProfile['training_goal'];
   days_per_week: number;
   minutes_per_session: number;
+  target_minutes?: number;
 }
 
 export interface TrainingPlanMeasurement {

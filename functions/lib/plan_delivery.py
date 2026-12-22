@@ -36,6 +36,7 @@ def deliver_plan(db, uid, data, generate):
         raise https_fn.HttpsError(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, str(exc)) from exc
 
     now = datetime.now(timezone.utc)
+    focus = (data.get("focus") or "").strip()[:250]
 
     @fs.transactional
     def begin(tx):
@@ -47,7 +48,7 @@ def deliver_plan(db, uid, data, generate):
         if current.get("status") == "processing" and current["expires_at"] > now:
             raise https_fn.HttpsError(https_fn.FunctionsErrorCode.ALREADY_EXISTS, "A plan is being generated.",
                                       details={"reason": "PLAN_PENDING"})
-        tx.set(ref, {"request_id": request_id, "status": "processing", "plan": plan,
+        tx.set(ref, {"request_id": request_id, "status": "processing", "plan": plan, "focus": focus,
                      "expires_at": now + timedelta(minutes=10)})
 
     cached = begin(db.transaction())
@@ -65,7 +66,7 @@ def deliver_plan(db, uid, data, generate):
             print("Could not update plan failure status.")
         raise
     try:
-        finish(db.transaction(), "ready", plan=plan, result=result)
+        finish(db.transaction(), "ready", plan=plan, focus=focus, result=result)
     except (GoogleAPIError, ValueError):
         # Preserve direct delivery if the recovery channel is unavailable.
         print("Could not persist the generated plan for recovery.")

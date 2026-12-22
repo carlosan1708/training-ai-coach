@@ -191,7 +191,8 @@ def _mock_response(inputs):
         from lib.training_plan import time_example, weekly_priorities
         preferences = json.loads(settings)
         count = preferences["days_per_week"]
-        size, sets, rest, _ = time_example(preferences["minutes_per_session"])
+        size, sets, rest, _ = time_example(preferences.get("target_minutes", preferences["minutes_per_session"]))
+        rep_targets = (6, 8, 10) if preferences["goal"] == "muscle_gain" else (10,)
         spanish = text.endswith("in Spanish.")
         focus_prefix = "Optional focus and notes: "
         focus_line = next((line.removeprefix(focus_prefix) for line in text.splitlines() if line.startswith(focus_prefix)), '[""]')
@@ -205,8 +206,9 @@ def _mock_response(inputs):
         movements = list(dict.fromkeys(pool))[:size]
         return json.dumps({"name": "Plan de prueba" if spanish else "Synthetic training plan",
                            "days": [{"name": f"{'Día' if spanish else 'Day'} {day}",
-                                     "exercises": [{"name": name, "sets": sets, "reps": 10, "weight_kg": 0, "rest_sec": rest}
-                                                   for name in movements]}
+                                     "exercises": [{"name": name, "sets": sets, "reps": rep_targets[i % len(rep_targets)],
+                                                    "weight_kg": 0, "rest_sec": rest}
+                                                   for i, name in enumerate(movements)]}
                                     for day in range(1, count + 1)]})
     if "Design ONE workout" in text:
         focus = text.partition("Requested focus: ")[2].partition("\n")[0]

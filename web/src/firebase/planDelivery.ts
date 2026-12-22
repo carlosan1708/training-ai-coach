@@ -4,7 +4,7 @@ import { isDemoMode } from '../demo';
 import { dismissPlanFn, type PlanResult } from './callables';
 import type { TrainingPlanPreferences } from '../types/routine';
 
-export type PlanDelivery = { request_id: string } & (
+export type PlanDelivery = { request_id: string; focus?: string } & (
   | { status: 'processing'; plan: TrainingPlanPreferences; expires_at: Timestamp }
   | { status: 'ready'; plan: TrainingPlanPreferences; result: PlanResult }
   | { status: 'failed'; reason: string }

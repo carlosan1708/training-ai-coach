@@ -460,7 +460,8 @@ def _generate_routine(db, uid, data, deadline):
             "Give the load_basis for weighted exercises. Set weight_kg to null for unknown loads, 0 for bodyweight.\n"
             "Return exactly the requested number of days, with distinct focus names that do not specify weekdays. "
             "Balance recovery across the week. Use lighter days if the frequency is high. "
-            + time_instructions(preferences["minutes_per_session"]) +
+            + time_instructions(preferences["minutes_per_session"], hypertrophy=hypertrophy,
+                                target_minutes=preferences.get("target_minutes")) +
             "\n"
             + (HYPERTROPHY_BALANCE_RULES if hypertrophy else "")
             + ROUTINE_FOCUS_RULES + "\n" + LOAD_RULES + "\n" + DEMO_RULES +

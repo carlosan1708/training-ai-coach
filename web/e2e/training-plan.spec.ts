@@ -30,7 +30,7 @@ test('a mobile user can reopen a draft after losing the HTTP response without ge
     export async function generateRoutineFn(data) {
       sessionStorage.setItem('calls', String(Number(sessionStorage.getItem('calls')) + 1));
       const result = (await demo(data)).data;
-      sessionStorage.setItem('syntheticJob', JSON.stringify({ request_id: data.request_id, plan: data.plan, status: 'processing', result }));
+      sessionStorage.setItem('syntheticJob', JSON.stringify({ request_id: data.request_id, plan: data.plan, focus: data.focus, status: 'processing', result }));
       window.dispatchEvent(new Event('plan-update'));
       throw { code: 'functions/internal' };
     }
@@ -39,10 +39,17 @@ test('a mobile user can reopen a draft after losing the HTTP response without ge
   await page.goto('/routines?plan=new');
   const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb);
   const before = await stored();
+  await page.getByRole('textbox', { name: 'Focus', exact: true }).fill('Chest and shoulders');
   await page.getByRole('spinbutton', { name: 'Minutes per session' }).fill('80');
   await page.getByRole('button', { name: 'Generate', exact: true }).click();
   await expect(page.getByText(/Your plan is in progress/)).toBeInViewport();
   await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.reload();
+  await page.getByRole('button', { name: 'Generate with AI' }).click();
+  await expect(page.getByRole('textbox', { name: 'Focus', exact: true })).toHaveValue('Chest and shoulders');
+  await expect(page.getByRole('spinbutton')).toHaveValue('80');
   await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const requestId = await page.evaluate(() => {
@@ -68,6 +75,40 @@ test('a mobile user can reopen a draft after losing the HTTP response without ge
   expect(await page.evaluate(() => sessionStorage.getItem('calls'))).toBe('1');
   expect(await page.evaluate(() => sessionStorage.getItem('syntheticJob'))).toBeNull();
 });
+
+for (const flexible of [true, false]) {
+  test(`mobile hypertrophy can choose a 90 minute limit with flexible target ${flexible}`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 720 });
+    await page.route('https://raw.githubusercontent.com/**', route => route.abort());
+    await enterDemo(page);
+    await page.evaluate(() => {
+      localStorage.setItem('ui_language', 'es');
+      const db = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
+      Object.assign(db.profile, { training_days_per_week: 6, training_goal: 'muscle_gain', session_length_min: 90 });
+      localStorage.setItem('tac_demo_db', JSON.stringify(db));
+    });
+    await page.goto('/routines?plan=new');
+    const dialog = page.getByRole('dialog');
+    const full = dialog.getByRole('radio', { name: 'Mantener 85–90 min' });
+    await expect(dialog.getByText(/Con 6 días de hipertrofia/)).toBeVisible();
+    await expect(dialog.getByRole('radio', { name: /Apuntar a 75 min/ })).toBeChecked();
+    await dialog.getByText('¿Cómo se calcula la duración?').click();
+    await expect(dialog.getByRole('link', { name: 'ACSM (2026)' })).toHaveAttribute('href', /acsm.org/);
+    await dialog.getByText('¿Cómo se calcula la duración?').click();
+    if (!flexible) await full.check();
+    await dialog.getByRole('textbox', { name: 'Énfasis', exact: true }).fill('Pectoral, hombros');
+    await dialog.getByRole('button', { name: 'Generar', exact: true }).click();
+    await expect(dialog.getByText(flexible ? /75 min por sesión/ : /90 min por sesión/)).toBeVisible();
+    await expect(dialog.getByText('Máximo 90 min')).toHaveCount(flexible ? 1 : 0);
+    await expect(dialog.getByText(flexible ? /Tiempo estimado · 7[0-5]:/ : /Tiempo estimado · (8[5-9]|90):/)).toHaveCount(6);
+    await expect(dialog.getByText(/por debajo del tiempo|supera el tiempo/)).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Aprobar y guardar' })).toBeInViewport();
+    await dialog.getByRole('button', { name: 'Aprobar y guardar' }).click();
+    await expect(page).toHaveURL(/\/routines\/[^/]+$/);
+    const plan = await page.evaluate(() => (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).routines[0].training_plan);
+    expect(plan).toEqual({ goal: 'muscle_gain', days_per_week: 6, minutes_per_session: 90, ...(flexible ? { target_minutes: 75 } : {}) });
+  });
+}
 
 test('Spanish mobile focus prioritizes chest and shoulders within a full six-day draft', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
@@ -226,17 +267,17 @@ test('90-minute plans show every day’s actual estimate and update immediately 
   await page.getByRole('spinbutton', { name: 'Minutes per session' }).fill('90');
   await page.getByRole('button', { name: 'Generate', exact: true }).click();
   const review = page.getByRole('dialog', { name: 'Review your training plan' });
-  await expect(review.getByText('Estimated time · 88:00 min')).toHaveCount(4);
+  await expect(review.getByText('Estimated time · 86:48 min')).toHaveCount(4);
   const day = review.getByRole('region', { name: 'Day 1', exact: true });
-  await expect(day.getByText('Warm-up 5:00 · Work 16:00 · Rest 60:00 · Transitions 7:00')).toBeVisible();
+  await expect(day.getByText('Warm-up 5:00 · Work 18:48 · Rest 56:00 · Transitions 7:00')).toBeVisible();
   await expect(day.locator('img').first()).toHaveAttribute('src', '/demos/615.gif');
   await day.getByRole('button', { name: 'Edit', exact: true }).first().click();
   const config = page.getByRole('dialog', { name: 'Barbell Squat', exact: true });
   await config.getByLabel('Rest (sec)').fill('0');
   await config.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(day.getByText('Estimated time · 80:30 min')).toBeVisible();
+  await expect(day.getByText('Estimated time · 79:48 min')).toBeVisible();
   await expect(day.getByText(/falls short/)).toBeVisible();
-  await expect(review.getByText('Estimated time · 88:00 min')).toHaveCount(3);
+  await expect(review.getByText('Estimated time · 86:48 min')).toHaveCount(3);
   expect(await page.evaluate(() => localStorage.getItem('tac_demo_db'))).toBe(before);
 });
 

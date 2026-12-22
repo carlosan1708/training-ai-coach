@@ -220,7 +220,7 @@ export const generateRoutine = (focus: string): { routine: GeneratedRoutine } =>
 
 export function generateTrainingPlan(focus: string, preferences: TrainingPlanPreferences) {
   const { routine } = generateRoutine(focus);
-  const minutes = preferences.minutes_per_session;
+  const minutes = preferences.target_minutes ?? preferences.minutes_per_session;
   const chestAndShoulders = /\b(?:chest|pectoral(?:es)?|pecho)\b/i.test(focus)
     && /\b(?:shoulders?|hombros?|deltoides)\b/i.test(focus);
   const days = Array.from({ length: preferences.days_per_week }, (_, index) => {
@@ -233,15 +233,15 @@ export function generateTrainingPlan(focus: string, preferences: TrainingPlanPre
     const pool = [...priority, ...alternate.exercises, ...generateRoutine('').routine.exercises, ...generateRoutine('legs').routine.exercises,
       ...[LIB.pulldown, LIB.curl, LIB.pushdown].map(({ name, muscle }) => ({ name, muscle_group: muscle }))];
     const unique = [...new Map(pool.map(exercise => [exercise.name, exercise])).values()];
-    const reps = preferences.goal === 'endurance' ? 12 : preferences.goal === 'muscle_gain' ? 10 : 8;
+    const reps = preferences.goal === 'endurance' ? [12] : preferences.goal === 'muscle_gain' ? [8, 10, 12, 15] : [8];
     let best = Infinity;
     let exercises: GeneratedRoutine['exercises'] = [];
     // Use the actual estimator even for synthetic plans, including holds and short sessions.
     for (let count = 2; count <= Math.min(10, unique.length); count++) {
       for (let sets = minutes < 30 ? 2 : 3; sets <= (minutes < 30 ? 2 : 4); sets++) {
         for (let rest = 45; rest <= 180; rest += 5) {
-          const candidate = unique.slice(0, count).map(exercise => ({
-            ...exercise, sets, rest_sec: rest, ...(exercise.name === LIB.plank.name ? { reps: 0, duration_sec: 30 } : { reps }),
+          const candidate = unique.slice(0, count).map((exercise, i) => ({
+            ...exercise, sets, rest_sec: rest, ...(exercise.name === LIB.plank.name ? { reps: 0, duration_sec: 30 } : { reps: reps[i % reps.length] }),
           }));
           const { total, short, over } = sessionEstimate(candidate, minutes);
           if (short || over) continue;
