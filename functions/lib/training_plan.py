@@ -162,6 +162,12 @@ def validate_plan_preferences(value):
             or type(minutes) is not int or not 15 <= minutes <= 120):
         raise ValueError("Choose a valid goal, 1–7 days per week and 15–120 minutes per session.")
     plan = {"goal": goal, "days_per_week": days, "minutes_per_session": minutes}
+    if "minimum_minutes" in value:
+        minimum = value["minimum_minutes"]
+        if (goal != "muscle_gain" or days < 3 or type(minimum) is not int
+                or not 15 <= minimum < minutes or "target_minutes" in value):
+            raise ValueError("Choose a minimum below the session limit instead of a flexible target.")
+        plan["minimum_minutes"] = minimum
     if "target_minutes" in value:
         target = value["target_minutes"]
         if goal != "muscle_gain" or type(target) is not int or not 15 <= target < minutes:
@@ -349,15 +355,17 @@ def time_example(minutes):
     return count, sets, rest, seconds
 
 
-def plan_window(minutes, target_minutes, hypertrophy, days):
+def plan_window(minutes, target_minutes, hypertrophy, days, minimum_minutes=None):
+    if minimum_minutes is not None:
+        return minimum_minutes * 60, minutes * 60
     if hypertrophy and days >= 3:
         # Leave room for shorter accessory days without accepting token sessions.
         return min(30 * 60, (target_minutes or minutes) * 30), minutes * 60
     return session_window(minutes, target_minutes)
 
 
-def time_instructions(minutes, *, hypertrophy=False, target_minutes=None, days=1):
-    minimum, target = plan_window(minutes, target_minutes, hypertrophy, days)
+def time_instructions(minutes, *, hypertrophy=False, target_minutes=None, days=1, minimum_minutes=None):
+    minimum, target = plan_window(minutes, target_minutes, hypertrophy, days, minimum_minutes)
     instructions = (
         f"Each individual day must total {minimum} to {target} seconds. "
         "Include 300 seconds of warm-up implicitly and 60 seconds between exercises. "
@@ -367,16 +375,32 @@ def time_instructions(minutes, *, hypertrophy=False, target_minutes=None, days=1
         "Check each day separately. Use up to 12 distinct movements. "
     )
     if hypertrophy:
+        if minimum_minutes is not None:
+            instructions += (
+                f"Enforce {minimum_minutes}-{minutes} minutes inclusive on EVERY day, including pull and leg days. "
+                "This is a hard range, never a weekly average. Check the arithmetic before answering. "
+                "Balance useful work within the set budgets. No filler, inflated reps, long holds or artificial pauses. "
+                "Use 150-240s for demanding multi-joint lifts and 60-120s for isolations as appropriate. ")
+            if (minimum_minutes, minutes) == (60, 80):
+                instructions += (
+                    "Example time budget in seconds for six lifts: 600 warm-up and transitions plus "
+                    "4x8 at 225s (795), 4x9 at 210s (750), 3x10 at 180s (450), 3x14 per arm at 120s (492), "
+                    "3x12 per arm at 105s (426), 2x15 at 90s (180) = 3693s. "
+                    "For a two-compound day, 4x7 at 225s, 4x10 at 210s, 4x14 at 120s, 3x12 at 120s, "
+                    "3x12 per arm at 105s and 2x15 at 90s = 3627s including setup. "
+                    "These are feasibility examples only. Vary loading by exercise and day. ")
         if target_minutes:
             instructions += (f"Aim close to {target_minutes * 60}s per day. {target}s is only a hard ceiling. "
                              "Go over the preferred duration only for useful strength work or recovery. ")
         if days >= 3:
-            if not target_minutes:
-                instructions += "Aim towards the available duration only if useful work and recovery justify it. "
+            if minimum_minutes is None:
+                instructions += "The upper time bound is availability. A shorter day is valid. Respect volume limits first. "
+                if not target_minutes:
+                    instructions += "Aim towards the available duration only if useful work and recovery justify it. "
             instructions += (
-                "The upper time bound is availability. A shorter day is valid. Respect volume limits first. "
-                "Use the user's preferred duration where feasible, never pad rest or extra sets to reach it. "
-                "For unilateral lifts use total reps across both sides in reps and explicitly give reps per side in notes. "
+                "Never pad rest or extra sets to reach a duration. "
+                "For unilateral lifts use total reps across both sides in reps. In notes give both the target "
+                "and progression range PER SIDE, e.g. 24 total means 12 per side in a range of 10-15 per side. "
                 "Do not double the reps for bilateral lifts. ")
         return instructions + (
             "Budget time by exercise role. One main lift at 4x8 with 180s rest costs 660s, "
@@ -459,8 +483,9 @@ def validate_generated_plan(value, preferences, *, fit_rests=False):
     days = []
     times = []
     hypertrophy = preferences["goal"] == "muscle_gain"
+    minimum_minutes = preferences.get("minimum_minutes")
     minimum, target = plan_window(preferences["minutes_per_session"], preferences.get("target_minutes"),
-                                  hypertrophy, preferences["days_per_week"])
+                                  hypertrophy, preferences["days_per_week"], minimum_minutes)
     for day in value["days"]:
         if not isinstance(day, dict) or not isinstance(day.get("exercises"), list) or not 1 <= len(day["exercises"]) <= 12:
             raise ValueError("Unexpected training exercises.")
@@ -479,6 +504,8 @@ def validate_generated_plan(value, preferences, *, fit_rests=False):
             if (type(sets) is not int or not 1 <= sets <= 10
                     or type(rest) is not int or not 0 <= rest <= 300):
                 raise ValueError("Invalid training targets.")
+            if minimum_minutes is not None and rest > 240:
+                raise TrainingBalanceError("Keep rests within four minutes even on heavy compounds. Do not pad time.")
             weight = row.get("weight_kg")
             exercise = {"name": label(row.get("name"), 120, True), "sets": sets, "reps": reps, "rest_sec": rest,
                         "weight_kg": 0 if type(weight) in (int, float) and weight == 0 else None,
@@ -489,7 +516,9 @@ def validate_generated_plan(value, preferences, *, fit_rests=False):
             exercises.append(generated_convention(set_exercise_focus(exercise)))
         if preferences["goal"] == "muscle_gain":
             validate_hypertrophy_day(exercises, len(days) + 1)
-        if fit_rests and not (hypertrophy and preferences["days_per_week"] >= 3 and session_seconds(exercises) < minimum):
+        # Only an explicit floor allows a small upward correction within the normal rest limits.
+        if fit_rests and (minimum_minutes is not None or not hypertrophy
+                          or preferences["days_per_week"] < 3 or session_seconds(exercises) >= minimum):
             _fit_rests(exercises, minimum, target, hypertrophy=hypertrophy)
         times.append(session_seconds(exercises))
         days.append({"name": label(day.get("name"), 80, True), "exercises": exercises})

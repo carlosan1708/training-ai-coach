@@ -130,6 +130,7 @@ test('a mobile user can reopen a draft after losing the HTTP response without ge
   await page.getByRole('button', { name: 'Generate with AI' }).click();
   await expect(page.getByRole('textbox', { name: 'Focus', exact: true })).toHaveValue('Chest and shoulders');
   await expect(page.getByRole('spinbutton')).toHaveValue('80');
+  await expect(page.getByRole('radio', { name: 'Between 60 and 80 min each day' })).toBeChecked();
   await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const requestId = await page.evaluate(() => {
@@ -187,6 +188,46 @@ test('a legacy draft retains the original unavailable search result', async ({ p
   await expect(review.getByText(/Estudios consultados/)).toHaveCount(0);
   await expect(review.getByRole('button', { name: 'Aprobar y guardar' })).toBeEnabled();
 });
+
+for (const frequency of [3, 5, 6]) {
+  test(`mobile hypertrophy keeps the 60–80 minute range on all ${frequency} days and after saving`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 360, height: 720 });
+    await page.route('https://raw.githubusercontent.com/**', route => route.abort());
+    await enterDemo(page);
+    await page.evaluate(frequency => {
+      localStorage.setItem('ui_language', 'es');
+      const db = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
+      Object.assign(db.profile, { training_days_per_week: frequency, training_goal: 'muscle_gain', session_length_min: 80 });
+      localStorage.setItem('tac_demo_db', JSON.stringify(db));
+    }, frequency);
+    await page.goto('/routines?plan=new');
+    const dialog = page.getByRole('dialog');
+    const range = dialog.getByRole('radio', { name: 'Entre 60 y 80 min cada día' });
+    await expect(range).toBeChecked();
+    await dialog.getByRole('spinbutton').fill('75');
+    await expect(range).toHaveCount(0);
+    await dialog.getByRole('spinbutton').fill('90');
+    await range.check();
+    await dialog.getByLabel('Énfasis', { exact: true }).fill('Pecho y hombros');
+    await expect(dialog.getByLabel('Notas', { exact: true })).toHaveValue('');
+    await dialog.getByRole('button', { name: 'Generar', exact: true }).click();
+    const label = frequency + ' días · 60–80 min por sesión';
+    await expect(dialog.getByText(label)).toBeVisible();
+    await expect(dialog.getByText(/Tiempo estimado · (?:[67]\d:\d{2}|80:00) min/)).toHaveCount(frequency);
+    await expect(dialog.getByText(/por debajo del tiempo|supera el tiempo/)).toHaveCount(0);
+    expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await dialog.screenshot({ path: testInfo.outputPath('range-' + frequency + '.png') });
+    await dialog.getByRole('button', { name: 'Aprobar y guardar' }).click();
+    await expect(page).toHaveURL(/\/routines\/[^/]+$/);
+    await page.reload();
+    await expect(page.getByText(label)).toBeVisible();
+    const routine = await page.evaluate(() => (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).routines[0]);
+    expect(routine.training_plan).toEqual({ goal: 'muscle_gain', days_per_week: frequency, minimum_minutes: 60, minutes_per_session: 80 });
+    for (const day of routine.days!) {
+      expect(sessionEstimate(day.exercises, undefined, 80, 60)).toMatchObject({ short: false, over: false });
+    }
+  });
+}
 
 for (const [frequency, suggested, flexible] of [[3, 70, true], [5, 65, true], [6, 60, true], [6, 60, false]] as const) {
   test(`mobile hypertrophy for ${frequency} days can choose a 90 minute limit with flexible target ${flexible}`, async ({ page }, testInfo) => {
@@ -271,7 +312,7 @@ test('Spanish mobile focus prioritizes chest and shoulders within a full six-day
   await expect(dialog.getByRole('spinbutton', { name: 'Minutos por sesión' })).toHaveValue('80');
   await dialog.getByRole('button', { name: 'Generar', exact: true }).click();
   const review = page.getByRole('dialog', { name: 'Revisa tu plan de entrenamiento' });
-  await expect(review.getByText(/Tiempo estimado · [2-6]\d:\d\d min/)).toHaveCount(6);
+  await expect(review.getByText(/Tiempo estimado · [67]\d:\d\d min/)).toHaveCount(6);
   const days = review.getByRole('region', { name: /^Día \d$/ });
   await expect(days).toHaveCount(6);
   for (const index of [0, 3]) {
@@ -281,6 +322,13 @@ test('Spanish mobile focus prioritizes chest and shoulders within a full six-day
   await expect(review.getByText('Remo inclinado con barra', { exact: true }).first()).toBeVisible();
   await expect(review.getByText('Sentadilla con barra', { exact: true }).first()).toBeVisible();
   await expect(review.getByRole('button', { name: 'Aprobar y guardar' })).toBeInViewport();
+  // A manual edit may shorten the session. Warn on that day without rewriting the other five.
+  await days.first().getByRole('button', { name: 'Editar', exact: true }).first().click();
+  const edit = page.getByRole('dialog', { name: /Press de banca/ });
+  await edit.getByRole('spinbutton', { name: /Descanso/ }).fill('0');
+  await edit.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(days.first().getByText(/por debajo del tiempo seleccionado/)).toBeVisible();
+  await expect(review.getByText(/por debajo del tiempo seleccionado/)).toHaveCount(1);
   expect(await page.evaluate(() => localStorage.getItem('tac_demo_db'))).toBe(before);
 });
 

@@ -233,6 +233,8 @@ export interface TrainingPlanPreferences {
   goal: UserProfile['training_goal'];
   days_per_week: number;
   minutes_per_session: number;
+  /** Hard lower bound per day. Older plans can have a soft target instead. */
+  minimum_minutes?: number;
   target_minutes?: number;
 }
 

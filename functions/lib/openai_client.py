@@ -193,7 +193,10 @@ def _mock_response(inputs):
         count = preferences["days_per_week"]
         minutes = preferences.get("target_minutes", preferences["minutes_per_session"])
         bodybuilding = preferences["goal"] == "muscle_gain" and count >= 3
+        bounded = preferences.get("minimum_minutes") == 60 and preferences["minutes_per_session"] == 80
         size, sets, rest, _ = time_example(min(minutes, 40) if bodybuilding else minutes)
+        if bounded:
+            size = 6
         def fixture_reps(day, index):
             # All targets stay within the estimator's 30-second minimum.
             if preferences["goal"] != "muscle_gain":
@@ -231,10 +234,20 @@ def _mock_response(inputs):
                 return last
             group = movements if day % 2 else alternate
             return [*group[:-1], "Cable Crunch"] if day in (1, 4) and size >= 6 else group
+        def fixture_exercise(name, day, i):
+            if not bounded:
+                return {"name": name, "sets": sets, "reps": fixture_reps(day, i), "weight_kg": 0, "rest_sec": rest}
+            from lib.exercise_focus import exercise_focus
+            compound = exercise_focus({"name": name}).pattern in {
+                "vertical pull", "horizontal pull", "vertical press", "horizontal press", "incline press",
+                "knee-dominant compound", "hip hinge", "hip extension"}
+            return {"name": name, "sets": 4 if i < 2 else 3, "weight_kg": None,
+                    "reps": 6 + (day + i) % 5 if compound else 15 + (day + i) % 4,
+                    "rest_sec": (225 if i < 2 else 195) if compound else 120}
+
         return json.dumps({"name": "Plan de prueba" if spanish else "Synthetic training plan",
                            "days": [{"name": f"{'Día' if spanish else 'Day'} {day}",
-                                     "exercises": [{"name": name, "sets": sets, "reps": fixture_reps(day, i),
-                                                    "weight_kg": 0, "rest_sec": rest}
+                                     "exercises": [fixture_exercise(name, day, i)
                                                    for i, name in enumerate(day_movements(day))]}
                                     for day in range(1, count + 1)]})
     if "Design ONE workout" in text:

@@ -473,6 +473,7 @@ def _generate_routine(db, uid, data, deadline):
             "Return exactly the requested number of days, with distinct focus names that do not specify weekdays. "
             "Balance recovery across the week. Use lighter days if the frequency is high. "
             + time_instructions(preferences["minutes_per_session"], hypertrophy=hypertrophy,
+                                minimum_minutes=preferences.get("minimum_minutes"),
                                 target_minutes=preferences.get("target_minutes"), days=preferences["days_per_week"]) +
             "\n"
             + (HYPERTROPHY_BALANCE_RULES if hypertrophy else "")

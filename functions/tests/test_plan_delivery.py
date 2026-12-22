@@ -25,7 +25,7 @@ class PlanDeliveryTests(unittest.TestCase):
         self.generate_patch = patch.object(main, "_generate_routine", return_value=self.result)
         self.generate = self.generate_patch.start()
         self.path = "users/synthetic/training_plan_drafts/current"
-        self.plan = {"days_per_week": 6, "minutes_per_session": 80, "goal": "muscle_gain"}
+        self.plan = {"days_per_week": 6, "minutes_per_session": 80, "minimum_minutes": 60, "goal": "muscle_gain"}
         self.data = {"request_id": "a" * 20, "plan": self.plan, "focus": "Pectoral, hombros"}
 
     def call(self, **changes):
@@ -35,6 +35,7 @@ class PlanDeliveryTests(unittest.TestCase):
     def test_result_survives_response_loss_replay_and_stale_dismissal(self):
         def generating(*_):
             self.assertEqual(self.db.data[self.path]["focus"], self.data["focus"])
+            self.assertEqual(self.db.data[self.path]["plan"], self.plan)
             return self.result
 
         self.generate.side_effect = generating

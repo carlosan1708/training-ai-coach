@@ -280,6 +280,64 @@ class TrainingPlanTests(unittest.TestCase):
             with patch.dict(lifts[-1], {field: value_text}), self.assertRaises(TrainingBalanceError):
                 validate_generated_plan(value, prefs)
 
+    def test_hard_range_is_inclusive_per_session_and_distinct_from_soft_target(self):
+        prefs = {"goal": "muscle_gain", "days_per_week": 6, "minimum_minutes": 60, "minutes_per_session": 80}
+        self.assertEqual(validate_plan_preferences(prefs), prefs)
+        for change in ({"minimum_minutes": n} for n in (False, None, -1, 14, 80, 90, "60", 60.5)):
+            with self.assertRaises(ValueError):
+                validate_plan_preferences({**prefs, **change})
+        for change in ({"target_minutes": 65}, {"goal": "general"}, {"days_per_week": 1}):
+            with self.assertRaises(ValueError):
+                validate_plan_preferences({**prefs, **change})
+
+        def boundary(upper, delta=0):
+            rows = [{**EXERCISE, "sets": 4, "reps": 6 + i % 4, "rest_sec": 180 if upper else 200}
+                    for i in range(6 if upper else 4)]
+            rows.append({**EXERCISE, "sets": 2, "rest_sec": 120 + delta})
+            self.assertEqual(session_seconds(rows), (4800 if upper else 3600) + delta)
+            return {**DAY, "exercises": rows}
+
+        value = {**GENERATED, "days": [boundary(False), boundary(True)] * 3}
+        validate_generated_plan(value, prefs)
+        for miss in (boundary(False, -1), boundary(True, 1)):
+            with self.assertRaises(SessionTimeError):
+                validate_generated_plan({**value, "days": [*value["days"][:-1], miss]}, prefs)
+        with self.assertRaises(SessionTimeError):
+            validate_generated_plan({**value, "days": [DAY, *value["days"][1:]]}, prefs, fit_rests=True)
+        with patch.dict(value["days"][0]["exercises"][0], rest_sec=300), self.assertRaisesRegex(
+                TrainingBalanceError, "Do not pad time"):
+            validate_generated_plan(value, prefs, fit_rests=True)
+        near = {**value, "days": [boundary(False, -30), *value["days"][1:]]}
+        adjusted = validate_generated_plan(near, prefs, fit_rests=True)
+        self.assertGreaterEqual(session_seconds(adjusted["exercises"]), 3600)
+        for before, after in zip(near["days"][0]["exercises"], adjusted["exercises"]):
+            self.assertEqual((before["sets"], before["reps"]), (after["sets"], after["reps"]))
+            self.assertLessEqual(abs(before["rest_sec"] - after["rest_sec"]), 45)
+
+    def test_bounded_hypertrophy_generates_each_day_within_range_without_extra_notes(self):
+        db = Mock()
+        db.document.return_value.get.return_value = SimpleNamespace(exists=True, to_dict=lambda: {"equipment": "gym"})
+        for count in (3, 5, 6):
+            prefs = {"goal": "muscle_gain", "days_per_week": count, "minimum_minutes": 60, "minutes_per_session": 80}
+            req = SimpleNamespace(auth=SimpleNamespace(uid="synthetic"), data={
+                "plan": prefs, "focus": "Pecho y hombros", "notes": ""})
+
+            def generate(_, messages):
+                prompt = messages[0].content
+                self.assertIn("3600 to 4800 seconds", prompt)
+                self.assertNotIn("A shorter day is valid", prompt)
+                return SimpleNamespace(content=_mock_response([{"content": prompt}]))
+
+            with self.subTest(days=count), patch.object(main.fs, "client", return_value=db), \
+                 patch.object(main, "require_approved", return_value="synthetic"), patch.object(main, "set_ai_user"), \
+                 patch.object(main, "make_llm"), patch.object(measurement_api, "load_measurement_entries", return_value=[]), \
+                 patch.object(main, "_invoke_llm", side_effect=generate) as invoke:
+                result = inspect.unwrap(main.generate_routine)(req)
+                invoke.assert_called_once()
+                self.assertEqual(len(result["routine"]["days"]), count)
+                for day in result["routine"]["days"]:
+                    self.assertTrue(3600 <= session_seconds(day["exercises"]) <= 4800)
+
     def test_flexible_target_is_optional_and_keeps_the_original_cap(self):
         strict = {"goal": "muscle_gain", "days_per_week": 1, "minutes_per_session": 90}
         flexible = {**strict, "target_minutes": 75}

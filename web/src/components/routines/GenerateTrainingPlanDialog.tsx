@@ -18,6 +18,10 @@ import RoutineExerciseCard from './RoutineExerciseCard';
 
 type Draft = { id: string; name: string; description: string; days: RoutineDay[]; measurements: TrainingPlanMeasurement[]; sources: TrainingPlanMeasurementSource[]; research?: GeneratedRoutine['research'] };
 type Selection = { day: number; exercise: number; mode: 'edit' | 'replace' | 'add' };
+type DurationMode = 'range' | 'flexible' | 'full';
+const sessionRange = { minimum_minutes: 60, minutes_per_session: 80 };
+const durationMode = (plan: TrainingPlanPreferences): DurationMode =>
+  plan.minimum_minutes != null ? 'range' : plan.target_minutes != null ? 'flexible' : 'full';
 interface Props { uid: string; onClose: () => void; onSaved: (id: string) => void }
 
 async function prepareDraft(uid: string, id: string, generated: GeneratedRoutine, measurements: TrainingPlanMeasurement[], sources: TrainingPlanMeasurementSource[]): Promise<Draft> {
@@ -52,7 +56,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
     minutes_per_session: profile?.session_length_min ?? 45,
   });
   const [minutes, setMinutes] = useState(String(preferences.minutes_per_session));
-  const [flexibleChoice, setFlexibleChoice] = useState<boolean | null>(null);
+  const [choice, setChoice] = useState<DurationMode | null>(null);
   const [focus, setFocus] = useState('');
   const [notes, setNotes] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -71,7 +75,9 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
   const frequency = preferences.days_per_week;
   const suggested = frequency >= 6 ? 60 : frequency >= 4 ? 65 : 70;
   const offerFlexible = hypertrophy && validMinutes && duration > suggested;
-  const flexible = offerFlexible && (flexibleChoice ?? true);
+  const offerRange = offerFlexible && duration >= sessionRange.minutes_per_session;
+  const mode = choice ?? (offerRange && duration === sessionRange.minutes_per_session ? 'range' : 'flexible');
+  const useRange = offerRange && mode === 'range';
   const numberFormat = new Intl.NumberFormat(i18n.resolvedLanguage);
 
   // The HTTPS response and the account's draft snapshot can arrive in either order.
@@ -88,7 +94,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
       if (request.current !== delivery) return;
       setDraft(prepared);
       setPreferences(plan);
-      setFlexibleChoice(plan.target_minutes != null);
+      setChoice(durationMode(plan));
       setMinutes(String(plan.minutes_per_session));
     } catch {
       if (request.current !== delivery) return;
@@ -155,7 +161,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
         request.current = { id, phase: 'processing' };
         lock.current = true;
         setPreferences(delivery.plan); setMinutes(String(delivery.plan.minutes_per_session));
-        setFlexibleChoice(delivery.plan.target_minutes != null);
+        setChoice(durationMode(delivery.plan));
         setRecoverable(true); setBusy('generate'); setError('');
         timer = window.setTimeout(() => {
           if (request.current?.id === id) fail('trainingPlan.deliveryError');
@@ -170,7 +176,8 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
   const generate = async () => {
     if (lock.current || !validMinutes) return;
     const plan = { goal: preferences.goal, days_per_week: preferences.days_per_week,
-      minutes_per_session: duration, ...(flexible ? { target_minutes: suggested } : {}) };
+      ...(useRange ? sessionRange : { minutes_per_session: duration }),
+      ...(offerFlexible && mode === 'flexible' ? { target_minutes: suggested } : {}) };
     const id = newPlanId();
     request.current = { id, phase: 'sending' };
     lock.current = true;
@@ -225,8 +232,9 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
             onChange={event => setDraft({ ...draft, name: event.target.value })} />
           <Stack direction="row" gap={1} flexWrap="wrap">
             <Chip label={t(`onboarding.exercise.goalOptions.${preferences.goal}`)} />
-            <Chip label={t(hypertrophy ? 'trainingPlan.availability' : 'trainingPlan.rhythm',
-              { days: frequency, minutes: preferences.minutes_per_session })} />
+            <Chip label={t(preferences.minimum_minutes != null ? 'trainingPlan.range'
+              : hypertrophy ? 'trainingPlan.availability' : 'trainingPlan.rhythm',
+              { days: frequency, minimum: preferences.minimum_minutes, minutes: preferences.minutes_per_session })} />
             {hypertrophy && <Chip label={t('trainingPlan.weeklySets', {
               count: draft.days.flatMap(day => day.exercises).reduce((total, ex) => total + ex.sets, 0),
             })} />}
@@ -255,7 +263,8 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
           {draft.days.map((day, dayIndex) => <Stack key={day.id} spacing={1} component="section" aria-labelledby={`plan-day-${day.id}`}
             sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1.5 }}>
             <Typography id={`plan-day-${day.id}`} component="h3" variant="subtitle1" fontWeight={700}>{day.name}</Typography>
-            <SessionEstimate exercises={day.exercises} minutes={preferences.minutes_per_session} target={preferences.target_minutes} volumeFirst={hypertrophy} />
+            <SessionEstimate exercises={day.exercises} minutes={preferences.minutes_per_session} target={preferences.target_minutes}
+              minimum={preferences.minimum_minutes} volumeFirst={hypertrophy} />
             {day.exercises.map((exercise, index) => <RoutineExerciseCard key={exercise.id} exercise={exercise}
               disabled={!!busy} canMoveUp={index > 0} canMoveDown={index < day.exercises.length - 1}
               onEdit={() => setSelection({ day: dayIndex, exercise: index, mode: 'edit' })}
@@ -281,16 +290,19 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
               {Array.from({ length: 7 }, (_, index) => <MenuItem key={index + 1} value={index + 1}>{index + 1}</MenuItem>)}
             </TextField>
             <TextField fullWidth type="number" label={t('trainingPlan.minutes')} value={minutes} disabled={!!busy} error={!validMinutes}
-              slotProps={{ htmlInput: { min: 15, max: 120, step: 1 } }} onChange={event => setMinutes(event.target.value)} />
+              slotProps={{ htmlInput: { min: 15, max: 120, step: 1 } }}
+              onChange={event => { setMinutes(event.target.value); setChoice(null); }} />
           </Stack>
           {hypertrophy && <Box>
             <Typography variant="subtitle2" color="primary">{t('trainingPlan.bodybuilding')}</Typography>
             <Typography id="plan-duration-hint" variant="body2" color="text.secondary">
               {t(frequency === 3 ? 'trainingPlan.splitThree' : frequency === 5 ? 'trainingPlan.splitFive' :
-                frequency === 6 ? 'trainingPlan.splitSix' : 'trainingPlan.splitOther')} {t('trainingPlan.durationHint')}
+                frequency === 6 ? 'trainingPlan.splitSix' : 'trainingPlan.splitOther')} {t(useRange ? 'trainingPlan.rangeHint' : 'trainingPlan.durationHint')}
             </Typography>
-            {offerFlexible && <RadioGroup aria-labelledby="plan-duration-hint" value={flexible ? 'flexible' : 'full'}
-              onChange={event => setFlexibleChoice(event.target.value === 'flexible')}>
+            {offerFlexible && <RadioGroup aria-labelledby="plan-duration-hint" value={mode}
+              onChange={event => setChoice(event.target.value as DurationMode)}>
+              {offerRange && <FormControlLabel disabled={!!busy} value="range" control={<Radio />} sx={{ minHeight: 48, mr: 0 }}
+                label={t('trainingPlan.rangeChoice', { minimum: sessionRange.minimum_minutes, minutes: sessionRange.minutes_per_session })} />}
               <FormControlLabel disabled={!!busy} value="flexible" control={<Radio />} sx={{ minHeight: 48, mr: 0 }}
                 label={t('trainingPlan.flexible', { target: suggested, minutes: duration })} />
               <FormControlLabel disabled={!!busy} value="full" control={<Radio />} sx={{ minHeight: 48, mr: 0 }}

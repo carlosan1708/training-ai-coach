@@ -218,7 +218,7 @@ export const generateRoutine = (focus: string): { routine: GeneratedRoutine } =>
   };
 };
 
-function demoBodybuildingDays(focus: string, days: number, minutes: number) {
+function demoBodybuildingDays(focus: string, days: number, minutes: number, bounded: boolean) {
   const { bench, row, ohp, pulldown, curl, pushdown, squat, rdl, legpress, legcurl, calf, plank } = LIB;
   const incline = { name: 'Incline Dumbbell Bench Press', muscle: 'upper chest' };
   const lateral = { name: 'Side Lateral Raise', muscle: 'shoulders' };
@@ -226,10 +226,12 @@ function demoBodybuildingDays(focus: string, days: number, minutes: number) {
   const glutes = { name: 'Barbell Hip Thrust', muscle: 'glutes' };
   const presses = targetsUpperChest(focus) ? [incline, lateral, bench] : [bench, lateral, incline];
   const push = [...presses, ohp, pushdown, plank];
-  const pull = [row, pulldown, rear, curl, { name: 'Dumbbell Shrug', muscle: 'traps' }];
-  const lower = [squat, rdl, legpress, legcurl, calf];
-  if (days === 4) lower.push(plank);
-  const legs = [legpress, glutes, legcurl, squat, calf];
+  const pull = [row, pulldown, rear, curl, { name: 'Dumbbell Shrug', muscle: 'traps' },
+    ...(bounded ? [{ name: 'Hammer Curls', muscle: 'biceps' }] : [])];
+  const lower = [squat, rdl, legpress, legcurl, calf,
+    ...(days === 4 ? [plank] : bounded ? [{ name: 'Thigh Adductor', muscle: 'adductors' }] : [])];
+  const legs = [legpress, glutes, legcurl, squat, calf,
+    ...(bounded ? [{ name: 'Thigh Abductor', muscle: 'hip abductors' }] : [])];
   const upper = [...presses, row, pulldown, curl];
   const full = [
     [presses[0], lateral, row, squat, legcurl, pushdown, plank],
@@ -241,15 +243,18 @@ function demoBodybuildingDays(focus: string, days: number, minutes: number) {
     : !focus || /leg|lower|squat|pierna/i.test(focus) ? [lower, upper, legs, upper] : [upper, lower, upper, legs];
   return split.map((movements, index) => {
     const exercises: GeneratedRoutine['exercises'] = [];
-    for (const item of movements) {
+    for (const item of bounded ? movements.slice(0, 6) : movements) {
       const compound = [bench, incline, row, ohp, pulldown, squat, rdl, legpress, glutes].includes(item);
+      const main = exercises.length < 2;
       const sets = minutes < 30 || (days === 3 && exercises.length >= 5) ? 2
         : item === lateral || item === presses[0] || item === row || item === pulldown ? 4 : 3;
+      const rest = minutes < 30 ? 75 : compound ? 150 : 90;
+      const rangeRest = compound ? (main ? 225 : 195) : 120;
       const exercise: GeneratedRoutine['exercises'][number] = {
-        name: item.name, muscle_group: item.muscle, sets,
-        reps: compound ? 6 + (index + exercises.length) % 5 : 12 + index,
-        rest_sec: minutes < 30 ? 75 : compound ? 150 : 90,
-        ...(item === plank ? { duration_sec: 30, reps: 0 } : {}),
+        name: item.name, muscle_group: item.muscle, sets: bounded ? (main ? 4 : 3) : sets,
+        reps: compound ? 6 + (index + exercises.length) % 5 : bounded ? 15 + (index + exercises.length) % 4 : 12 + index,
+        rest_sec: bounded ? rangeRest : rest,
+        ...(item === plank ? { duration_sec: bounded ? 45 : 30, reps: 0 } : {}),
         load_basis: item === plank ? undefined : item === lateral || item === incline ? 'per_dumbbell'
           : [legcurl, calf, pulldown, pushdown, rear].includes(item) ? 'machine_display' : 'total',
       };
@@ -265,7 +270,7 @@ export function generateTrainingPlan(focus: string, preferences: TrainingPlanPre
   const chestAndShoulders = /\b(?:chest|pectoral(?:es)?|pecho)\b/i.test(focus)
     && /\b(?:shoulders?|hombros?|deltoides)\b/i.test(focus);
   const bodybuilding = preferences.goal === 'muscle_gain' && preferences.days_per_week >= 3 && preferences.days_per_week <= 6;
-  const days = bodybuilding ? demoBodybuildingDays(focus, preferences.days_per_week, minutes)
+  const days = bodybuilding ? demoBodybuildingDays(focus, preferences.days_per_week, minutes, preferences.minimum_minutes != null)
     : Array.from({ length: preferences.days_per_week }, (_, index) => {
     const alternate = index % 2 === 1 ? generateRoutine(/leg|pierna/i.test(focus) ? '' : 'legs').routine : routine;
     const priority = chestAndShoulders && index % 3 === 0 ? [
