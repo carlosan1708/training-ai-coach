@@ -519,6 +519,8 @@
     "saveSet": "Completar serie",
     "setSaved": "Serie completada",
     "exerciseHelp": "Ayuda con ejercicio",
+    "help": "Ayuda",
+    "exerciseHelpNamed": "Ayuda con {{exercise}}",
     "exerciseDemo": "Demostración de {{exercise}}",
     "noExerciseDemo": "Este ejercicio no tiene una demostración disponible.",
     "exercisePending_one": "Pendiente · {{count}} serie",

@@ -147,6 +147,9 @@ test('a mobile user can reopen a draft after losing the HTTP response without ge
   await expect(study).toHaveAttribute('target', '_blank');
   expect(await review.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await review.getByLabel('Plan name').fill('Edited after reconnect');
+  await review.getByRole('button', { name: /^Help with / }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(review.getByLabel('Plan name')).toHaveValue('Edited after reconnect');
   await page.evaluate(() => window.dispatchEvent(new Event('plan-update')));
   await expect(review.getByLabel('Plan name')).toHaveValue('Edited after reconnect');
   expect((await stored()).routines).toEqual(before.routines);

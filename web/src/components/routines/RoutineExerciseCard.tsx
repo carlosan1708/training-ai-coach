@@ -12,7 +12,7 @@ import { exerciseDisplayName, exerciseTerm } from '../../lib/exerciseLibrary';
 import { formatWeight, getExerciseWeightUnit } from '../../lib/units';
 import { useProfileStore } from '../../store/profileStore';
 import { useExerciseImages } from '../../lib/useExerciseImages';
-import ExerciseGif from '../ExerciseGif';
+import ExerciseHelpButton from '../ExerciseHelpButton';
 import LoadBasisGuidance, { RecordedLoadReference } from '../workouts/LoadBasisGuidance';
 
 interface Props {
@@ -46,9 +46,7 @@ export default function RoutineExerciseCard({ exercise, defaults, advice, disabl
   return <Card variant="outlined">
     <CardContent sx={{ '&:last-child': { pb: 2 } }}>
       <Box sx={{ display: 'grid', alignItems: 'center', gridTemplateColumns: { xs: '56px minmax(0,1fr)', md: '72px minmax(0,1fr) auto' }, gap: { xs: 1.25, sm: 2 } }}>
-        <Box sx={{ bgcolor: '#f6f3fb', borderRadius: 3, overflow: 'hidden', width: { xs: 56, md: 72 }, height: { xs: 56, md: 72 } }}>
-          <ExerciseGif gifUrl={exercise.gif_url} images={demoImages} size="100%" />
-        </Box>
+        <ExerciseHelpButton thumbnail name={label} gifUrl={exercise.gif_url} images={demoImages} notes={exercise.notes} />
         <Box sx={{ minWidth: 0 }}>
           <Typography fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>{label}</Typography>
           <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>

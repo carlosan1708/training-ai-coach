@@ -55,6 +55,7 @@ import {
 } from '../firebase/firestore';
 import { useExerciseImages } from '../lib/useExerciseImages';
 import ExerciseGif from '../components/ExerciseGif';
+import ExerciseHelpButton from '../components/ExerciseHelpButton';
 import RepsField from '../components/RepsField';
 import WorkoutTiming from '../components/workouts/WorkoutTiming';
 import WorkoutSessionActions from '../components/workouts/WorkoutSessionActions';
@@ -696,14 +697,12 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
   const timed = ex.target_duration_sec != null;
   const demoImages = useExerciseImages(ex);
   const [expanded, setExpanded] = useState(initiallyExpanded);
-  const [helpOpen, setHelpOpen] = useState(false);
   const [weightSetIndex, setWeightSetIndex] = useState<number>();
   const weightSet = weightSetIndex === undefined ? undefined : ex.sets[weightSetIndex];
   const toggle = useRef<HTMLButtonElement>(null);
   const focusAfterCompletion = useRef(false);
   const detailsId = useId();
   const statusId = `${detailsId}-status`;
-  const helpTitleId = `${detailsId}-help`;
   const done = doneSets(ex.sets).length;
   const allDone = hasCompletedExercise(ex);
   const expandedDetails = readOnly || expanded;
@@ -781,9 +780,7 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
             </Box>
           </Stack>
 
-          <Button onClick={() => setHelpOpen(true)} aria-haspopup="dialog" sx={{ alignSelf: 'flex-start', minHeight: 44 }}>
-            {t('workoutSessionUx.exerciseHelp')}
-          </Button>
+          <ExerciseHelpButton name={name} gifUrl={ex.gif_url} images={demoImages} notes={ex.notes} />
           {!timed && <LoadBasisGuidance exercise={ex} compact={!ex.load_basis_review_required && !!ex.load_basis} />}
           {!readOnly && ex.routine_addition && <Chip size="small" variant="outlined" sx={{ alignSelf: 'flex-start' }}
             label={t(ex.routine_defaults_excluded ? 'sessionAdd.onlyThisWorkout' : 'sessionAdd.inRoutine')} />}
@@ -917,17 +914,6 @@ function ExerciseCard({ exercise: ex, initiallyExpanded, unit, readOnly, disable
           onSetChange(weightSetIndex, 'weight_kg', weightKg);
           setWeightSetIndex(undefined);
         }} />}
-      {helpOpen && <Dialog open onClose={() => setHelpOpen(false)} fullWidth maxWidth="xs" aria-labelledby={helpTitleId}>
-        <DialogTitle id={helpTitleId}>{name}</DialogTitle>
-        <DialogContent>
-          {ex.gif_url || demoImages?.length ? <Box sx={{ width: 'min(100%, 55vh)', aspectRatio: '1', mx: 'auto' }}>
-            <ExerciseGif gifUrl={ex.gif_url} images={demoImages} size="100%" fit="contain"
-              alt={t('workoutSessionUx.exerciseDemo', { exercise: name })} />
-          </Box> : <Typography color="text.secondary">{t('workoutSessionUx.noExerciseDemo')}</Typography>}
-          {ex.notes && <Typography sx={{ mt: 1.5, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{ex.notes}</Typography>}
-        </DialogContent>
-        <DialogActions><Button onClick={() => setHelpOpen(false)}>{t('common.close')}</Button></DialogActions>
-      </Dialog>}
     </Card>
   );
 }

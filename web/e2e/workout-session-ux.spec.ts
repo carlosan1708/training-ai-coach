@@ -39,6 +39,51 @@ async function storedSession(page: Page) {
   return page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!).sessions[0] as WorkoutSession);
 }
 
+test('routine exercise help opens the matching demo and notes on mobile and desktop without changing data', async ({ page }, testInfo) => {
+  await enterDemo(page);
+  const original = await page.evaluate(() => {
+    const db = JSON.parse(localStorage.getItem('tac_demo_db')!);
+    db.routines = [{ id: 'help-test', name: 'Ejercicios de prueba', session_count: 0, exercises: [
+      { name: 'Lying T-Bar Row', library_id: 'Lying_T-Bar_Row', sets: 3, reps: 10, rest_sec: 120, notes: 'Mantén el pecho apoyado.' },
+      { name: 'Meadows Row', library_id: 'Meadows_Row', sets: 3, reps: 20, rest_sec: 90, notes: 'Haz diez por lado.' },
+      { name: 'Movimiento de prueba sin imagen', sets: 2, reps: 10, notes: 'Usa la banda verde.' },
+    ] }];
+    localStorage.setItem('ui_language', 'es');
+    localStorage.setItem('tac_demo_db', JSON.stringify(db));
+    return [db.routines, db.sessions, db.logs];
+  });
+  await page.goto('/routines/help-test');
+  for (const [width, name, id, note] of [
+    [320, 'Remo con barra T y pecho apoyado', 9002, 'Mantén el pecho apoyado.'],
+    [1100, 'Remo Meadows', 1304, 'Haz diez por lado.'],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    const button = page.getByRole('button', { name: 'Ayuda con ' + name, exact: true });
+    await expect(button).toHaveText('Ayuda');
+    await expect(button.locator('img')).toHaveAttribute('src', '/demos/' + id + '.gif');
+    await button.scrollIntoViewIfNeeded();
+    expect(await button.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const card = page.locator('.MuiCard-root').filter({ has: button });
+    await card.screenshot({ path: testInfo.outputPath('help-card-' + width + '.png') });
+    await button.tap();
+    const help = page.getByRole('dialog', { name, exact: true });
+    await expect(help.getByRole('img', { name: 'Demostración de ' + name })).toHaveAttribute('src', '/demos/' + id + '.gif');
+    await expect(help).toContainText(note);
+    await help.getByRole('button', { name: 'Cerrar' }).tap();
+    await expect(help).toBeHidden();
+  }
+  await page.getByRole('button', { name: 'Ayuda con Movimiento de prueba sin imagen' }).tap();
+  const help = page.getByRole('dialog');
+  await expect(help).toContainText('Este ejercicio no tiene una demostración disponible.');
+  await expect(help).toContainText('Usa la banda verde.');
+  await page.keyboard.press('Escape');
+  await expect(help).toBeHidden();
+  expect(await page.evaluate(() => {
+    const db = JSON.parse(localStorage.getItem('tac_demo_db')!);
+    return [db.routines, db.sessions, db.logs];
+  })).toEqual(original);
+});
+
 test('an active snapshot with no images recovers the same animation in the card and enlarged help', async ({ page }) => {
   await openSession(page, 'active', 'metric', false);
   const original = await page.evaluate(() => {

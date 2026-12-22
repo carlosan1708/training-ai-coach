@@ -518,6 +518,8 @@
     "useToday": "Use this exercise today",
     "saveSet": "Complete set",
     "exerciseHelp": "Exercise help",
+    "help": "Help",
+    "exerciseHelpNamed": "Help with {{exercise}}",
     "exerciseDemo": "Demonstration of {{exercise}}",
     "noExerciseDemo": "No demonstration is available for this exercise.",
     "setSaved": "Set done",
