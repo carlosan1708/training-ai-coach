@@ -95,11 +95,14 @@ class TrainingPlanTests(unittest.TestCase):
             return {"days": [{"exercises": [{"name": name}]} for name in names]}
 
         for pair in (("Cable Face Pull", "Face-Pulls"), ("Dumbbell Shrug", "Smith Machine Shrug"),
+                     ("Standing Calf Raises", "Seated Calf Raise"),
+                     ("Elevación de talones sentado", "Calf Press On The Leg Press Machine"),
                      ("Encogimientos de hombros", "Barbell Shrugs"), ("Push-Ups", "Pushups"),
                      ("Cable Crunch", "cable crunch")):
             with self.subTest(pair=pair), self.assertRaisesRegex(TrainingBalanceError, "days 1 and 2"):
                 validate_adjacent_days(week(*pair))
         validate_adjacent_days(week("Bench Press", "Squat", "Bench Press"))
+        validate_adjacent_days(week("Standing Calf Raises", "Leg Press", "Seated Calf Raise"))
         validate_adjacent_days(week("Lateral Raise", "Rear Delt Fly", "Shoulder Press"))
         with self.assertRaisesRegex(TrainingBalanceError, "days 7 and 1"):
             validate_adjacent_days(week("Face Pull", "Squat", "Row", "Bench Press", "Leg Curl", "Plank", "Face Pull"))

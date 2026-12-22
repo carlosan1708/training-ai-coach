@@ -52,6 +52,8 @@ HYPERTROPHY_BALANCE_RULES = (
 WEEKLY_EMPHASIS_RULES = (
     "Never repeat the same exercise on adjacent training days, including core work and timed exercises. "
     "A different grip or machine does not make consecutive face pulls or shrugs acceptable. "
+    "Treat seated, standing and leg press calf raises as the same movement for recovery. "
+    "In a push/pull/legs split reserve calf work for the two leg sessions. "
     "Keep face pulls and shrugs on pulling days, not the preceding push day. For seven days check day 7 against day 1. "
     "Resolve conflicts with complementary work that fits the goal and restrictions. Never pad the session. "
     "Focus means priorities within a balanced whole-body week, never an exclusive list of muscles. "
@@ -194,6 +196,9 @@ def _movement_key(name):
         return "face pull"
     if re.search(r"\b(shrugs?|encogimientos? (?:de )?(?:hombros?|trapecios?))\b", words):
         return "shrug"
+    if re.search(r"\b(?:calf (?:raises?|press(?:es)?)|(?:elevacion(?:es)?|extension(?:es)?) de "
+                 r"(?:gemelos?|pantorrillas?|talon(?:es)?))\b", words):
+        return "calf raise"
     return re.sub(r"\b(push|pull|chin|step) ups?\b", r"\1up", words).replace(" ", "").removesuffix("s")
 
 

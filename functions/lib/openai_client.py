@@ -210,11 +210,11 @@ def _mock_response(inputs):
         # Synthetic weeks must also respect consecutive-day recovery.
         movements = list(dict.fromkeys(pool))[:size]
         alternate = [name for name in [
-            "Goblet Squat", "Bent Over Barbell Row", "Machine Bench Press", "Standing Calf Raises",
+            "Goblet Squat", "Bent Over Barbell Row", "Machine Bench Press", "Dumbbell Shoulder Press",
             "Romanian Deadlift", "Face Pull", "Triceps Pushdown", "Leg Extensions", "Dumbbell Shrug",
             "Seated Machine Row", "External Rotation with Cable", "Lying Leg Curls"] if name not in movements][:size]
-        last = ["Leg Press", "Lat Pulldown", "Dumbbell Floor Press", "Hip Thrust", "Seated Calf Raise",
-                "Seated Leg Curl", "Arnold Dumbbell Press", "Pallof Press", "Cable Rear Delt Fly", "Wrist Curl"][:size]
+        last = ["Leg Press", "Lat Pulldown", "Dumbbell Floor Press", "Hip Thrust", "Thigh Abductor",
+                "Seated Leg Curl", "Arnold Dumbbell Press", "Hammer Curls", "Cable Rear Delt Fly", "Wrist Curl"][:size]
         def day_movements(day):
             if day == 7:
                 return last
