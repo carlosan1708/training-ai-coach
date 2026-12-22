@@ -38,11 +38,16 @@ class LoadBasisTests(unittest.TestCase):
             def limit(self, count): trace.append((self.path, count)); return self
             def stream(self):
                 data = routine if self.path.endswith('/routines') else legacy
-                return [SimpleNamespace(id="synthetic-document", to_dict=lambda: data)]
+                current = SimpleNamespace(id="synthetic-document", to_dict=lambda: data)
+                if self.path.endswith('/routines'):
+                    archived = SimpleNamespace(id="retired", to_dict=lambda: {**routine, "archived": True})
+                    return [archived, current]
+                return [current]
         class DB:
             def collection(self, path): return Query(path)
         context = read_training_load_context(DB(), "synthetic-user")
         self.assertEqual([count for _, count in trace], [21, 6])
+        self.assertEqual([r["routine_id"] for r in context["routines"]], ["synthetic-document"])
         self.assertEqual(context["routines"][0]["days"][0]["exercises"][0]["load_basis"], "per_dumbbell")
         self.assertEqual(context["recent_session_loads"][0]["exercises"][0]["load_basis"], "unknown")
         prompt = build_user_context({}, progress_context={"training_loads": context})

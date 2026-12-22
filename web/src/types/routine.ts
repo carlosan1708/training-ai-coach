@@ -66,6 +66,7 @@ export interface RoutineDay {
 export interface Routine {
   id: string;
   name: string;
+  archived?: boolean;
   /** Used by single-workout routines; multi-day routines schedule each day. */
   scheduled_weekdays?: Weekday[];
   /** Date-specific assignments for multi-day routines; an empty list is a rest day. */

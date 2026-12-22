@@ -22,7 +22,7 @@ export default function TrainingWeekCard() {
     if (!uid) return;
     let active = true;
     const loadWeek = async () => {
-      const routines = await getRoutines(uid);
+      const routines = (await getRoutines(uid)).filter(routine => !routine.archived);
       const sessions: WorkoutSession[] = [];
       let cursor: RoutineSessionsCursor | undefined;
       do {

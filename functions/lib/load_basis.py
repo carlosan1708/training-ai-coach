@@ -52,15 +52,31 @@ def generated_convention(exercise):
     return result
 
 
+def _current_routines(db, uid):
+    # Legacy routines have no archive field. A Firestore equality filter would omit them.
+    query = db.collection(f"users/{uid}/routines").order_by("__name__").limit(21)
+    while True:
+        page = list(query.stream())
+        for snapshot in page:
+            routine = snapshot.to_dict() or {}
+            if not routine.get("archived"):
+                yield snapshot.id, routine
+        if len(page) < 21:
+            return
+        query = query.start_after(page[-1])
+
+
 def read_training_load_context(db, uid):
     """Read-only, explicitly bounded context, independent from measurement caches."""
     try:
-        routines = list(db.collection(f"users/{uid}/routines").order_by("__name__").limit(21).stream())
         plans = []
-        for snap in routines[:20]:
-            routine = snap.to_dict() or {}
+        truncated = False
+        for routine_id, routine in _current_routines(db, uid):
+            if len(plans) == 20:
+                truncated = True
+                break
             days = routine.get("days") or [{"name": "Single workout", "exercises": routine.get("exercises") or []}]
-            plans.append({"routine_id": snap.id, "name": routine.get("name"), "days": [
+            plans.append({"routine_id": routine_id, "name": routine.get("name"), "days": [
                 {"id": day.get("id"), "name": day.get("name"), "exercises": [
                     {"name": ex.get("name"), **load_facts(ex)} for ex in (day.get("exercises") or [])[:50]
                 ]} for day in days[:14]]})
@@ -73,7 +89,7 @@ def read_training_load_context(db, uid):
             for snap in sessions if (snap.to_dict() or {}).get("status") == "completed"]
         return {"status": "ready", "routines": plans, "recent_session_loads": history,
                 "coverage": "Up to 20 current routines, 14 days/50 exercises per day, and 6 recent session records; older history is not exhaustive.",
-                "routines_truncated": len(routines) > 20}
+                "routines_truncated": truncated}
     except Exception:
         return {"status": "unavailable", "limitation": "Load conventions could not be read; do not assume them."}
 

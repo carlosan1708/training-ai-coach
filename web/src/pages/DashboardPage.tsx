@@ -145,10 +145,12 @@ export default function DashboardPage() {
     };
   }, [uid]);
   const sessions = [...(loading ? [] : activity.sessions)].sort(compareWorkoutSessionsNewestFirst);
-  const nextRoutine = loading ? undefined : selectTrainingRoutine(activity.routines, sessions, profile?.preferred_routine_id);
-  const choiceRoutine = activity.routines.length === 1 || nextRoutine?.id === profile?.preferred_routine_id
+  const routines = activity.routines.filter(routine => !routine.archived);
+  const nextRoutine = loading ? undefined : selectTrainingRoutine(routines, sessions, profile?.preferred_routine_id);
+  const choiceRoutine = routines.length === 1 || nextRoutine?.id === profile?.preferred_routine_id
     ? nextRoutine : undefined;
-  const drafts = sessions.filter(session => session.status === 'active');
+  const archivedIds = new Set(activity.routines.filter(routine => routine.archived).map(routine => routine.id));
+  const drafts = sessions.filter(session => session.status === 'active' && !archivedIds.has(session.routine_id));
   const active = drafts.find(session => session.date === today) ?? drafts.find(session => !isDateKey(session.date));
   const pendingWorkout = choiceRoutine && drafts.find(session => session.routine_id === choiceRoutine.id
     && session.date < today && isDateKey(session.date));
@@ -172,7 +174,7 @@ export default function DashboardPage() {
   const pending = scheduled.filter(workout => !completedToday.some(session => workoutMatchesSession(workout, session)));
   const todayWorkout = pending[0] ?? scheduled[0];
   const hasSchedule = !!nextRoutine && hasRoutineSchedule(nextRoutine);
-  const heroRoutine = active ? activity.routines.find(routine => routine.id === active.routine_id) : nextRoutine;
+  const heroRoutine = active ? routines.find(routine => routine.id === active.routine_id) : nextRoutine;
   const heroExercises = active ? undefined : todayWorkout?.day?.exercises
     ?? (heroRoutine?.days?.length ? undefined : heroRoutine?.exercises);
   const heroDay = active

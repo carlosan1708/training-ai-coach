@@ -47,6 +47,7 @@ import ExercisePickerDialog from '../components/routines/ExercisePickerDialog';
 import ExerciseConfigDialog from '../components/routines/ExerciseConfigDialog';
 import ExerciseProgress from '../components/routines/ExerciseProgress';
 import RoutineScheduleControls, { PreferredRoutineButton } from '../components/routines/RoutineScheduleControls';
+import RoutineArchiveButton from '../components/routines/RoutineArchiveButton';
 import { summarizeSets } from '../lib/workout';
 import { formatWeight, getExerciseWeightUnit, getWorkoutWeightUnit } from '../lib/units';
 import { localDateKey } from '../lib/dates';
@@ -465,7 +466,9 @@ export default function RoutineDetailPage() {
         </Stack>}
 
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-          <PreferredRoutineButton routine={routine} />
+          {!routine.archived && <PreferredRoutineButton routine={routine} />}
+          <RoutineArchiveButton routine={routine} onSaved={archived => setRoutine(current =>
+            current?.id === routine.id ? { ...current, archived } : current)} />
           <Button variant={progressView ? 'outlined' : 'contained'} startIcon={progressView ? <FitnessCenterIcon /> : <ShowChartIcon />}
             sx={{ minHeight: 44 }} onClick={() => progressView ? openExercises() : openProgress()}>
             {t(progressView ? 'routines.viewExercises' : 'routines.viewProgress')}
@@ -476,6 +479,7 @@ export default function RoutineDetailPage() {
           </Button>
         </Stack>
 
+        {routine.archived && <Alert severity="info">{t('routines.archivedHint')}</Alert>}
         {!progressView && routine.training_plan && <Stack direction="row" gap={1} flexWrap="wrap">
           <Chip label={t(`onboarding.exercise.goalOptions.${routine.training_plan.goal}`)} />
           <Chip label={t('trainingPlan.rhythm', { days: routine.training_plan.days_per_week, minutes: routine.training_plan.minutes_per_session })} />
@@ -493,7 +497,7 @@ export default function RoutineDetailPage() {
         </Button>
 
         {/* ── Start session ── */}
-        <Box sx={{ bgcolor: '#efe8fc', border: '1px solid #e3d7f7', p: 2.5, borderRadius: 4 }}>
+        {(!routine.archived || activeSession) && <Box sx={{ bgcolor: '#efe8fc', border: '1px solid #e3d7f7', p: 2.5, borderRadius: 4 }}>
         <Typography variant="subtitle1" fontWeight={700} sx={{ mb: 0.5 }}>{t(activeSession ? 'redesign.train.readyToResume' : 'redesign.train.readyToTrain')}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t('redesign.train.sessionHint')}</Typography>
         {!activeSession && <FormControlLabel
@@ -517,9 +521,9 @@ export default function RoutineDetailPage() {
             : activeSession ? t('routines.resumeSession') : t('routines.startSession')}
         </Button>
         {startError && <Alert severity="info">{startError}</Alert>}
-        </Box>
+        </Box>}
 
-        <RoutineScheduleControls routine={routine} day={selectedDay} onSaved={setRoutine} />
+        {!routine.archived && <RoutineScheduleControls routine={routine} day={selectedDay} onSaved={setRoutine} />}
 
         {/* ── Exercises ── */}
         <Typography variant="subtitle1" fontWeight={600}>

@@ -34,6 +34,7 @@ import GenerateTrainingPlanDialog from '../components/routines/GenerateTrainingP
 import WorkoutWeightPreference from '../components/WorkoutWeightPreference';
 import PageHeader from '../components/layout/PageHeader';
 import { PreferredRoutineButton } from '../components/routines/RoutineScheduleControls';
+import RoutineArchiveButton from '../components/routines/RoutineArchiveButton';
 import type { Routine } from '../types/routine';
 
 export default function RoutinesPage() {
@@ -42,7 +43,11 @@ export default function RoutinesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { currentUser } = useAuthStore();
 
-  const [routines, setRoutines] = useState<Routine[]>([]);
+  const [savedRoutines, setRoutines] = useState<Routine[]>([]);
+  const routines = savedRoutines.filter(routine => !routine.archived);
+  const archived = savedRoutines.filter(routine => routine.archived);
+  const updateArchived = (id: string, value: boolean) => setRoutines(items =>
+    items.map(item => item.id === id ? { ...item, archived: value } : item));
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
@@ -158,7 +163,7 @@ export default function RoutinesPage() {
             {t('routines.loadError')}
           </Alert>
         )}
-        {!loadError && routines.length === 0 && (
+        {!loadError && savedRoutines.length === 0 && (
           <Card variant="outlined" sx={{ textAlign: 'center', py: 6, px: 3 }}>
             <Box sx={{ width: 72, height: 72, bgcolor: '#f0e8fc', borderRadius: '50%', mx: 'auto', display: 'grid', placeItems: 'center', mb: 2 }}><FitnessCenterIcon sx={{ fontSize: 34, color: 'primary.main' }} /></Box>
             <Typography variant="h6">{t('redesign.train.emptyTitle')}</Typography>
@@ -188,13 +193,30 @@ export default function RoutinesPage() {
                 </Stack>
               </CardContent>
             </CardActionArea>
-            <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ pl: 3, pr: 1, py: 0.75, borderTop: 1, borderColor: 'divider' }}>
-              <Box sx={{ minWidth: 0 }}><PreferredRoutineButton routine={routine} /><Typography variant="caption" color="text.secondary" display="block">{routine.last_session_at ? t('routines.lastDone', { date: routine.last_session_at }) : t('redesign.train.ready')}</Typography></Box>
-              <IconButton size="small" aria-label={t('common.delete')} onClick={() => { setDeleteTarget(routine); setDeleteError(false); }} sx={{ color: 'text.secondary', '&:hover': { color: 'error.main', bgcolor: '#fff0ef' } }}><DeleteIcon fontSize="small" /></IconButton>
+            <Stack sx={{ px: 2, pt: 1, pb: 1.5, borderTop: 1, borderColor: 'divider' }}>
+              <Stack direction="row" flexWrap="wrap" alignItems="center" justifyContent="space-between">
+                <PreferredRoutineButton routine={routine} />
+                <RoutineArchiveButton routine={routine} onSaved={value => updateArchived(routine.id, value)} />
+                <IconButton aria-label={t('common.delete')} onClick={() => { setDeleteTarget(routine); setDeleteError(false); }} sx={{ color: 'text.secondary', width: 44, height: 44, '&:hover': { color: 'error.main', bgcolor: '#fff0ef' } }}><DeleteIcon fontSize="small" /></IconButton>
+              </Stack>
+              <Typography variant="caption" color="text.secondary">{routine.last_session_at ? t('routines.lastDone', { date: routine.last_session_at }) : t('redesign.train.ready')}</Typography>
             </Stack>
           </Card></Grid>;
         })}</Grid>
         {routines.length > 0 && creationCard}
+        {!!archived.length && <Card component="details" variant="outlined" sx={{ px: 2 }}>
+          <Box component="summary" sx={{ cursor: 'pointer', py: 2, fontWeight: 650 }}>
+            {t('routines.archived')} ({archived.length})
+          </Box>
+          {archived.map(routine => <Stack key={routine.id} direction={{ xs: 'column', sm: 'row' }}
+            alignItems={{ xs: 'stretch', sm: 'center' }} sx={{ borderTop: 1, borderColor: 'divider', py: 1 }}>
+            <Button onClick={() => navigate(`/routines/${routine.id}`)} color="inherit"
+              sx={{ flex: 1, justifyContent: 'flex-start', textAlign: 'left', overflowWrap: 'anywhere', minHeight: 44 }}>
+              {routine.name}
+            </Button>
+            <RoutineArchiveButton routine={routine} onSaved={value => updateArchived(routine.id, value)} />
+          </Stack>)}
+        </Card>}
       </Stack>
 
       {(aiOpen || searchParams.get('plan') === 'new') && currentUser && <GenerateTrainingPlanDialog uid={currentUser.uid} onClose={closePlan}

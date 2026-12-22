@@ -170,6 +170,22 @@ export const getRoutines = (): Routine[] => read().routines ?? [];
 export const getRoutine = (id: string): Routine | null =>
   getRoutines().find((r) => r.id === id) ?? null;
 
+export const setRoutineArchived = (id: string, archived: boolean) => withDemoDbLock(() => {
+  const db = read();
+  const routine = db.routines.find(item => item.id === id);
+  if (!routine) throw new Error('Routine unavailable');
+  routine.archived = archived;
+  if (archived && db.profile.preferred_routine_id === id) db.profile.preferred_routine_id = null;
+  write(db);
+});
+
+export const setPreferredRoutine = (id: string | null) => withDemoDbLock(() => {
+  const db = read();
+  if (id && !db.routines.some(item => item.id === id && !item.archived)) throw new Error('Routine unavailable');
+  db.profile.preferred_routine_id = id;
+  write(db);
+});
+
 export const addRoutine = (data: Omit<Routine, 'id' | 'created_at' | 'updated_at'>, id = newId()): string => {
   const db = read();
   if (db.routines?.some(routine => routine.id === id)) return id;
@@ -222,6 +238,7 @@ export const getRoutineSessions = (routineId: string, max = 30): WorkoutSession[
 
 export const addWorkoutSession = (data: Omit<WorkoutSession, 'id' | 'started_at'>, startedAtMs = Date.now(), swap?: { displacedDayId?: string }): string => {
   const db = read();
+  if (db.routines?.find(item => item.id === data.routine_id)?.archived) throw new Error('Routine archived');
   const id = newId();
   let session: WorkoutSession = { ...data, id, started_at: startedAtMs };
   if (data.ai_insight != null) db.routines = (db.routines ?? []).map(routine => {

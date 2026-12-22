@@ -13,7 +13,7 @@ import {
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import StarRoundedIcon from '@mui/icons-material/StarRounded';
 import StarOutlineRoundedIcon from '@mui/icons-material/StarOutlineRounded';
-import { setProfile, updateRoutine } from '../../firebase/firestore';
+import { setPreferredRoutine, updateRoutine } from '../../firebase/firestore';
 import { getScheduledWeekdays } from '../../lib/trainingSchedule';
 import { useAuthStore } from '../../store/authStore';
 import { useProfileStore } from '../../store/profileStore';
@@ -38,7 +38,7 @@ export function PreferredRoutineButton({ routine }: { routine: Routine }) {
     setSaving(true);
     setError(false);
     try {
-      await setProfile(currentUser.uid, { preferred_routine_id: preferredRoutineId });
+      await setPreferredRoutine(currentUser.uid, preferredRoutineId);
       // Demo subscriptions do not stream writes; update mounted views after saving.
       const latest = useProfileStore.getState();
       if (latest.profileUid === currentUser.uid && latest.profile) {

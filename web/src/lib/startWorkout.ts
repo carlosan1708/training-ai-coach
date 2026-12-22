@@ -30,6 +30,7 @@ export async function prepareSavedWorkout(
     .find(session => session.status === 'active' && (!resumeDate || session.date === resumeDate || !isDateKey(session.date))
       && sessionMatchesDay(savedRoutine, session, savedDay?.id));
   if (active) return { routine: savedRoutine, day: savedDay, sessions: [], active };
+  if (savedRoutine.archived) throw new Error('Routine archived');
 
   const exercises = savedDay?.exercises ?? savedRoutine.exercises;
   if (!exercises.length) throw new Error('Routine has no exercises');

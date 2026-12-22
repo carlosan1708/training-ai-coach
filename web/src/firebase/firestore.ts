@@ -304,6 +304,28 @@ export const getRoutines = async (uid: string): Promise<Routine[]> => {
   return snap.docs.map((d) => normalizeRoutine({ ...d.data(), id: d.id } as Routine));
 };
 
+export const setRoutineArchived = async (uid: string, routineId: string, archived: boolean) => {
+  if (isDemoMode()) return demoDb.setRoutineArchived(routineId, archived);
+  const routine = doc(db, 'users', uid, 'routines', routineId);
+  const profile = doc(db, 'users', uid, 'profile', 'data');
+  await runTransaction(db, async transaction => {
+    const preference = archived ? (await transaction.get(profile)).data()?.preferred_routine_id : null;
+    transaction.update(routine, { archived });
+    if (preference === routineId) transaction.update(profile, { preferred_routine_id: null });
+  });
+};
+
+export const setPreferredRoutine = async (uid: string, routineId: string | null) => {
+  if (isDemoMode()) return demoDb.setPreferredRoutine(routineId);
+  await runTransaction(db, async transaction => {
+    if (routineId) {
+      const routine = await transaction.get(doc(db, 'users', uid, 'routines', routineId));
+      if (!routine.exists() || routine.data().archived) throw new Error('Routine unavailable');
+    }
+    transaction.update(doc(db, 'users', uid, 'profile', 'data'), { preferred_routine_id: routineId });
+  });
+};
+
 export const getRoutine = async (uid: string, routineId: string): Promise<Routine | null> => {
   if (isDemoMode()) {
     const routine = demoDb.getRoutine(routineId);
@@ -632,13 +654,14 @@ export const addWorkoutSession = async (
   const ref = doc(collection(db, 'users', uid, 'workout_sessions'));
   await runTransaction(db, async transaction => {
     const routineRef = doc(db, 'users', uid, 'routines', data.routine_id);
-    const routine = data.ai_insight != null || swap ? await transaction.get(routineRef) : null;
-    const saved = routine?.exists() ? normalizeRoutine({ ...routine.data(), id: routine.id } as Routine) : null;
+    const routine = await transaction.get(routineRef);
+    if (routine.data()?.archived) throw new Error('Routine archived');
+    const saved = routine.exists() ? normalizeRoutine({ ...routine.data(), id: routine.id } as Routine) : null;
     if (swap && !saved) throw new Error('Routine unavailable');
     const defaults = saved && data.ai_insight != null ? carrySessionDefaults(saved, { ...data, id: ref.id }) : null;
     const overrides = swap && saved ? workoutSwapOverrides(saved, data.date, data.day_id, swap.displacedDayId) : undefined;
     const timestamp = serverTimestamp();
-    const backup = defaults && routine?.exists() ? rememberSessionDefaults(
+    const backup = defaults && routine.exists() ? rememberSessionDefaults(
       { ...routine.data(), id: routine.id } as Routine, { ...data, id: ref.id }, timestamp,
     ) : {};
     transaction.set(ref, { ...data, ...backup, started_at: startedAt });

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { DemoDb } from '../src/demo/db';
-import { enterDemo } from './helpers';
+import { enterDemo, openWorkoutExercises } from './helpers';
 
 test.use({ timezoneId: 'America/Costa_Rica' });
 
@@ -421,6 +421,57 @@ test('Today asks about unfinished sets only for the preferred routine', async ({
   await page.goto('/routines/newer-plan');
   await page.getByRole('button', { name: 'Resume workout in progress', exact: true }).click();
   await expect(page).toHaveURL('/routines/newer-plan/session/other-draft');
+});
+
+test('archiving both plans keeps history and drafts accessible and restores the same routine', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await seedSchedule(page);
+  const before = await page.evaluate(({ date, routineId, dayId }) => {
+    const db = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
+    db.sessions.unshift({
+      id: 'current-draft', routine_id: routineId, routine_name: 'Preferred training plan',
+      date, day_id: dayId, day_name: 'Sunday strength', status: 'active',
+      exercises: [{ name: 'Squat', target_sets: 2, target_reps: 8,
+        sets: [{ reps: 7, weight_kg: 32, done: true }, { reps: 8, weight_kg: 30, done: false }] }],
+    });
+    localStorage.setItem('tac_demo_db', JSON.stringify(db));
+    return db;
+  }, { date: SUNDAY, routineId: PREFERRED_ID, dayId: SUNDAY_ID });
+  await page.goto('/routines');
+  const preferred = page.locator('.MuiCard-root').filter({ has: page.getByRole('heading', { name: 'Preferred training plan' }) });
+  await preferred.getByRole('button', { name: 'Archive', exact: true }).click();
+  await expect(page.getByText('Archived routines (1)')).toBeVisible();
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: 'Newest unused plan' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue workout' })).toHaveCount(0);
+  await page.goto('/routines/newer-plan');
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start Workout', exact: true })).toHaveCount(0);
+  await page.goto('/dashboard');
+  await expect(page.getByRole('button', { name: 'Choose a routine', exact: true })).toBeEnabled();
+  await expect(page.getByText('Sunday strength', { exact: true })).toHaveCount(0);
+  await page.goto('/routines');
+  await expect(page.getByRole('button', { name: 'Generate with AI' })).toBeVisible();
+  await page.getByText('Archived routines (2)').click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.getByRole('button', { name: 'Preferred training plan', exact: true }).click();
+  await page.getByRole('tab', { name: 'Sunday strength' }).click();
+  await page.getByRole('button', { name: 'Resume workout in progress' }).click();
+  await expect(page).toHaveURL('/routines/preferred-plan/session/current-draft');
+  await openWorkoutExercises(page);
+  await expect(page.getByTestId('workout-set').first().getByRole('checkbox')).toBeChecked();
+  await page.goto('/routines');
+  await page.getByText('Archived routines (2)').click();
+  await page.getByRole('button', { name: 'Restore', exact: true }).last().click();
+  await expect(preferred.getByRole('button', { name: 'Make preferred' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Archived routines (1)')).toBeVisible();
+  const after = await page.evaluate(() => JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb);
+  expect(after.routines).toEqual(before.routines.map(routine => ({ ...routine, archived: routine.id !== PREFERRED_ID })));
+  expect(after.sessions).toEqual(before.sessions);
+  expect(after.logs).toEqual(before.logs);
+  expect(after.profile).toEqual({ ...before.profile, preferred_routine_id: null });
 });
 
 test('Today finds a pending draft older than paginated history and can start a separate workout', async ({ page }) => {
