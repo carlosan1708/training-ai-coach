@@ -54,16 +54,35 @@ class TrainingResearchTests(unittest.TestCase):
             {"pubTypeList": {"pubType": ["Editorial"]}}]))
         self.assertEqual(research.training_research("endurance", TODAY)[1]["status"], "empty")
 
-    def test_timeout_malformed_response_and_redirect_do_not_block_generation_or_cache_failure(self):
-        self.response.status = 302
+    def test_transient_error_retries_only_public_lookup_and_caches_success(self):
+        self.records(REVIEW)
+        self.response.read.side_effect = [TimeoutError(), self.response.read.return_value]
+        prompt, result = research.training_research("muscle_gain", TODAY)
+        self.assertIn("Review abstract.", prompt)
+        self.assertEqual(result["status"], "found")
+        self.connection.assert_called_with("www.ebi.ac.uk", timeout=12)
+        first, second = self.connection.return_value.request.call_args_list
+        self.assertEqual(first.args[1].replace("pageSize=25", "pageSize=12"), second.args[1])
+        self.assertEqual(research.training_research("muscle_gain", TODAY), (prompt, result))
+        self.assertEqual(self.connection.call_count, 2)
+
+    def test_rejected_queries_are_not_retried_or_cached(self):
+        for status in (302, 400, 429):
+            self.response.status = status
+            self.assertEqual(research.training_research("general", TODAY)[1]["status"], "unavailable")
+        self.assertEqual(self.connection.call_count, 3)
+
+    def test_persistent_failures_do_not_block_generation_or_cache_failure(self):
+        self.response.status = 503
         self.assertEqual(research.training_research("general", TODAY)[1]["status"], "unavailable")
         self.response.status = 200
-        self.response.read.side_effect = [TimeoutError(), b"not json", b"x" * 2_000_001]
+        self.response.read.side_effect = [TimeoutError(), TimeoutError(), b"not json", b"not json",
+                                          b"x" * 2_000_001, b"x" * 2_000_001]
         for _ in range(3):
             prompt, result = research.training_research("general", TODAY)
             self.assertIn("Do not claim", prompt)
             self.assertEqual(result["studies"], [])
-        self.assertEqual(self.connection.return_value.close.call_count, 4)
+        self.assertEqual(self.connection.return_value.close.call_count, 8)
 
     def test_mock_and_test_runs_do_not_access_the_internet(self):
         for key, value in (("APP_ENV", "test"), ("AI_MOCK_ENABLED", "true"), ("FUNCTIONS_EMULATOR", "true")):

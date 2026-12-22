@@ -61,6 +61,25 @@ def _reviews(records, since, today):
     return sorted(candidates, key=rank, reverse=True)[:3]
 
 
+def _search(query, page_size, timeout):
+    params = urlencode({"query": query, "format": "json", "resultType": "core", "pageSize": page_size})
+    connection = HTTPSConnection("www.ebi.ac.uk", timeout=timeout)
+    try:
+        connection.request("GET", "/europepmc/webservices/rest/search?" + params)
+        response = connection.getresponse()
+        if response.status == 408 or 500 <= response.status < 600:
+            raise OSError("Review search unavailable")
+        if response.status != 200:
+            # Do not follow redirects or retry rejected/rate-limited requests.
+            raise ValueError("Review search rejected")
+        raw = response.read(_MAX_BYTES + 1)
+        if len(raw) > _MAX_BYTES:
+            raise OSError("Review search response too large")
+    finally:
+        connection.close()
+    return json.loads(raw)["resultList"]["result"]
+
+
 @lru_cache(maxsize=8)
 def _fetch(goal, today):
     """Cache successful public lookups by topic and day only, never failures or profiles."""
@@ -68,19 +87,12 @@ def _fetch(goal, today):
     query = ('SRC:MED AND HAS_ABSTRACT:Y AND LANG:eng AND '
              '(PUB_TYPE:"Meta-Analysis" OR PUB_TYPE:"Systematic Review") AND '
              f'{_TOPICS[goal]} AND FIRST_PDATE:[{since} TO {today.isoformat()}] sort_date:y')
-    params = urlencode({"query": query, "format": "json", "resultType": "core", "pageSize": 25})
-    connection = HTTPSConnection("www.ebi.ac.uk", timeout=6)
     try:
-        connection.request("GET", "/europepmc/webservices/rest/search?" + params)
-        response = connection.getresponse()
-        if response.status != 200:
-            raise OSError("Review search unavailable")
-        raw = response.read(_MAX_BYTES + 1)
-        if len(raw) > _MAX_BYTES:
-            raise ValueError("Review search response too large")
-    finally:
-        connection.close()
-    return _reviews(json.loads(raw)["resultList"]["result"], since, today.isoformat())
+        records = _search(query, page_size=25, timeout=6)
+    except (OSError, HTTPException, json.JSONDecodeError, UnicodeDecodeError, KeyError):
+        # Retry only the public lookup, before any model invocation.
+        records = _search(query, page_size=12, timeout=12)
+    return _reviews(records, since, today.isoformat())
 
 
 def training_research(goal, today):
