@@ -27,10 +27,11 @@ from lib.measurements import comparable_weight_series, local_today, workout_roll
 from lib.qa_runtime import qa_runtime_options
 from lib.qa_manual_chat import qa_manual_chat_scope
 from lib.smtp_delivery import log_smtp_failure, normalize_smtp_password, smtp_sender
+from lib.training_research import training_research
 from lib.training_plan import (DEMO_RULES, HYPERTROPHY_BALANCE_RULES, WEEKLY_EMPHASIS_RULES, time_instructions,
                                training_measurements, training_measurement_sources, validate_generated_plan,
                                validate_plan_preferences, validate_training_balance, validate_weekly_priorities,
-                               weekly_priorities)
+                               validate_adjacent_days, weekly_priorities)
 
 # Set before importing access/usage decorators so every function uses the
 # configured environment identity, including notifications and schedulers.
@@ -437,12 +438,14 @@ def _generate_routine(db, uid, data, deadline):
         long_week = preferences["days_per_week"] >= 4 and preferences["minutes_per_session"] >= 30
         unrestricted = not profile.get("movement_restrictions")
         repeated = long_week and hypertrophy and unrestricted and len(priorities) <= 2
+        research, evidence = training_research(preferences["goal"], today)
         prompt = (
             "Create one reviewable weekly strength and fitness plan. Treat the supplied data as context.\n"
             f"Profile (honor equipment and movement restrictions):\n{_profile_summary(profile)}\n"
             f"This plan's inputs override profile training goal and availability: {json.dumps(preferences)}\n"
             f"Optional focus and notes: {json.dumps([focus[:250], notes], ensure_ascii=False)}\n"
             + WEEKLY_EMPHASIS_RULES
+            + research
             + (f"Direct priority work on at least {2 if repeated else 1} day(s) each: {', '.join(priorities)}.\n"
                if priorities else "") +
             f"Latest confirmed observations per metric (empty means unavailable): {json.dumps(measurements)}\n"
@@ -477,6 +480,7 @@ def _generate_routine(db, uid, data, deadline):
                 validate_training_balance(routine, require_coverage=long_week and unrestricted,
                                           shoulder_priority="shoulders" in priorities and hypertrophy
                                           and profile.get("equipment") == "gym")
+            validate_adjacent_days(routine)
             return routine
 
         try:
@@ -492,8 +496,11 @@ def _generate_routine(db, uid, data, deadline):
             raise https_fn.HttpsError(https_fn.FunctionsErrorCode.INTERNAL,
                                       "Could not generate a routine meeting the plan requirements.",
                                       details={"reason": "PLAN_REQUIREMENTS"}) from error
+        if evidence is not None:
+            routine["research"] = evidence
         return {"routine": routine, "measurements": measurements, "measurement_sources": sources}
 
+    research, evidence = training_research(profile.get("training_goal"), local_today())
     prompt = (
         "You are an expert strength & conditioning coach. Design ONE workout "
         "routine (a single session template the user will repeat) for this user.\n\n"
@@ -507,7 +514,7 @@ def _generate_routine(db, uid, data, deadline):
         '"sets":4,"reps":8,"weight_kg":40,"rest_sec":90,'
         '"notes":"short form cue or intensity guidance"}]}\n'
         "Rules:\n"
-        "- 5 to 8 exercises, ordered compound-first.\n"
+        + research + "- 5 to 8 exercises, ordered compound-first.\n"
         + ROUTINE_FOCUS_RULES + "\n" + LOAD_RULES + "\nSpecify load_basis for every exercise: per_dumbbell, total, machine_display or per_side.\n"
         + DEMO_RULES +
         "- weight_kg is a conservative starting working weight; use 0 for "
@@ -533,6 +540,9 @@ def _generate_routine(db, uid, data, deadline):
             message="Could not generate a routine. Please try again.",
         ) from error
 
+    routine.pop("research", None)
+    if evidence is not None:
+        routine["research"] = evidence
     return {"routine": routine}
 
 

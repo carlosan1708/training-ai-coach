@@ -42,6 +42,7 @@ import {
 import type { RoutineSessionsCursor } from '../firebase/firestore';
 import { planWorkoutSessionFn as planSessionFn } from '../firebase/callables';
 import SessionEstimate from '../components/routines/SessionEstimate';
+import TrainingSources from '../components/routines/TrainingSources';
 import RoutineExerciseCard from '../components/routines/RoutineExerciseCard';
 import ExercisePickerDialog from '../components/routines/ExercisePickerDialog';
 import ExerciseConfigDialog from '../components/routines/ExerciseConfigDialog';
@@ -485,6 +486,7 @@ export default function RoutineDetailPage() {
           <Chip label={t('trainingPlan.rhythm', { days: routine.training_plan.days_per_week, minutes: routine.training_plan.target_minutes ?? routine.training_plan.minutes_per_session })} />
           {routine.training_plan.target_minutes && <Chip label={t('trainingPlan.limit', { minutes: routine.training_plan.minutes_per_session })} />}
         </Stack>}
+        {!progressView && <TrainingSources research={routine.research} />}
         {!progressView && routine.description && <Box component="details">
           <Box component="summary" sx={{ cursor: 'pointer', minHeight: 44, py: 1.25 }}>{t('routines.description')}</Box>
           <Typography variant="body2" color="text.secondary" sx={{ pt: 1 }}>{routine.description}</Typography>

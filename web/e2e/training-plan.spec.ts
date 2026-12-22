@@ -30,6 +30,9 @@ test('a mobile user can reopen a draft after losing the HTTP response without ge
     export async function generateRoutineFn(data) {
       sessionStorage.setItem('calls', String(Number(sessionStorage.getItem('calls')) + 1));
       const result = (await demo(data)).data;
+      result.routine.research = { checked: '2026-12-22', status: 'found', studies: [
+        { pmid: '12345678', title: 'Synthetic review of exercise prescription and weekly training frequency', published: '2026-05-01' },
+      ] };
       sessionStorage.setItem('syntheticJob', JSON.stringify({ request_id: data.request_id, plan: data.plan, focus: data.focus, status: 'processing', result }));
       window.dispatchEvent(new Event('plan-update'));
       throw { code: 'functions/internal' };
@@ -61,12 +64,19 @@ test('a mobile user can reopen a draft after losing the HTTP response without ge
   await page.getByRole('button', { name: 'Generate with AI' }).click();
   const review = page.getByRole('dialog', { name: 'Review your training plan' });
   await expect(review.getByText(/80 min per session/).first()).toBeVisible();
+  await review.getByText('Research consulted (1)').click();
+  const study = page.getByRole('link', { name: /Synthetic review/ });
+  await expect(study).toHaveAttribute('href', 'https://pubmed.ncbi.nlm.nih.gov/12345678/');
+  await expect(study).toHaveAttribute('target', '_blank');
+  expect(await review.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await review.getByLabel('Plan name').fill('Edited after reconnect');
   await page.evaluate(() => window.dispatchEvent(new Event('plan-update')));
   await expect(review.getByLabel('Plan name')).toHaveValue('Edited after reconnect');
   expect((await stored()).routines).toEqual(before.routines);
   await review.getByRole('button', { name: 'Approve and save' }).click();
   await expect(page).toHaveURL('/routines/' + requestId);
+  await page.getByText('Research consulted (1)').click();
+  await expect(study).toHaveAttribute('href', 'https://pubmed.ncbi.nlm.nih.gov/12345678/');
   const after = await stored();
   expect(after.routines[0].name).toBe('Edited after reconnect');
   expect(after.routines.slice(1)).toEqual(before.routines);
@@ -74,6 +84,28 @@ test('a mobile user can reopen a draft after losing the HTTP response without ge
   expect(after.logs).toEqual(before.logs);
   expect(await page.evaluate(() => sessionStorage.getItem('calls'))).toBe('1');
   expect(await page.evaluate(() => sessionStorage.getItem('syntheticJob'))).toBeNull();
+});
+
+test('a failed study search is explicit and leaves the mobile plan reviewable', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.route('https://raw.githubusercontent.com/**', route => route.abort());
+  await page.route('**/src/firebase/callables.ts', route => route.fulfill({ contentType: 'application/javascript', body: `
+    export * from '/src/firebase/callables.ts?noStudies';
+    import { generateRoutineFn as demo } from '/src/firebase/callables.ts?noStudies';
+    export async function generateRoutineFn(data) {
+      const result = await demo(data);
+      result.data.routine.research = { checked: '2026-12-22', status: 'unavailable', studies: [] };
+      return result;
+    }
+  ` }));
+  await enterDemo(page);
+  await page.evaluate(() => localStorage.setItem('ui_language', 'es'));
+  await page.goto('/routines?plan=new');
+  await page.getByRole('button', { name: 'Generar', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Revisa tu plan de entrenamiento' });
+  await expect(review.getByText(/No se pudo consultar Europe PMC/)).toBeVisible();
+  await expect(review.getByText(/Estudios consultados/)).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Aprobar y guardar' })).toBeEnabled();
 });
 
 for (const flexible of [true, false]) {

@@ -1,4 +1,5 @@
 import SessionEstimate from './SessionEstimate';
+import TrainingSources from './TrainingSources';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Radio, RadioGroup, Stack, TextField, Typography, useMediaQuery, type Theme } from '@mui/material';
@@ -15,14 +16,14 @@ import ExerciseConfigDialog from './ExerciseConfigDialog';
 import ExercisePickerDialog from './ExercisePickerDialog';
 import RoutineExerciseCard from './RoutineExerciseCard';
 
-type Draft = { id: string; name: string; description: string; days: RoutineDay[]; measurements: TrainingPlanMeasurement[]; sources: TrainingPlanMeasurementSource[] };
+type Draft = { id: string; name: string; description: string; days: RoutineDay[]; measurements: TrainingPlanMeasurement[]; sources: TrainingPlanMeasurementSource[]; research?: GeneratedRoutine['research'] };
 type Selection = { day: number; exercise: number; mode: 'edit' | 'replace' | 'add' };
 interface Props { uid: string; onClose: () => void; onSaved: (id: string) => void }
 
 async function prepareDraft(uid: string, id: string, generated: GeneratedRoutine, measurements: TrainingPlanMeasurement[], sources: TrainingPlanMeasurementSource[]): Promise<Draft> {
   const library = await loadExerciseLibrary().catch(() => []);
   const draft: Draft = {
-    id, name: generated.name, description: generated.description ?? '', measurements, sources,
+    id, name: generated.name, description: generated.description ?? '', measurements, sources, research: generated.research,
     days: (generated.days ?? []).map(day => ({
       id: newPlanId(), name: day.name,
       exercises: day.exercises.map(exercise => {
@@ -163,6 +164,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
     setBusy('save'); setError('');
     try {
       const id = await addRoutine(uid, { name: draft.name.trim(), description: draft.description, days: draft.days,
+        ...(draft.research ? { research: draft.research } : {}),
         exercises: draft.days.flatMap(day => day.exercises), training_plan: preferences, session_count: 0 }, draft.id);
       dismissPlan(uid, draft.id);
       onSaved(id);
@@ -205,6 +207,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
               </Box>
             </Box>)}
           </Box>
+          <TrainingSources research={draft.research} />
           {draft.days.map((day, dayIndex) => <Stack key={day.id} spacing={1} component="section" aria-labelledby={`plan-day-${day.id}`}
             sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1.5 }}>
             <Typography id={`plan-day-${day.id}`} component="h3" variant="subtitle1" fontWeight={700}>{day.name}</Typography>

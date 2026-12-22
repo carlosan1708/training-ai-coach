@@ -3,6 +3,7 @@
 from collections import Counter
 import json
 import re
+import unicodedata
 from datetime import date, timedelta
 from math import isfinite
 from pathlib import Path
@@ -42,6 +43,10 @@ HYPERTROPHY_BALANCE_RULES = (
 )
 
 WEEKLY_EMPHASIS_RULES = (
+    "Never repeat the same exercise on adjacent training days, including core work and timed exercises. "
+    "A different grip or machine does not make consecutive face pulls or shrugs acceptable. "
+    "Keep face pulls and shrugs on pulling days, not the preceding push day. For seven days check day 7 against day 1. "
+    "Resolve conflicts with complementary work that fits the goal and restrictions. Never pad the session. "
     "Focus means priorities within a balanced whole-body week, never an exclusive list of muscles. "
     "Give EACH priority direct work early on relevant days, with recovery between hard exposures. "
     "Keep complementary pushing, pulling, lower body and core work across the week. Respect restrictions first. "
@@ -173,6 +178,32 @@ class SessionTimeError(ValueError):
 
 class TrainingBalanceError(ValueError):
     """A requested balanced draft has a clear concentration of accessory work."""
+
+
+def _movement_key(name):
+    plain = unicodedata.normalize("NFKD", name).casefold()
+    words = " ".join(re.findall(r"[a-z0-9]+", "".join(c for c in plain if not unicodedata.combining(c))))
+    if re.search(r"\b(face ?pulls?|jalon(?:es)? (?:a la |al )(?:cara|rostro))\b", words):
+        return "face pull"
+    if re.search(r"\b(shrugs?|encogimientos? (?:de )?(?:hombros?|trapecios?))\b", words):
+        return "shrug"
+    return re.sub(r"\b(push|pull|chin|step) ups?\b", r"\1up", words).replace(" ", "").removesuffix("s")
+
+
+def validate_adjacent_days(routine):
+    days = [{_movement_key(row["name"]): row["name"] for row in day["exercises"]}
+            for day in routine["days"]]
+    conflicts = []
+    for i in range(len(days) if len(days) == 7 else len(days) - 1):
+        j = (i + 1) % len(days)
+        repeated = [name for key, name in days[j].items() if key in days[i]]
+        if repeated:
+            conflicts.append(f"days {i + 1} and {j + 1}: {', '.join(repeated)}")
+    if conflicts:
+        raise TrainingBalanceError(
+            "Repeated exercises on adjacent " + "; ".join(conflicts) +
+            ". Keep each on the more appropriate day. Revise the other day without a renamed variant, "
+            "then check all adjacent pairs again.")
 
 
 def validate_training_balance(routine, *, require_coverage=False, shoulder_priority=False):

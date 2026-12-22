@@ -203,12 +203,23 @@ def _mock_response(inputs):
         pool = [*(primary or [_routine_fixture_exercise(focus)]), "Bodyweight Squat", "Seated Cable Row",
                 "Pushups", "Glute Bridge", "Reverse Lunge", "Crunches", "Bird Dog",
                 "Dead Bug", "Calf Raise", "Step Up", "Side Lunge", "Wall Pushup", "Jumping Jacks"]
+        # Synthetic weeks must also respect consecutive-day recovery.
         movements = list(dict.fromkeys(pool))[:size]
+        alternate = [name for name in [
+            "Goblet Squat", "Bent Over Barbell Row", "Machine Bench Press", "Standing Calf Raises",
+            "Romanian Deadlift", "Face Pull", "Cable Crunch", "Leg Extensions", "Dumbbell Shrug",
+            "Side Bridge", "External Rotation with Cable", "Lying Leg Curls"] if name not in movements][:size]
+        last = ["Leg Press", "Lat Pulldown", "Dumbbell Floor Press", "Hip Thrust", "Seated Calf Raise",
+                "Seated Leg Curl", "Arnold Dumbbell Press", "Pallof Press", "Cable Rear Delt Fly", "Wrist Curl"][:size]
+        def day_movements(day):
+            if day == 7:
+                return last
+            return movements if day % 2 else alternate
         return json.dumps({"name": "Plan de prueba" if spanish else "Synthetic training plan",
                            "days": [{"name": f"{'Día' if spanish else 'Day'} {day}",
                                      "exercises": [{"name": name, "sets": sets, "reps": rep_targets[i % len(rep_targets)],
                                                     "weight_kg": 0, "rest_sec": rest}
-                                                   for i, name in enumerate(movements)]}
+                                                   for i, name in enumerate(day_movements(day))]}
                                     for day in range(1, count + 1)]})
     if "Design ONE workout" in text:
         focus = text.partition("Requested focus: ")[2].partition("\n")[0]

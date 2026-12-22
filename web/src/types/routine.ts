@@ -63,6 +63,12 @@ export interface RoutineDay {
   exercises: RoutineExercise[];
 }
 
+export interface TrainingResearch {
+  checked: string;
+  status: 'found' | 'empty' | 'unavailable';
+  studies: { pmid: string; title: string; published: string }[];
+}
+
 export interface Routine {
   id: string;
   name: string;
@@ -73,6 +79,7 @@ export interface Routine {
   schedule_overrides?: Record<string, string[]>;
   description?: string;
   training_plan?: TrainingPlanPreferences;
+  research?: TrainingResearch;
   exercises: RoutineExercise[];
   days?: RoutineDay[];
   session_count?: number;
@@ -204,6 +211,7 @@ export interface SessionPlan {
 
 /** Response shape of the generate_routine cloud function. */
 export interface GeneratedRoutine {
+  research?: TrainingResearch;
   name: string;
   description?: string;
   exercises: (LoadConvention & {

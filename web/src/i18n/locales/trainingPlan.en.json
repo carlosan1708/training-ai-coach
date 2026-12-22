@@ -9,6 +9,10 @@
     "unloggedWorkouts_other": "{{count}} planned workouts went unlogged."
   },
   "trainingPlan": {
+    "science": "Research consulted",
+    "scienceHint": "Europe PMC abstracts retrieved on {{date}} for the original draft. Links open in PubMed.",
+    "noStudies": "Europe PMC returned no relevant reviews. This draft was generated without recent studies.",
+    "searchUnavailable": "Europe PMC was unavailable. This draft was generated without an updated search.",
     "recoverable": "Your plan is in progress. You can close this window and return to “Generate with AI” to review it.",
     "pendingError": "A plan is already in progress. Reopen “Generate with AI” to see it.",
     "deliveryError": "The connection was interrupted. Reopen “Generate with AI” to recover your draft if it is ready.",
@@ -20,7 +24,7 @@
     "serviceError": "The AI timed out or is unavailable. Your choices are still here. Try again in a moment.",
     "requirementsError": "The draft did not meet the plan requirements. Your choices are still here so you can adjust the notes or generate again.",
     "inheritedWeights": "From your history · {{weights}}",
-    "setupHint": "Choose your goal and time. Ai-Coach uses your saved measurements and observations from reports and free text to draft a plan for you to review.",
+    "setupHint": "Ai-Coach uses your saved measurements and observations to draft a plan. It searches Europe PMC for scientific reviews by goal without sending your personal data to the search service.",
     "minutes": "Minutes per session",
     "durationHint": "You can leave extra time for rest between sets. AI will prioritize resistance training without adding cardio to fill time.",
     "frequentWeek": "For {{days}} days of muscle growth training, we suggest 75 min with room for rest between sets. You can keep the longer session without adding cardio.",
