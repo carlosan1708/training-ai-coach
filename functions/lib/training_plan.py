@@ -36,6 +36,13 @@ HYPERTROPHY_BALANCE_RULES = (
     "not a quota. Scale to experience and capacity. For a six-day gym split prioritizing chest and shoulders, "
     "consider 12-16 weekly chest sets and 8-10 lateral raise sets over two separated exposures if appropriate. "
     "Allow recovery between hard exposures. Vary sets, reps and rest by movement on each day. "
+    "Across days vary the actual set and rep distributions by training emphasis. Never reuse a day's "
+    "prescription by swapping names, changing rests or reordering slots. "
+    "Use at most TWO nonconsecutive days of direct abdominal/core training in the entire week, "
+    "one targeted movement per such day. In a six-day push/pull/legs rotation reserve it for the two "
+    "push days. On all other days omit direct abs, planks, leg raises, crunches, antirotation and oblique work. "
+    "Count bracing in compounds as indirect. Do not replace core with repetitive arm work. "
+    "Use duration_sec for static holds, never count a plank in repetitions. "
     "For example, demanding compounds 3-4 sets of 6-9 reps with 150-240s rest, secondary lifts 3 sets of "
     "8-12 with 120-180s, isolation 2-3 sets of 12-20 with 60-120s. Choose a specific rep target per lift. "
     "Use controlled full comfortable range, usually 1-3 reps in reserve, no required failure. Explain when to "
@@ -206,6 +213,39 @@ def validate_adjacent_days(routine):
             "then check all adjacent pairs again.")
 
 
+_CORE = re.compile(
+    r"\b(?:abs|abdominals?|abdominales|abdomen|core|obliques?|oblicuos?|rectus abdominis|"
+    r"planks?|planchas?|side bridge|crunch(?:es)?|sit ?ups?|pallof|russian twists?|"
+    r"(?:leg|knee) raises?|dead bugs?|bird dogs?|ab (?:wheel|roller)|wood ?chops?|"
+    r"elevaci[oó]n de (?:piernas|rodillas)|giros rusos|rueda abdominal)\b", re.I)
+
+
+def validate_weekly_prescriptions(routine):
+    """Inspect actual working sets; rest tweaks and exercise order do not count as variety."""
+    days = routine["days"]
+    core_days = []
+    signatures = {}
+    issues = []
+    for index, day in enumerate(days, 1):
+        exercises = day["exercises"]
+        core = [row for row in exercises if _CORE.search(
+            re.sub(r"[-_]", " ", row["name"] + " " + row["muscle_group"]))]
+        if core:
+            core_days.append(index)
+        if len(core) > 1:
+            issues.append(f"limit direct abs on day {index} to one movement")
+        signature = tuple(sorted((row["sets"], row["reps"], row.get("duration_sec", 0)) for row in exercises))
+        signatures.setdefault(signature, []).append(index)
+    if (len(core_days) > 2 or any(b == a + 1 for a, b in zip(core_days, core_days[1:]))
+            or (len(days) == 7 and 1 in core_days and 7 in core_days)):
+        issues.append(f"direct core on days {core_days}; use at most two separated days")
+    for signature, matches in signatures.items():
+        if len(matches) > 1 and len(signature) >= 3:
+            issues.append(f"identical sets and reps on days {matches}; vary the loading by movement and day")
+    if issues:
+        raise TrainingBalanceError("Weekly prescription: " + "; ".join(issues) + ".")
+
+
 def validate_training_balance(routine, *, require_coverage=False, shoulder_priority=False):
     """Flag pronounced imbalances using known movements and explicit primary targets."""
     back = biceps = side_delts = rear_delts = 0
@@ -291,7 +331,43 @@ def time_example(minutes):
     return count, sets, rest, seconds
 
 
-def time_instructions(minutes, *, hypertrophy=False, target_minutes=None):
+# Different emphases for main lifts, secondary work and accessories. A negative
+# rep count denotes reps PER SIDE; stored and displayed counts include both sides.
+# These are timing examples for the model, never a replacement for its exercises.
+_LOADING_PATTERNS = (
+    ((4, 6, 240), (3, 8, 240), (4, 10, 210), (4, -15, 120), (3, -12, 120), (3, 16, 120), (3, -15, 120), (2, 20, 105)),
+    ((4, 8, 240), (4, 10, 240), (4, -11, 180), (3, 15, 120), (3, -15, 120), (3, 14, 120), (3, -13, 120), (2, 18, 120)),
+    ((4, 6, 240), (4, 8, 240), (4, -10, 195), (3, 12, 165), (4, 14, 120), (3, -12, 120), (3, 15, 105), (2, 18, 90)),
+    ((4, 8, 240), (4, -15, 120), (3, 10, 240), (4, 12, 180), (4, -12, 120), (3, 15, 120), (3, 18, 120), (2, 14, 90)),
+    ((4, 6, 240), (4, 10, 240), (4, -12, 180), (4, 12, 150), (3, 14, 120), (4, -13, 120), (3, 16, 120)),
+    ((3, 6, 240), (4, -10, 210), (4, 10, 225), (3, 12, 150), (4, -12, 120), (4, 15, 120), (3, 18, 120), (2, 12, 90)),
+    ((4, 8, 240), (4, 10, 240), (4, -10, 195), (4, 15, 120), (3, 16, 120), (3, -13, 120), (2, 18, 105), (3, 12, 90)),
+)
+
+
+def loading_example(minutes, day):
+    """Choose a feasible prefix and rest lengths using the same clock as the UI."""
+    minimum, maximum = session_window(minutes)
+    pattern = _LOADING_PATTERNS[day]
+    best = None
+    for size in range(3, len(pattern) + 1):
+        for adjustment in range(-60, 46, 5):
+            rows = []
+            for sets, reps, rest in pattern[:size]:
+                floor, ceiling = (120, 240) if rest > 120 else (60, 120)
+                rows.append({"sets": sets, "reps": -2 * reps if reps < 0 else reps,
+                             "rest_sec": max(floor, min(ceiling, rest + adjustment))})
+            seconds = session_seconds(rows)
+            if minimum <= seconds <= maximum:
+                # Keep a little more time for demanding lower-body sessions.
+                fraction = (0.40, 0.25, 0.75, 0.55, 0.35, 0.65, 0.20)[day]
+                score = abs(seconds - (minimum + fraction * (maximum - minimum))) + abs(adjustment)
+                if best is None or score < best[0]:
+                    best = score, rows
+    return best[1] if best else None
+
+
+def time_instructions(minutes, *, hypertrophy=False, target_minutes=None, days=1):
     minimum, target = session_window(minutes, target_minutes)
     instructions = (
         f"Each individual day must total {minimum} to {target} seconds. "
@@ -305,11 +381,20 @@ def time_instructions(minutes, *, hypertrophy=False, target_minutes=None):
         if target_minutes:
             instructions += (f"Aim close to {target_minutes * 60}s per day. {target}s is only a hard ceiling. "
                              "Go over the preferred duration only for useful strength work or recovery. ")
-        if (target_minutes or minutes) == 90:
+        examples = [loading_example(target_minutes or minutes, i) for i in range(days)]
+        if all(examples):
             instructions += (
-                "For scale, 8 movements with 3 main lifts at 4x8 resting 240s, 2 secondary at 3x10 resting "
-                "180s and 3 accessories at 3x15 resting 110s total 5205s including warm-up and changes. "
-                "Adapt each day to the actual lifts and weekly volume rather than copying this example. ")
+                "Each day has its own verified time budget below. Use its set, rep and rest combinations "
+                "for appropriate exercises. Choose the movements yourself and reorder slots to prioritize the "
+                "requested muscles. Respect equipment, recovery, restrictions and notes first. "
+                "Slots are sets x TOTAL reps @ rest seconds. For unilateral slots put the TOTAL in reps "
+                "and the per-side count in notes. Reserve long rests for compounds. "
+                "Keep technique and progression notes independent of exact rest lengths.\n")
+            for i, rows in enumerate(examples):
+                slots = ", ".join(f"{row['sets']}x{row['reps']}@{row['rest_sec']}"
+                                  + (f" ({-spec[1]} each side)" if spec[1] < 0 else "")
+                                  for row, spec in zip(rows, _LOADING_PATTERNS[i]))
+                instructions += f"Day {i + 1} ({session_seconds(rows)}s): {slots}.\n"
         return instructions + (
             "Budget time by exercise role. One main lift at 4x8 with 180s rest costs 660s, "
             "a secondary lift at 3x10 with 150s costs 390s, an isolation at 3x15 with 90s costs 315s. "
@@ -335,6 +420,8 @@ def validate_hypertrophy_day(exercises, day):
     """Check movement names as well as labels. Timed holds cannot mask uniform lifting."""
     reps = Counter()
     for row in exercises:
+        if row["name"].casefold() in {"plank", "side plank", "plancha", "plancha lateral"} and row["reps"]:
+            raise TrainingBalanceError(f"Day {day}: prescribe static planks in seconds with reps=0.")
         if (_CONDITIONING.search(row["name"]) or _CONDITIONING.search(row["muscle_group"])
                 or row.get("duration_sec", 0) > 90):
             raise TrainingBalanceError(
@@ -366,7 +453,7 @@ def _fit_rests(exercises, minimum, target, *, hypertrophy=False):
             floor = 120 if exercise_focus(row).pattern in (
                 "knee-dominant compound", "hip hinge", "horizontal press", "incline press",
                 "vertical press", "horizontal pull", "vertical pull") else 60
-            ceiling = (210 if floor == 120 else 120) if hypertrophy else 180
+            ceiling = (240 if floor == 120 else 120) if hypertrophy else 180
             if (direction < 0 and rest - 5 < floor) or (direction > 0 and rest + 5 > ceiling):
                 continue
             row["rest_sec"] += 5 * direction

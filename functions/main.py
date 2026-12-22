@@ -31,7 +31,7 @@ from lib.training_research import training_research
 from lib.training_plan import (DEMO_RULES, HYPERTROPHY_BALANCE_RULES, WEEKLY_EMPHASIS_RULES, time_instructions,
                                training_measurements, training_measurement_sources, validate_generated_plan,
                                validate_plan_preferences, validate_training_balance, validate_weekly_priorities,
-                               validate_adjacent_days, weekly_priorities)
+                               validate_adjacent_days, validate_weekly_prescriptions, weekly_priorities)
 
 # Set before importing access/usage decorators so every function uses the
 # configured environment identity, including notifications and schedulers.
@@ -464,7 +464,7 @@ def _generate_routine(db, uid, data, deadline):
             "Return exactly the requested number of days, with distinct focus names that do not specify weekdays. "
             "Balance recovery across the week. Use lighter days if the frequency is high. "
             + time_instructions(preferences["minutes_per_session"], hypertrophy=hypertrophy,
-                                target_minutes=preferences.get("target_minutes")) +
+                                target_minutes=preferences.get("target_minutes"), days=preferences["days_per_week"]) +
             "\n"
             + (HYPERTROPHY_BALANCE_RULES if hypertrophy else "")
             + ROUTINE_FOCUS_RULES + "\n" + LOAD_RULES + "\n" + DEMO_RULES +
@@ -481,6 +481,8 @@ def _generate_routine(db, uid, data, deadline):
                                           shoulder_priority="shoulders" in priorities and hypertrophy
                                           and profile.get("equipment") == "gym")
             validate_adjacent_days(routine)
+            if hypertrophy:
+                validate_weekly_prescriptions(routine)
             return routine
 
         try:
@@ -488,11 +490,13 @@ def _generate_routine(db, uid, data, deadline):
             try:
                 routine = validate_draft(response)
             except ValueError as feedback:
+                print("Weekly plan revision requested:", type(feedback).__name__)
                 correction = (f"{feedback} Revise the full JSON plan including all exercise notes. Preserve each priority within a "
                               "balanced week, the time window for every day and all restrictions.")
                 response = _invoke_llm(llm, [*messages, response, HumanMessage(content=correction)])
                 routine = validate_draft(response)
         except ValueError as error:
+            print("Weekly plan rejected after revision:", type(error).__name__)
             raise https_fn.HttpsError(https_fn.FunctionsErrorCode.INTERNAL,
                                       "Could not generate a routine meeting the plan requirements.",
                                       details={"reason": "PLAN_REQUIREMENTS"}) from error

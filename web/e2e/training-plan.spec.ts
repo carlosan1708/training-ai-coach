@@ -137,8 +137,11 @@ for (const flexible of [true, false]) {
     await expect(dialog.getByRole('button', { name: 'Aprobar y guardar' })).toBeInViewport();
     await dialog.getByRole('button', { name: 'Aprobar y guardar' }).click();
     await expect(page).toHaveURL(/\/routines\/[^/]+$/);
-    const plan = await page.evaluate(() => (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).routines[0].training_plan);
-    expect(plan).toEqual({ goal: 'muscle_gain', days_per_week: 6, minutes_per_session: 90, ...(flexible ? { target_minutes: 75 } : {}) });
+    const routine = await page.evaluate(() => (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).routines[0]);
+    expect(routine.training_plan).toEqual({ goal: 'muscle_gain', days_per_week: 6, minutes_per_session: 90, ...(flexible ? { target_minutes: 75 } : {}) });
+    const signatures = routine.days!.map(day => day.exercises.map(ex => [ex.sets, ex.reps].join('x')).sort().join(','));
+    expect(new Set(signatures).size).toBe(6);
+    expect(routine.days!.filter(day => day.exercises.some(ex => ex.name === 'Plank')).length).toBeLessThanOrEqual(2);
   });
 }
 
@@ -299,7 +302,11 @@ test('90-minute plans show every day’s actual estimate and update immediately 
   await page.getByRole('spinbutton', { name: 'Minutes per session' }).fill('90');
   await page.getByRole('button', { name: 'Generate', exact: true }).click();
   const review = page.getByRole('dialog', { name: 'Review your training plan' });
-  await expect(review.getByText('Estimated time · 86:48 min')).toHaveCount(4);
+  const estimates = review.getByText(/Estimated time ·/);
+  await expect(estimates).toHaveCount(4);
+  const beforeEstimates = await estimates.allTextContents();
+  expect(beforeEstimates[0]).toBe('Estimated time · 86:48 min');
+  for (const estimate of beforeEstimates) expect(estimate).toMatch(/· (8[5-9]:\d\d|90:00) min/);
   const day = review.getByRole('region', { name: 'Day 1', exact: true });
   await expect(day.getByText('Warm-up 5:00 · Work 18:48 · Rest 56:00 · Transitions 7:00')).toBeVisible();
   await expect(day.locator('img').first()).toHaveAttribute('src', '/demos/615.gif');
@@ -309,7 +316,7 @@ test('90-minute plans show every day’s actual estimate and update immediately 
   await config.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(day.getByText('Estimated time · 79:48 min')).toBeVisible();
   await expect(day.getByText(/falls short/)).toBeVisible();
-  await expect(review.getByText('Estimated time · 86:48 min')).toHaveCount(3);
+  expect((await estimates.allTextContents()).slice(1)).toEqual(beforeEstimates.slice(1));
   expect(await page.evaluate(() => localStorage.getItem('tac_demo_db'))).toBe(before);
 });
 

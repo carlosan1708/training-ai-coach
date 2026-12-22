@@ -192,7 +192,11 @@ def _mock_response(inputs):
         preferences = json.loads(settings)
         count = preferences["days_per_week"]
         size, sets, rest, _ = time_example(preferences.get("target_minutes", preferences["minutes_per_session"]))
-        rep_targets = (6, 8, 10) if preferences["goal"] == "muscle_gain" else (10,)
+        def fixture_reps(day, index):
+            # All targets stay within the estimator's 30-second minimum.
+            if preferences["goal"] != "muscle_gain":
+                return 10
+            return (5 + day // 3, 8 + day % 3, 10)[index % 3]
         spanish = text.endswith("in Spanish.")
         focus_prefix = "Optional focus and notes: "
         focus_line = next((line.removeprefix(focus_prefix) for line in text.splitlines() if line.startswith(focus_prefix)), '[""]')
@@ -201,23 +205,24 @@ def _mock_response(inputs):
         primary = ["Side Lateral Raise" if area == "shoulders" else _routine_fixture_exercise(area)
                    for area in priorities]
         pool = [*(primary or [_routine_fixture_exercise(focus)]), "Bodyweight Squat", "Seated Cable Row",
-                "Pushups", "Glute Bridge", "Reverse Lunge", "Crunches", "Bird Dog",
-                "Dead Bug", "Calf Raise", "Step Up", "Side Lunge", "Wall Pushup", "Jumping Jacks"]
+                "Pushups", "Glute Bridge", "Reverse Lunge", "Calf Raise", "Dumbbell Curl",
+                "Step Up", "Side Lunge", "Wall Pushup", "Cable Crossover"]
         # Synthetic weeks must also respect consecutive-day recovery.
         movements = list(dict.fromkeys(pool))[:size]
         alternate = [name for name in [
             "Goblet Squat", "Bent Over Barbell Row", "Machine Bench Press", "Standing Calf Raises",
-            "Romanian Deadlift", "Face Pull", "Cable Crunch", "Leg Extensions", "Dumbbell Shrug",
-            "Side Bridge", "External Rotation with Cable", "Lying Leg Curls"] if name not in movements][:size]
+            "Romanian Deadlift", "Face Pull", "Triceps Pushdown", "Leg Extensions", "Dumbbell Shrug",
+            "Seated Machine Row", "External Rotation with Cable", "Lying Leg Curls"] if name not in movements][:size]
         last = ["Leg Press", "Lat Pulldown", "Dumbbell Floor Press", "Hip Thrust", "Seated Calf Raise",
                 "Seated Leg Curl", "Arnold Dumbbell Press", "Pallof Press", "Cable Rear Delt Fly", "Wrist Curl"][:size]
         def day_movements(day):
             if day == 7:
                 return last
-            return movements if day % 2 else alternate
+            group = movements if day % 2 else alternate
+            return [*group[:-1], "Cable Crunch"] if day in (1, 4) and size >= 6 else group
         return json.dumps({"name": "Plan de prueba" if spanish else "Synthetic training plan",
                            "days": [{"name": f"{'Día' if spanish else 'Day'} {day}",
-                                     "exercises": [{"name": name, "sets": sets, "reps": rep_targets[i % len(rep_targets)],
+                                     "exercises": [{"name": name, "sets": sets, "reps": fixture_reps(day, i),
                                                     "weight_kg": 0, "rest_sec": rest}
                                                    for i, name in enumerate(day_movements(day))]}
                                     for day in range(1, count + 1)]})

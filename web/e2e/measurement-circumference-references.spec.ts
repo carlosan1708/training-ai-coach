@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { enterDemo } from './helpers';
+import { enterDemo, waitForDemoWeeklyReport } from './helpers';
 
 const measurementKey = 'tac_demo_measurements_v1';
 type WorkspaceRequest = { section?: string; beforeDate?: string; sourceName?: string; method?: string; excludeEntryId?: string };
@@ -38,6 +38,7 @@ test('manual circumferences show earlier report references without filling or ch
   await page.setViewportSize({ width: 360, height: 780 });
   await page.clock.install({ time: new Date('2026-10-18T18:00:00Z') });
   await enterDemo(page);
+  await waitForDemoWeeklyReport(page);
   const recorded = await recordRequests(page);
   const historicalDb = await page.evaluate(key => {
     const db = JSON.parse(localStorage.getItem('tac_demo_db')!);

@@ -10,7 +10,8 @@ import measurement_api
 from firebase_functions import https_fn
 from lib.training_plan import SessionTimeError, session_seconds, time_example, training_measurements, training_measurement_sources, validate_generated_plan, validate_plan_preferences
 from lib.openai_client import _mock_response
-from lib.training_plan import TrainingBalanceError, time_instructions, validate_adjacent_days, weekly_priorities
+from lib.training_plan import (TrainingBalanceError, loading_example, time_instructions, validate_adjacent_days,
+                               validate_weekly_prescriptions, weekly_priorities)
 
 
 PREFERENCES = {"goal": "endurance", "days_per_week": 2, "minutes_per_session": 20}
@@ -27,6 +28,68 @@ def reading(measured, value, *, confirmed=True, method="manual", key="waist_cm",
 
 
 class TrainingPlanTests(unittest.TestCase):
+    def test_varied_time_budgets_and_six_day_first_pass_without_notes(self):
+        for minutes in (60, 75, 80, 85, 90):
+            days = []
+            for index in range(7):
+                rows = loading_example(minutes, index)
+                self.assertTrue((minutes - 5) * 60 <= session_seconds(rows) <= minutes * 60)
+                days.append({"exercises": [dict(row, name="Lift", muscle_group="legs") for row in rows]})
+            validate_weekly_prescriptions({"days": days})
+
+        prefs = {"goal": "muscle_gain", "days_per_week": 6, "minutes_per_session": 90}
+        req = SimpleNamespace(auth=SimpleNamespace(uid="synthetic"), data={
+            "plan": prefs, "focus": "Pectoral, hombros", "notes": ""})
+        db = Mock()
+        db.document.return_value.get.return_value = SimpleNamespace(
+            exists=True, to_dict=lambda: {"equipment": "gym", "response_language": "es"})
+
+        def generate(_, messages):
+            prompt = messages[0].content
+            self.assertIn('["Pectoral, hombros", ""]', prompt)
+            self.assertIn("TWO nonconsecutive days", prompt)
+            for index in range(6):
+                self.assertIn(f"Day {index + 1} ({session_seconds(loading_example(90, index))}s)", prompt)
+            return SimpleNamespace(content=_mock_response([{"content": prompt}]))
+
+        with patch.object(main.fs, "client", return_value=db), patch.object(main, "require_approved", return_value="synthetic"), \
+             patch.object(main, "set_ai_user"), patch.object(main, "make_llm"), \
+             patch.object(measurement_api, "load_measurement_entries", return_value=[]), \
+             patch.object(main, "_invoke_llm", side_effect=generate) as invoke:
+            plan = inspect.unwrap(main.generate_routine)(req)["routine"]
+            invoke.assert_called_once()
+            self.assertEqual(len(plan["days"]), 6)
+            validate_weekly_prescriptions(plan)
+
+    def test_rejects_cloned_schemes_even_when_reordered_and_rest_changed(self):
+        day = [{**EXERCISE, "muscle_group": "back", "sets": 4 if i < 3 else 3, "reps": reps}
+               for i, reps in enumerate([6, 8, 9, 10, 12, 15, 18, 20])]
+        clone = [{**exercise, "name": "Seated Row", "rest_sec": 100} for exercise in reversed(day)]
+        with self.assertRaisesRegex(TrainingBalanceError, "identical sets and reps"):
+            validate_weekly_prescriptions({"days": [{"exercises": day}, {"exercises": clone}]})
+
+    def test_direct_core_counts_names_labels_and_timed_holds_but_not_bracing(self):
+        def week(*names):
+            return {"days": [{"exercises": [{**EXERCISE, "name": name, "muscle_group": group}]}
+                             for name, group in names]}
+        legs = ("Squat", "quadriceps")
+        push = ("Press", "chest")
+        pull = ("Row", "back")
+        for name in ("Pallof Press", "Side Bridge", "Russian Twist", "Hanging Knee Raise", "Plancha lateral"):
+            with self.subTest(name=name), self.assertRaisesRegex(TrainingBalanceError, "direct core"):
+                validate_weekly_prescriptions(week(("Cable Crunch", ""), (name, "")))
+        core = ("Accessory", "abdominals")
+        plank = ("Plank", "")
+        validate_weekly_prescriptions(week(core, pull, legs, plank, pull, legs))
+        with self.assertRaisesRegex(TrainingBalanceError, "direct core"):
+            validate_weekly_prescriptions(week(core, pull, plank, push, ("Leg Raises", ""), legs))
+        with self.assertRaisesRegex(TrainingBalanceError, "direct core"):
+            validate_weekly_prescriptions(week(core, pull, legs, push, pull, legs, plank))
+        with self.assertRaisesRegex(TrainingBalanceError, "one movement"):
+            validate_weekly_prescriptions({"days": [{"exercises": [
+                {**EXERCISE, "name": "Pallof Press", "muscle_group": ""},
+                {**EXERCISE, "name": "Plank", "muscle_group": "", "duration_sec": 45, "reps": 0}]}]})
+
     def test_adjacent_variants_and_week_boundary(self):
         def week(*names):
             return {"days": [{"exercises": [{"name": name}]} for name in names]}
@@ -47,6 +110,7 @@ class TrainingPlanTests(unittest.TestCase):
         bad = {**GENERATED, "days": [day("Bench Press", "Face Pull", "Dumbbell Shrug"),
                                      day("Seated Cable Rows", "Face Pull", "Smith Machine Shrug")]}
         good = {**GENERATED, "days": [day("Bench Press", "Lateral Raise", "Cable Crunch"), bad["days"][1]]}
+        good["days"][0]["exercises"][0]["reps"] = 8
         def response(value):
             return SimpleNamespace(content=json.dumps({**value, "research": {"studies": ["fake"]}}))
         evidence = {"checked": "2026-12-22", "status": "found", "studies": [
@@ -80,11 +144,11 @@ class TrainingPlanTests(unittest.TestCase):
         db.document.return_value.get.return_value = SimpleNamespace(
             exists=True, to_dict=lambda: {"response_language": "es", "equipment": "gym"})
         push = ["Dumbbell Bench Press", "Incline Dumbbell Press", "Side Lateral Raise",
-                "Dumbbell Shoulder Press", "Cable Crossover", "Triceps Pushdown", "Cable Crunch", "Plank"]
+                "Dumbbell Shoulder Press", "Cable Crossover", "Triceps Pushdown", "Cable Crunch", "Farmer's Walk"]
         pull = ["Seated Cable Rows", "Wide-Grip Lat Pulldown", "Face Pull", "Barbell Curl",
-                "Leverage Iso Row", "Dumbbell Shrug", "Reverse Machine Flyes", "Farmer's Walk"]
+                "Leverage Iso Row", "Dumbbell Shrug", "Reverse Machine Flyes", "Suitcase Carry"]
         legs = ["Front Barbell Squat", "Romanian Deadlift", "Leg Press", "Lying Leg Curls",
-                "Barbell Hip Thrust", "Standing Calf Raises", "Leg Extensions", "Side Bridge"]
+                "Barbell Hip Thrust", "Standing Calf Raises", "Leg Extensions", "Wall Sit"]
         description = "Weekly progression and recovery. " * 24 + "Last guideline."
         coaching = "Detailed movement cue. " * 24 + "Last cue."
         for minutes in (80, 90):
@@ -97,7 +161,7 @@ class TrainingPlanTests(unittest.TestCase):
                 return SimpleNamespace(content=json.dumps({"name": "Week", "description": description, "days": [
                     {"name": f"Day {index + 1}", "exercises": [
                         {"name": name, "sets": 4, "reps": 0, "rest_sec": 90, "duration_sec": 30} if i == 7 else
-                        {"name": name, "sets": 4, "reps": 8 if i < 4 else 15,
+                        {"name": name, "sets": 4, "reps": (5 + index if i == 1 else 8) if i < 4 else 15,
                          "rest_sec": 165 if i < 4 else 120, "notes": coaching,
                          "load_basis": "per_dumbbell" if "Dumbbell" in name else "total"}
                         for i, name in enumerate(day[:size])]} for index, day in enumerate(days)]}))
@@ -263,7 +327,7 @@ class TrainingPlanTests(unittest.TestCase):
         def response(days):
             return SimpleNamespace(content=json.dumps({"name": "Hypertrophy", "days": [
                 {"name": f"Day {index + 1}", "exercises": [
-                    {**EXERCISE, "name": name, "rest_sec": 135, "reps": 8 if i < 2 else 10,
+                    {**EXERCISE, "name": name, "rest_sec": 135, "reps": (5 + index if i == 0 else 8) if i < 2 else 10,
                      "muscle_group": "biceps" if "Curl" in name and "Leg" not in name else ""}
                     for i, name in enumerate(day)
                 ]} for index, day in enumerate(days)

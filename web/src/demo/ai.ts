@@ -232,8 +232,12 @@ export function generateTrainingPlan(focus: string, preferences: TrainingPlanPre
     ] : [];
     const pool = [...priority, ...alternate.exercises, ...generateRoutine('').routine.exercises, ...generateRoutine('legs').routine.exercises,
       ...[LIB.pulldown, LIB.curl, LIB.pushdown].map(({ name, muscle }) => ({ name, muscle_group: muscle }))];
-    const unique = [...new Map(pool.map(exercise => [exercise.name, exercise])).values()];
-    const reps = preferences.goal === 'endurance' ? [12] : preferences.goal === 'muscle_gain' ? [8, 10, 12, 15] : [8];
+    const hypertrophy = preferences.goal === 'muscle_gain';
+    const unique = [...new Map(pool.map(exercise => [exercise.name, exercise])).values()]
+      .filter(exercise => !hypertrophy || exercise.name !== LIB.plank.name || index === 0 || index === 3);
+    const weeklyReps = [[8, 10, 12, 15], [6, 8, 14, 18], [8, 12, 10, 16], [10, 8, 15, 18],
+      [7, 10, 14, 16], [6, 12, 15, 20], [9, 12, 16, 18]];
+    const reps = preferences.goal === 'endurance' ? [12] : hypertrophy ? weeklyReps[index] : [8];
     let best = Infinity;
     let exercises: GeneratedRoutine['exercises'] = [];
     // Use the actual estimator even for synthetic plans, including holds and short sessions.
@@ -241,7 +245,8 @@ export function generateTrainingPlan(focus: string, preferences: TrainingPlanPre
       for (let sets = minutes < 30 ? 2 : 3; sets <= (minutes < 30 ? 2 : 4); sets++) {
         for (let rest = 45; rest <= 180; rest += 5) {
           const candidate = unique.slice(0, count).map((exercise, i) => ({
-            ...exercise, sets, rest_sec: rest, ...(exercise.name === LIB.plank.name ? { reps: 0, duration_sec: 30 } : { reps: reps[i % reps.length] }),
+            ...exercise, sets: hypertrophy && index % 2 && sets > 2 && i >= count - 2 ? sets - 1 : sets,
+            rest_sec: rest, ...(exercise.name === LIB.plank.name ? { reps: 0, duration_sec: 30 } : { reps: reps[i % reps.length] }),
           }));
           const { total, short, over } = sessionEstimate(candidate, minutes);
           if (short || over) continue;
