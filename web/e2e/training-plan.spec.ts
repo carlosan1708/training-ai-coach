@@ -6,6 +6,83 @@ import { expect, test } from '@playwright/test';
 import type { DemoDb } from '../src/demo/db';
 import { enterDemo } from './helpers';
 
+test('mobile cancellation keeps inputs editable and ignores late HTTP and draft results', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.route('https://raw.githubusercontent.com/**', route => route.abort());
+  await page.route('**/src/firebase/planDelivery.ts', route => route.fulfill({ contentType: 'application/javascript', body: `
+    export * from '/src/firebase/planDelivery.ts?cancel';
+    export function watchPlan(uid, receive) {
+      const publish = e => receive(e.detail);
+      window.addEventListener('draft-update', publish);
+      return () => window.removeEventListener('draft-update', publish);
+    }
+  ` }));
+  await page.route('**/src/firebase/callables.ts', route => route.fulfill({ contentType: 'application/javascript', body: `
+    export * from '/src/firebase/callables.ts?cancel';
+    import { generateRoutineFn as demo } from '/src/firebase/callables.ts?cancel';
+    let first, attempts = 0;
+    export async function cancelPlanFn(data) {
+      if (!data.cancel_generation || data.request_id !== first.request_id) throw Error('Wrong request');
+      if (++attempts === 1) throw Error('Offline');
+      return { data: { cancelled: true } };
+    }
+    export async function generateRoutineFn(data) {
+      if (first) {
+        if (first.request_id === data.request_id) throw Error('Reused request');
+        return demo(data);
+      }
+      first = data;
+      const publish = detail => window.dispatchEvent(new CustomEvent('draft-update', { detail }));
+      publish({ ...data, status: 'processing', expires_at: { toMillis: () => Date.now() + 600000 } });
+      await new Promise(resolve => window.addEventListener('deliver-cancelled', resolve, { once: true }));
+      const result = await demo(data);
+      publish({ ...data, status: 'ready', result: result.data });
+      sessionStorage.setItem('late', 'delivered');
+      return result;
+    }
+  ` }));
+  await enterDemo(page);
+  await page.evaluate(() => {
+    localStorage.setItem('ui_language', 'es');
+    const db = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
+    Object.assign(db.profile, { training_goal: 'general', training_days_per_week: 6 });
+    localStorage.setItem('tac_demo_db', JSON.stringify(db));
+  });
+  await page.goto('/routines?plan=new');
+  const dialog = page.getByRole('dialog');
+  const minutes = dialog.getByRole('spinbutton');
+  const focus = dialog.getByRole('textbox', { name: 'Énfasis', exact: true });
+  const notes = dialog.getByRole('textbox', { name: 'Notas', exact: true });
+  const generate = dialog.getByRole('button', { name: 'Generar', exact: true });
+  const cancel = dialog.getByRole('button', { name: 'Cancelar generación' });
+  await minutes.fill('80');
+  await focus.fill('Pecho y hombros');
+  await notes.fill('Solo mancuernas');
+  await generate.click();
+  await expect(dialog.getByRole('button', { name: 'Cerrar' })).toBeInViewport();
+  await expect(cancel).toBeInViewport();
+  await expect(minutes).toBeDisabled();
+  expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await dialog.screenshot({ path: testInfo.outputPath('cancelar.png') });
+  await cancel.click();
+  await expect(dialog.getByRole('alert')).toContainText('No pudimos confirmar');
+  await cancel.click();
+  await expect(generate).toBeEnabled();
+  await expect(minutes).toHaveValue('80');
+  await expect(focus).toHaveValue('Pecho y hombros');
+  await expect(notes).toHaveValue('Solo mancuernas');
+  await dialog.getByRole('combobox').first().click();
+  await page.getByRole('option', { name: 'Ganancia Muscular' }).click();
+  await minutes.fill('90');
+  await dialog.getByRole('radio', { name: 'Mantener 85–90 min' }).check();
+  await page.evaluate(() => window.dispatchEvent(new Event('deliver-cancelled')));
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('late'))).toBe('delivered');
+  await expect(minutes).toHaveValue('90');
+  await generate.click();
+  await expect(dialog.getByText(/90 min por sesión/).first()).toBeVisible();
+  await expect(dialog.getByText(/Tiempo estimado/)).toHaveCount(6);
+});
+
 test('a mobile user can reopen a draft after losing the HTTP response without generating or saving twice', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
   await page.route('https://raw.githubusercontent.com/**', route => route.abort());

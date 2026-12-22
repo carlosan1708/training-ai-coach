@@ -402,7 +402,7 @@ def generate_routine(req: https_fn.CallableRequest) -> dict:
     if not isinstance(data, dict) or any(not isinstance(data.get(key) or "", str) for key in ("focus", "notes")):
         raise https_fn.HttpsError(https_fn.FunctionsErrorCode.INVALID_ARGUMENT, "A valid routine request is required.")
     db = fs.client()
-    if "request_id" in data or "dismiss_draft" in data:
+    if "request_id" in data or "dismiss_draft" in data or "cancel_generation" in data:
         from lib.plan_delivery import deliver_plan
         return deliver_plan(db, uid, data, lambda: _generate_routine(db, uid, data, deadline))
     return _generate_routine(db, uid, data, deadline)
@@ -421,6 +421,7 @@ def _generate_routine(db, uid, data, deadline):
     response_language = profile.get("response_language") or "en"
 
     if "plan" in data:
+        from lib.plan_delivery import check_plan_active
         from measurement_api import load_measurement_entries
         try:
             preferences = validate_plan_preferences(data["plan"])
@@ -486,6 +487,7 @@ def _generate_routine(db, uid, data, deadline):
             return routine
 
         try:
+            check_plan_active(db, uid, data.get("request_id"))
             response = _invoke_llm(llm, messages)
             try:
                 routine = validate_draft(response)
@@ -493,6 +495,7 @@ def _generate_routine(db, uid, data, deadline):
                 print("Weekly plan revision requested:", type(feedback).__name__)
                 correction = (f"{feedback} Revise the full JSON plan including all exercise notes. Preserve each priority within a "
                               "balanced week, the time window for every day and all restrictions.")
+                check_plan_active(db, uid, data.get("request_id"))
                 response = _invoke_llm(llm, [*messages, response, HumanMessage(content=correction)])
                 routine = validate_draft(response)
         except ValueError as error:

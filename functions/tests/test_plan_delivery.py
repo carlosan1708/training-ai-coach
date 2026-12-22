@@ -9,6 +9,7 @@ from unittest.mock import patch
 from firebase_functions import https_fn
 
 import main
+import measurement_api
 from test_pin_access import Store
 
 
@@ -21,7 +22,8 @@ class PlanDeliveryTests(unittest.TestCase):
         patch.object(main, "require_approved", return_value="synthetic").start()
         patch.object(main, "set_ai_user").start()
         self.result = {"routine": {"name": "Six days", "days": [{"name": "Synthetic"}] * 6}}
-        self.generate = patch.object(main, "_generate_routine", return_value=self.result).start()
+        self.generate_patch = patch.object(main, "_generate_routine", return_value=self.result)
+        self.generate = self.generate_patch.start()
         self.path = "users/synthetic/training_plan_drafts/current"
         self.plan = {"days_per_week": 6, "minutes_per_session": 80, "goal": "muscle_gain"}
         self.data = {"request_id": "a" * 20, "plan": self.plan, "focus": "Pectoral, hombros"}
@@ -60,6 +62,58 @@ class PlanDeliveryTests(unittest.TestCase):
         self.assertEqual(self.call(), self.result)
         self.generate.assert_called_once()
 
+    def test_cancel_before_start_is_idempotent_and_preserves_an_unrelated_draft(self):
+        self.call(request_id="b" * 20)
+        saved = self.db.data[self.path].copy()
+        for _ in range(2):
+            self.assertEqual(self.call(cancel_generation=True), {"cancelled": True})
+        with self.assertRaises(https_fn.HttpsError) as aborted:
+            self.call()
+        self.assertEqual(aborted.exception.code, https_fn.FunctionsErrorCode.CANCELLED)
+        self.assertEqual(self.db.data[self.path], saved)
+        self.generate.assert_called_once()
+
+    def test_cancel_releases_slot_and_late_response_cannot_overwrite_replacement(self):
+        def delayed(*_):
+            self.call(cancel_generation=True)
+            self.assertEqual(self.db.data[self.path]["status"], "closed")
+            self.generate.side_effect = None
+            self.call(request_id="b" * 20, plan={**self.plan, "minutes_per_session": 90})
+            return self.result
+
+        self.generate.side_effect = delayed
+        with self.assertRaises(https_fn.HttpsError) as aborted:
+            self.call()
+        self.assertEqual(aborted.exception.code, https_fn.FunctionsErrorCode.CANCELLED)
+        self.assertEqual(self.db.data[self.path]["request_id"], "b" * 20)
+        self.assertEqual(self.db.data[self.path]["plan"]["minutes_per_session"], 90)
+        self.assertEqual(self.db.data[self.path]["status"], "ready")
+
+    def test_cancel_during_research_or_first_response_prevents_more_model_calls(self):
+        self.generate_patch.stop()
+        def during_search(*_):
+            self.call(cancel_generation=True)
+            return "", None
+
+        def during_generation(*_):
+            self.call(request_id="b" * 20, cancel_generation=True)
+            return SimpleNamespace(content="{}")
+
+        with patch.object(main, "make_llm"), patch.object(measurement_api, "load_measurement_entries", return_value=[]), \
+             patch.object(main, "training_research", side_effect=during_search) as search, \
+             patch.object(main, "_invoke_llm", side_effect=during_generation) as invoke:
+            with self.assertRaises(https_fn.HttpsError) as aborted:
+                self.call()
+            self.assertEqual(aborted.exception.code, https_fn.FunctionsErrorCode.CANCELLED)
+            invoke.assert_not_called()
+            search.side_effect = None
+            search.return_value = ("", None)
+            with self.assertRaises(https_fn.HttpsError) as aborted:
+                self.call(request_id="b" * 20)
+            self.assertEqual(aborted.exception.code, https_fn.FunctionsErrorCode.CANCELLED)
+            invoke.assert_called_once()
+            self.assertEqual(self.db.data[self.path]["status"], "closed")
+
     def test_failure_is_safe_and_discard_cannot_be_undone_by_late_delivery(self):
         self.generate.side_effect = RuntimeError("private error text")
         with self.assertRaises(RuntimeError):
@@ -71,7 +125,9 @@ class PlanDeliveryTests(unittest.TestCase):
             return self.result
 
         self.generate.side_effect = late
-        self.call(request_id="b" * 20)
+        with self.assertRaises(https_fn.HttpsError) as aborted:
+            self.call(request_id="b" * 20)
+        self.assertEqual(aborted.exception.code, https_fn.FunctionsErrorCode.CANCELLED)
         self.assertEqual(self.db.data[self.path]["status"], "closed")
         with self.assertRaises(https_fn.HttpsError):
             self.call(request_id="../another-user/draft")

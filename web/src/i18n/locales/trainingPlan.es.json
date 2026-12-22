@@ -9,7 +9,10 @@
     "unloggedWorkouts_other": "Quedaron {{count}} entrenamientos del plan sin registrar."
   },
   "trainingPlan": {
-    "recoverable": "Tu plan está en preparación. Puedes cerrar esta ventana y volver a «Generar con IA» para revisarlo.",
+    "recoverable": "Tu plan está en preparación. Si cierras, seguirá en curso. Cancela para corregir tus datos.",
+    "cancelGeneration": "Cancelar generación",
+    "cancelling": "Cancelando la generación…",
+    "cancelError": "No pudimos confirmar la cancelación. Revisa tu conexión y vuelve a pulsar «Cancelar generación».",
     "pendingError": "Ya hay un plan en preparación. Vuelve a abrir «Generar con IA» para verlo.",
     "deliveryError": "Se interrumpió la conexión. Vuelve a abrir «Generar con IA» para recuperar el borrador si ya está listo.",
     "previewError": "No se pudo abrir la vista previa. Cierra esta ventana y vuelve a «Generar con IA» para recuperar el borrador.",

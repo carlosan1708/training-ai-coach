@@ -3,7 +3,7 @@ import TrainingSources from './TrainingSources';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Radio, RadioGroup, Stack, TextField, Typography, useMediaQuery, type Theme } from '@mui/material';
-import { generateRoutineFn, type PlanResult } from '../../firebase/callables';
+import { cancelPlanFn, generateRoutineFn, type PlanResult } from '../../firebase/callables';
 import { dismissPlan, newPlanId, watchPlan } from '../../firebase/planDelivery';
 import { addRoutine } from '../../firebase/firestore';
 import { planGenerationError } from '../../lib/aiErrors';
@@ -57,9 +57,11 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
   const [notes, setNotes] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [busy, setBusy] = useState<'generate' | 'save' | null>(null);
+  const [busy, setBusy] = useState<'generate' | 'cancel' | 'save' | null>(null);
+  const generating = busy === 'generate' || busy === 'cancel';
   const lock = useRef(false);
-  const request = useRef<{ id: string; phase: 'sending' | 'processing' | 'received' | 'failed' } | null>(null);
+  const cancelledIds = useRef(new Set<string>());
+  const request = useRef<{ id: string; phase: 'sending' | 'processing' | 'received' | 'failed' | 'cancelling' | 'cancelFailed' } | null>(null);
   const [recoverable, setRecoverable] = useState(false);
   const [error, setError] = useState('');
   const target = selection && draft?.days[selection.day]?.exercises[selection.exercise];
@@ -73,25 +75,55 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
   // The HTTPS response and the account's draft snapshot can arrive in either order.
   // Accept the first result only, so a late response cannot reset the user's edits.
   const receive = useCallback(async (id: string, plan: TrainingPlanPreferences, data: PlanResult) => {
-    if (request.current && (request.current.id !== id || request.current.phase === 'received')) return;
+    if (request.current && (request.current.id !== id || !['sending', 'processing', 'failed'].includes(request.current.phase))) return;
     request.current = { id, phase: 'received' };
+    const delivery = request.current;
     lock.current = true;
     setBusy('generate'); setError('');
     try {
       if (data.routine.days?.length !== plan.days_per_week) throw new Error('Unexpected number of plan days');
       const prepared = await prepareDraft(uid, id, data.routine, data.measurements ?? [], data.measurement_sources ?? []);
+      if (request.current !== delivery) return;
       setDraft(prepared);
       setPreferences(plan);
       setFlexibleChoice(plan.target_minutes != null);
       setMinutes(String(plan.minutes_per_session));
     } catch {
+      if (request.current !== delivery) return;
       request.current.phase = 'failed';
       setError('trainingPlan.previewError');
     } finally {
-      lock.current = false;
-      setBusy(null);
+      if (request.current === delivery) {
+        lock.current = false;
+        setBusy(null);
+      }
     }
   }, [uid]);
+
+  const finishCancellation = useCallback((id: string) => {
+    if (request.current?.id !== id) return;
+    cancelledIds.current.add(id);
+    request.current = null;
+    lock.current = false;
+    setRecoverable(false); setBusy(null); setError('');
+  }, []);
+
+  const cancelGeneration = async () => {
+    if (!request.current || request.current.phase === 'cancelling') return;
+    const id = request.current.id;
+    request.current = { id, phase: 'cancelling' };
+    const cancellation = request.current;
+    setBusy('cancel'); setError('');
+    try {
+      const { data } = await cancelPlanFn({ request_id: id, cancel_generation: true });
+      if (!data.cancelled) throw new Error('Cancellation not confirmed');
+      finishCancellation(id);
+    } catch {
+      if (request.current !== cancellation) return;
+      request.current.phase = 'cancelFailed';
+      setBusy('generate'); setError('trainingPlan.cancelError');
+    }
+  };
 
   useEffect(() => {
     let timer: number | undefined;
@@ -103,7 +135,12 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
     };
     const stop = watchPlan(uid, delivery => {
       const id = delivery.request_id;
-      if (request.current && (request.current.id !== id || request.current.phase === 'received')) return;
+      if (cancelledIds.current.has(id) || (request.current && request.current.id !== id)) return;
+      if (delivery.status === 'closed') {
+        if (request.current?.phase !== 'received') finishCancellation(id);
+        return;
+      }
+      if (request.current && ['received', 'cancelling', 'cancelFailed'].includes(request.current.phase)) return;
       window.clearTimeout(timer);
       if (delivery.focus !== undefined && (delivery.status === 'processing' || delivery.status === 'ready')) {
         setFocus(delivery.focus);
@@ -118,13 +155,15 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
         setPreferences(delivery.plan); setMinutes(String(delivery.plan.minutes_per_session));
         setFlexibleChoice(delivery.plan.target_minutes != null);
         setRecoverable(true); setBusy('generate'); setError('');
-        timer = window.setTimeout(() => fail('trainingPlan.deliveryError'), Math.min(remaining, 600_000) + 15_000);
+        timer = window.setTimeout(() => {
+          if (request.current?.id === id) fail('trainingPlan.deliveryError');
+        }, Math.min(remaining, 600_000) + 15_000);
       } else if (delivery.status === 'failed') {
         fail(planGenerationError({ details: { reason: delivery.reason } }));
-      } else fail('trainingPlan.deliveryError');
+      }
     }, () => fail('trainingPlan.deliveryError'));
     return () => { stop(); window.clearTimeout(timer); };
-  }, [uid, receive]);
+  }, [uid, receive, finishCancellation]);
 
   const generate = async () => {
     if (lock.current || !validMinutes) return;
@@ -136,9 +175,9 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
     setRecoverable(false); setBusy('generate'); setError('');
     try {
       const { data } = await generateRoutineFn({ focus, notes, plan, request_id: id });
-      await receive(id, plan, data);
+      if (request.current?.id === id) await receive(id, plan, data);
     } catch (failure) {
-      if (request.current.id !== id || request.current.phase !== 'sending') return;
+      if (request.current?.id !== id || request.current.phase !== 'sending') return;
       request.current.phase = 'failed';
       setError(planGenerationError(failure)); setBusy(null);
       lock.current = false;
@@ -268,21 +307,31 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
             placeholder={t('routines.notesPlaceholder')} onChange={event => setNotes(event.target.value)} />
         </>}
       </Stack></DialogContent>
-      {(busy === 'generate' || error) && <Alert severity={error ? 'error' : 'info'} role={error ? 'alert' : 'status'}
-        sx={{ mx: 2, flexShrink: 0 }}>{t(error || (recoverable ? 'trainingPlan.recoverable' : 'trainingPlan.generating'))}</Alert>}
-      <DialogActions sx={{ flexWrap: 'wrap' }}>
-        <Button onClick={() => { if (draft) dismissPlan(uid, draft.id); onClose(); }}
-          disabled={!!busy && !(recoverable && busy === 'generate')}>
-          {t(draft ? 'trainingPlan.discard' : recoverable && busy ? 'common.close' : 'common.cancel')}
-        </Button>
-        {draft && <Button disabled={!!busy} onClick={() => {
-          dismissPlan(uid, draft.id); setDraft(null); setError(''); setRecoverable(false);
-        }}>{t('onboarding.back')}</Button>}
-        <Button variant="contained" onClick={draft ? save : generate} startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
-          disabled={!!busy || (draft ? !draft.name.trim() || draft.days.some(day => !day.exercises.length) : !validMinutes)}>
-          {t(draft ? busy ? 'redesign.profile.saving' : 'trainingPlan.approve' : busy ? 'routines.generating' : 'routines.generate')}
-        </Button>
-      </DialogActions>
+      {(generating || error) && <Alert severity={error ? 'error' : 'info'} role={error ? 'alert' : 'status'}
+        icon={generating && !error ? <CircularProgress size={18} color="inherit" /> : undefined}
+        sx={{ mx: 2, flexShrink: 0 }}>{t(error || (busy === 'cancel' ? 'trainingPlan.cancelling' :
+          recoverable ? 'trainingPlan.recoverable' : 'trainingPlan.generating'))}</Alert>}
+      {generating ? (
+        <DialogActions disableSpacing sx={{ flexWrap: 'wrap', gap: 1, px: 1.5, '& button': { px: 1.25, minHeight: 44 } }}>
+          {(recoverable || error) && <Button onClick={onClose} disabled={busy === 'cancel'}>{t('common.close')}</Button>}
+          <Button variant="outlined" color="error" disabled={busy === 'cancel'} onClick={cancelGeneration}>
+            {t('trainingPlan.cancelGeneration')}
+          </Button>
+        </DialogActions>
+      ) : (
+        <DialogActions sx={{ flexWrap: 'wrap' }}>
+          <Button onClick={() => { if (draft) dismissPlan(uid, draft.id); onClose(); }} disabled={!!busy}>
+            {t(draft ? 'trainingPlan.discard' : 'common.cancel')}
+          </Button>
+          {draft && <Button disabled={!!busy} onClick={() => {
+            dismissPlan(uid, draft.id); setDraft(null); setError(''); setRecoverable(false);
+          }}>{t('onboarding.back')}</Button>}
+          <Button variant="contained" onClick={draft ? save : generate} startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
+            disabled={!!busy || (draft ? !draft.name.trim() || draft.days.some(day => !day.exercises.length) : !validMinutes)}>
+            {t(draft ? busy ? 'redesign.profile.saving' : 'trainingPlan.approve' : 'routines.generate')}
+          </Button>
+        </DialogActions>
+      )}
     </Dialog>
     {selection?.mode === 'edit' && target && <ExerciseConfigDialog open initial={target} editableName={!target.library_id}
       onClose={() => setSelection(null)} onSave={applyExercise} />}

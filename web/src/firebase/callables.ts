@@ -15,14 +15,13 @@ import type { ChatMemoryStatus } from '../types/coachMemory';
 
 type Result<T> = Promise<{ data: T }>;
 
-const call = <In, Out>(name: string, demo: (data: In) => Out | Promise<Out>) =>
+const call = <In, Out>(name: string, demo: (data: In) => Out | Promise<Out>, timeout?: number) =>
   async (data: In): Result<Out> => {
     if (isDemoMode()) {
       await demoDelay();
       return { data: await demo(data) };
     }
-    // Let the 10-minute generation callable finish and return its response on mobile.
-    const fn = httpsCallable<In, Out>(functions, name, name === 'generate_routine' ? { timeout: 630_000 } : undefined);
+    const fn = httpsCallable<In, Out>(functions, name, timeout ? { timeout } : undefined);
     return fn(data);
   };
 
@@ -47,9 +46,13 @@ export const extractMealPlanContentFn = call<
 >('extract_meal_plan_content', () => demoAi.extractMealPlanContent());
 
 export type PlanResult = { routine: GeneratedRoutine; measurements?: TrainingPlanMeasurement[]; measurement_sources?: TrainingPlanMeasurementSource[] };
+// Allow a full 10-minute generation plus delivery time. Cancellation has its own shorter timeout.
 export const generateRoutineFn = call<
   { focus: string; notes?: string; plan?: TrainingPlanPreferences; request_id?: string }, PlanResult
->('generate_routine', ({ focus, plan }) => plan ? demoAi.generateTrainingPlan(focus, plan) : demoAi.generateRoutine(focus));
+>('generate_routine', ({ focus, plan }) => plan ? demoAi.generateTrainingPlan(focus, plan) : demoAi.generateRoutine(focus), 630_000);
+
+export const cancelPlanFn = call<{ request_id: string; cancel_generation: true }, { cancelled: boolean }>(
+  'generate_routine', () => ({ cancelled: true }), 20_000);
 
 export const dismissPlanFn = call<{ request_id: string; dismiss_draft: true }, { dismissed: boolean }>(
   'generate_routine', () => ({ dismissed: true }));

@@ -16,15 +16,46 @@ def _request_id(value):
     return value
 
 
+def _cancelled():
+    return https_fn.HttpsError(https_fn.FunctionsErrorCode.CANCELLED, "Plan generation cancelled.")
+
+
+def check_plan_active(db, uid, request_id):
+    """Do not start more model work after cancellation or supersession."""
+    if request_id is None:
+        return
+    current = db.document(f"users/{uid}/training_plan_drafts/current").get().to_dict() or {}
+    if current.get("request_id") != request_id or current.get("status") != "processing":
+        raise _cancelled()
+
+
 def deliver_plan(db, uid, data, generate):
     request_id = _request_id(data.get("request_id"))
     ref = db.document(f"users/{uid}/training_plan_drafts/current")
+    cancellations = db.document(f"users/{uid}/training_plan_drafts/cancellations")
+
+    @fs.transactional
+    def cancel(tx):
+        # A fast tap can reach the server before the original request. Retain
+        # only bounded opaque IDs, never discard a different request's draft.
+        current = ref.get(transaction=tx).to_dict() or {}
+        ids = (cancellations.get(transaction=tx).to_dict() or {}).get("ids", [])
+        if request_id not in ids:
+            tx.set(cancellations, {"ids": [*ids[-15:], request_id]})
+        if current.get("request_id") == request_id:
+            tx.set(ref, {"request_id": request_id, "status": "closed"})
+
+    if data.get("cancel_generation") is True:
+        cancel(db.transaction())
+        return {"cancelled": True}
 
     @fs.transactional
     def finish(tx, status, **fields):
         current = ref.get(transaction=tx).to_dict() or {}
         if current.get("request_id") == request_id and current.get("status") != "closed":
             tx.set(ref, {"request_id": request_id, "status": status, **fields})
+            return True
+        return False
 
     if data.get("dismiss_draft") is True:
         finish(db.transaction(), "closed")
@@ -41,6 +72,8 @@ def deliver_plan(db, uid, data, generate):
     @fs.transactional
     def begin(tx):
         current = ref.get(transaction=tx).to_dict() or {}
+        if request_id in (cancellations.get(transaction=tx).to_dict() or {}).get("ids", []):
+            raise _cancelled()
         if current.get("request_id") == request_id:
             if current.get("status") == "ready":
                 return current["result"]
@@ -66,7 +99,8 @@ def deliver_plan(db, uid, data, generate):
             print("Could not update plan failure status.")
         raise
     try:
-        finish(db.transaction(), "ready", plan=plan, focus=focus, result=result)
+        if not finish(db.transaction(), "ready", plan=plan, focus=focus, result=result):
+            raise _cancelled()
     except (GoogleAPIError, ValueError):
         # Preserve direct delivery if the recovery channel is unavailable.
         print("Could not persist the generated plan for recovery.")
