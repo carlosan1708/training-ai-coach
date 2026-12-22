@@ -483,8 +483,12 @@ export default function RoutineDetailPage() {
         {routine.archived && <Alert severity="info">{t('routines.archivedHint')}</Alert>}
         {!progressView && routine.training_plan && <Stack direction="row" gap={1} flexWrap="wrap">
           <Chip label={t(`onboarding.exercise.goalOptions.${routine.training_plan.goal}`)} />
-          <Chip label={t('trainingPlan.rhythm', { days: routine.training_plan.days_per_week, minutes: routine.training_plan.target_minutes ?? routine.training_plan.minutes_per_session })} />
-          {routine.training_plan.target_minutes && <Chip label={t('trainingPlan.limit', { minutes: routine.training_plan.minutes_per_session })} />}
+          <Chip label={t(routine.training_plan.goal === 'muscle_gain' && routine.training_plan.days_per_week >= 3
+            ? 'trainingPlan.availability' : 'trainingPlan.rhythm',
+          { days: routine.training_plan.days_per_week, minutes: routine.training_plan.minutes_per_session })} />
+          {routine.training_plan.goal === 'muscle_gain' && !!routine.days?.length && <Chip label={t('trainingPlan.weeklySets', {
+            count: routine.days.flatMap(day => day.exercises).reduce((total, exercise) => total + exercise.sets, 0),
+          })} />}
         </Stack>}
         {!progressView && <TrainingSources research={routine.research} />}
         {!progressView && routine.description && <Box component="details">
@@ -534,7 +538,8 @@ export default function RoutineDetailPage() {
         </Typography>
         {exercises.length === 0 && <Alert severity="info">{t('routines.emptyDay')}</Alert>}
 
-        <SessionEstimate exercises={exercises} minutes={routine.training_plan?.minutes_per_session} target={routine.training_plan?.target_minutes} />
+        <SessionEstimate exercises={exercises} minutes={routine.training_plan?.minutes_per_session} target={routine.training_plan?.target_minutes}
+          volumeFirst={routine.training_plan?.goal === 'muscle_gain' && routine.training_plan.days_per_week >= 3} />
         {exercises.map((exercise, index) => <RoutineExerciseCard
           key={exercise.id ?? `${exercise.name}-${index}`}
           exercise={exercise}

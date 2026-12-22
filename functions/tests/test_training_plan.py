@@ -10,7 +10,7 @@ import measurement_api
 from firebase_functions import https_fn
 from lib.training_plan import SessionTimeError, session_seconds, time_example, training_measurements, training_measurement_sources, validate_generated_plan, validate_plan_preferences
 from lib.openai_client import _mock_response
-from lib.training_plan import (TrainingBalanceError, loading_example, time_instructions, validate_adjacent_days,
+from lib.training_plan import (TrainingBalanceError, time_instructions, validate_adjacent_days,
                                validate_weekly_prescriptions, weekly_priorities)
 
 
@@ -28,38 +28,103 @@ def reading(measured, value, *, confirmed=True, method="manual", key="waist_cm",
 
 
 class TrainingPlanTests(unittest.TestCase):
-    def test_varied_time_budgets_and_six_day_first_pass_without_notes(self):
-        for minutes in (60, 75, 80, 85, 90):
-            days = []
-            for index in range(7):
-                rows = loading_example(minutes, index)
-                self.assertTrue((minutes - 5) * 60 <= session_seconds(rows) <= minutes * 60)
-                days.append({"exercises": [dict(row, name="Lift", muscle_group="legs") for row in rows]})
-            validate_weekly_prescriptions({"days": days})
-
-        prefs = {"goal": "muscle_gain", "days_per_week": 6, "minutes_per_session": 90}
-        req = SimpleNamespace(auth=SimpleNamespace(uid="synthetic"), data={
-            "plan": prefs, "focus": "Pectoral, hombros", "notes": ""})
+    def test_bodybuilding_splits_without_notes_or_external_search(self):
         db = Mock()
         db.document.return_value.get.return_value = SimpleNamespace(
             exists=True, to_dict=lambda: {"equipment": "gym", "response_language": "es"})
+        for count, split in [(3, "full-body days"), (5, "Upper, lower, rest"), (6, "Push A, pull A")]:
+            prefs = {"goal": "muscle_gain", "days_per_week": count, "minutes_per_session": 90}
+            req = SimpleNamespace(auth=SimpleNamespace(uid="synthetic"), data={
+                "plan": prefs, "focus": "Pectoral, hombros", "notes": ""})
+
+            def generate(_, messages):
+                prompt = messages[0].content
+                self.assertIn('["Pectoral, hombros", ""]', prompt)
+                self.assertIn("TWO nonconsecutive days", prompt)
+                self.assertIn(split, prompt)
+                self.assertIn("10-12 chest" if count == 3 else "12-16 chest", prompt)
+                self.assertIn("ONE horizontal row", prompt)
+                self.assertNotIn("Europe PMC", prompt)
+                return SimpleNamespace(content=_mock_response([{"content": prompt}]))
+
+            with self.subTest(days=count), patch.object(main.fs, "client", return_value=db), \
+                 patch.object(main, "require_approved", return_value="synthetic"), patch.object(main, "set_ai_user"), \
+                 patch.object(main, "make_llm"), patch.object(measurement_api, "load_measurement_entries", return_value=[]), \
+                 patch("socket.getaddrinfo", side_effect=AssertionError("Unexpected external lookup")), \
+                 patch.object(main, "_invoke_llm", side_effect=generate) as invoke:
+                plan = inspect.unwrap(main.generate_routine)(req)["routine"]
+                invoke.assert_called_once()
+                self.assertEqual(len(plan["days"]), count)
+                self.assertNotIn("research", plan)
+                validate_weekly_prescriptions(plan)
+                for day in plan["days"]:
+                    self.assertLessEqual(sum(ex["sets"] for ex in day["exercises"]), 20)
+                    self.assertLess(session_seconds(day["exercises"]), 60 * 60)
+
+    def test_current_bodybuilding_request_uses_personal_context_without_inheriting_an_old_focus(self):
+        db = Mock()
+        profile = {"equipment": "gym", "training_goal": "general", "training_days_per_week": 6,
+                   "session_length_min": 80, "goal_weight_kg": 85, "response_language": "es"}
+        db.document.return_value.get.return_value = SimpleNamespace(exists=True, to_dict=lambda: profile)
+        facts = [{"category": "training_goal", "text": "Practico fisicoculturismo.", "source_message_id": "private-id"},
+                 {"category": "schedule", "text": "Entreno seis días normalmente."},
+                 {"category": "experience", "text": "Tengo dos años de experiencia."},
+                 {"category": "movement_constraint", "text": "Evito saltos."},
+                 {"category": "dietary_preference", "text": "Prefiero arroz."},
+                 {"category": "personal_context", "text": "Mi perro se llama Rex."}]
+        prefs = {"goal": "muscle_gain", "days_per_week": 3, "minutes_per_session": 60}
+        notes = "Prefiero alternar torso y pierna esta semana."
+        req = SimpleNamespace(auth=SimpleNamespace(uid="synthetic"), data={
+            "plan": prefs, "focus": "Piernas", "notes": notes})
+        entries = [reading("2026-12-01", 79.2, key="weight_kg", unit="kg")]
 
         def generate(_, messages):
-            prompt = messages[0].content
-            self.assertIn('["Pectoral, hombros", ""]', prompt)
-            self.assertIn("TWO nonconsecutive days", prompt)
-            for index in range(6):
-                self.assertIn(f"Day {index + 1} ({session_seconds(loading_example(90, index))}s)", prompt)
-            return SimpleNamespace(content=_mock_response([{"content": prompt}]))
+            return SimpleNamespace(content=_mock_response([{"content": messages[0].content}]))
 
         with patch.object(main.fs, "client", return_value=db), patch.object(main, "require_approved", return_value="synthetic"), \
              patch.object(main, "set_ai_user"), patch.object(main, "make_llm"), \
-             patch.object(measurement_api, "load_measurement_entries", return_value=[]), \
+             patch.object(main, "local_today", return_value=date(2026, 12, 3)), \
+             patch("lib.chat_memory.read_memory", return_value={"facts": facts}) as read, \
+             patch.object(measurement_api, "load_measurement_entries", return_value=entries), \
              patch.object(main, "_invoke_llm", side_effect=generate) as invoke:
-            plan = inspect.unwrap(main.generate_routine)(req)["routine"]
-            invoke.assert_called_once()
-            self.assertEqual(len(plan["days"]), 6)
-            validate_weekly_prescriptions(plan)
+            result = inspect.unwrap(main.generate_routine)(req)
+        read.assert_called_once_with(db, "synthetic")
+        invoke.assert_called_once()
+        prompt = invoke.call_args.args[1][0].content
+        for text in [notes, "Piernas", "gym", "Goal weight kg: 85", '"value": 79.2', json.dumps(prefs),
+                     "over older preferences", *(fact["text"] for fact in facts[:4])]:
+            self.assertIn(text, prompt)
+        for text in ("private-id", "arroz", "Rex", "10-12 chest", "12-16 chest"):
+            self.assertNotIn(text, prompt)
+        self.assertEqual(len(result["routine"]["days"]), 3)
+        self.assertNotIn("fisicoculturismo", json.dumps(result))
+
+    def test_unavailable_memory_leaves_plan_inputs_intact(self):
+        from lib.training_plan import training_preferences
+        db = Mock()
+        with patch("lib.chat_memory.read_memory", side_effect=RuntimeError("offline")):
+            self.assertEqual(training_preferences(db, "synthetic"), [])
+        self.assertEqual(db.mock_calls, [])
+
+    def test_bodybuilding_rejects_redundant_rows_and_aggregates_volume_across_variants(self):
+        def day(*names):
+            return {"exercises": [{**EXERCISE, "name": name, "muscle_group": "", "sets": 4, "reps": 7 + i}
+                                  for i, name in enumerate(names)]}
+
+        movements = [day("Bent Over Barbell Row", "Neutral Grip Lat Pulldown", "One-Arm Dumbbell Row"),
+                     day("Squat"), day("Pullups", "Lying T-Bar Row", "Meadows Row", "Straight-Arm Pulldown")]
+        with self.assertRaises(TrainingBalanceError) as error:
+            validate_weekly_prescriptions({"days": movements})
+        self.assertIn("one horizontal row", str(error.exception))
+        self.assertIn("28 weekly back sets", str(error.exception))
+        with self.assertRaisesRegex(TrainingBalanceError, "20 weekly quadriceps"):
+            validate_weekly_prescriptions({"days": [day("Squat", "Leg Extensions"), day("Press"),
+                day("Dumbbell Lunge", "Leg Press", "Front Squat")]})
+        with self.assertRaisesRegex(TrainingBalanceError, "maximum 20"):
+            validate_weekly_prescriptions({"days": [day(*("Lift " + str(i) for i in range(6)))] + [day("Press")] * 5})
+        with self.assertRaisesRegex(TrainingBalanceError, "20 weekly chest"):
+            validate_weekly_prescriptions({"days": [day("Incline Dumbbell Press", "Bench Press"),
+                day("Cable Crossover"), day("Chest Fly", "Machine Chest Press")]})
 
     def test_rejects_cloned_schemes_even_when_reordered_and_rest_changed(self):
         day = [{**EXERCISE, "muscle_group": "back", "sets": 4 if i < 3 else 3, "reps": reps}
@@ -107,7 +172,7 @@ class TrainingPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(TrainingBalanceError, "days 7 and 1"):
             validate_adjacent_days(week("Face Pull", "Squat", "Row", "Bench Press", "Leg Curl", "Plank", "Face Pull"))
 
-    def test_corrects_both_adjacent_duplicates_with_one_search_and_one_revision(self):
+    def test_corrects_adjacent_duplicates_without_search_or_fabricated_references(self):
         def day(*names):
             return {**DAY, "exercises": [{**EXERCISE, "name": name} for name in names]}
         bad = {**GENERATED, "days": [day("Bench Press", "Face Pull", "Dumbbell Shrug"),
@@ -116,21 +181,17 @@ class TrainingPlanTests(unittest.TestCase):
         good["days"][0]["exercises"][0]["reps"] = 8
         def response(value):
             return SimpleNamespace(content=json.dumps({**value, "research": {"studies": ["fake"]}}))
-        evidence = {"checked": "2026-12-22", "status": "found", "studies": [
-            {"title": "Review", "pmid": "1234", "published": "2026-02-01"}]}
         db = Mock()
         db.document.return_value.get.return_value.exists = False
         req = SimpleNamespace(auth=SimpleNamespace(uid="synthetic"), data={
             "plan": {**PREFERENCES, "goal": "muscle_gain"}, "notes": "private notes"})
         with patch.object(main.fs, "client", return_value=db), patch.object(main, "require_approved", return_value="synthetic"), \
              patch.object(main, "set_ai_user"), patch.object(main, "make_llm"), \
-             patch.object(main, "training_research", return_value=("Abstract for programming", evidence)) as search, \
+             patch("socket.getaddrinfo", side_effect=AssertionError("Unexpected network access")), \
              patch.object(measurement_api, "load_measurement_entries", return_value=[]), \
              patch.object(main, "_invoke_llm", side_effect=[response(bad), response(good), response(bad), response(bad)]) as invoke:
             result = inspect.unwrap(main.generate_routine)(req)
-            search.assert_called_once_with("muscle_gain", main.local_today())
-            self.assertEqual(result["routine"]["research"], evidence)
-            self.assertIn("Abstract for programming", invoke.call_args.args[1][0].content)
+            self.assertNotIn("research", result["routine"])
             self.assertIn("days 1 and 2: Face Pull, Smith Machine Shrug", invoke.call_args.args[1][-1].content)
             validate_adjacent_days(result["routine"])
             with self.assertRaises(https_fn.HttpsError) as rejected:
@@ -147,11 +208,11 @@ class TrainingPlanTests(unittest.TestCase):
         db.document.return_value.get.return_value = SimpleNamespace(
             exists=True, to_dict=lambda: {"response_language": "es", "equipment": "gym"})
         push = ["Dumbbell Bench Press", "Incline Dumbbell Press", "Side Lateral Raise",
-                "Dumbbell Shoulder Press", "Cable Crossover", "Triceps Pushdown", "Cable Crunch", "Farmer's Walk"]
+                "Dumbbell Shoulder Press", "External Rotation", "Triceps Pushdown", "Cable Crunch", "Farmer's Walk"]
         pull = ["Seated Cable Rows", "Wide-Grip Lat Pulldown", "Face Pull", "Barbell Curl",
-                "Leverage Iso Row", "Dumbbell Shrug", "Reverse Machine Flyes", "Suitcase Carry"]
+                "Hammer Curls", "Dumbbell Shrug", "Reverse Machine Flyes", "Suitcase Carry"]
         legs = ["Front Barbell Squat", "Romanian Deadlift", "Leg Press", "Lying Leg Curls",
-                "Barbell Hip Thrust", "Standing Calf Raises", "Leg Extensions", "Wall Sit"]
+                "Barbell Hip Thrust", "Standing Calf Raises", "Thigh Adductor", "Wall Sit"]
         description = "Weekly progression and recovery. " * 24 + "Last guideline."
         coaching = "Detailed movement cue. " * 24 + "Last cue."
         for minutes in (80, 90):
@@ -163,8 +224,8 @@ class TrainingPlanTests(unittest.TestCase):
                 size = 7 if minutes == 80 else 8
                 return SimpleNamespace(content=json.dumps({"name": "Week", "description": description, "days": [
                     {"name": f"Day {index + 1}", "exercises": [
-                        {"name": name, "sets": 4, "reps": 0, "rest_sec": 90, "duration_sec": 30} if i == 7 else
-                        {"name": name, "sets": 4, "reps": (5 + index if i == 1 else 8) if i < 4 else 15,
+                        {"name": name, "sets": 2, "reps": 0, "rest_sec": 90, "duration_sec": 30} if i == 7 else
+                        {"name": name, "sets": 4 if i == 0 else 3 if i < 3 else 2, "reps": (5 + index if i == 1 else 8) if i < 4 else 15,
                          "rest_sec": 165 if i < 4 else 120, "notes": coaching,
                          "load_basis": "per_dumbbell" if "Dumbbell" in name else "total"}
                         for i, name in enumerate(day[:size])]} for index, day in enumerate(days)]}))
@@ -189,7 +250,7 @@ class TrainingPlanTests(unittest.TestCase):
                     self.assertEqual(routine["exercises"][0]["load_basis"], "per_dumbbell")
                     for day in routine["days"]:
                         seconds = session_seconds(day["exercises"])
-                        self.assertTrue((minutes - 5) * 60 <= seconds <= minutes * 60)
+                        self.assertTrue(30 * 60 <= seconds < (minutes - 5) * 60)
                         self.assertEqual(day["exercises"][0]["sets"], 4)
                         self.assertEqual(day["exercises"][0]["reps"], 8)
                         if minutes == 90:
@@ -385,7 +446,9 @@ class TrainingPlanTests(unittest.TestCase):
             self.assertIn(text, prompt)
         fixture = validate_generated_plan(json.loads(_mock_response([{"content": prompt}])), PREFERENCES)
         self.assertEqual(fixture["days"][0]["name"], "Día 1")
-        self.assertEqual([call[0] for call in db.mock_calls], ["document", "document().get"])
+        self.assertEqual([call.args[0] for call in db.document.call_args_list],
+                         ["users/synthetic/profile/data", "users/synthetic/chat_memory/state"])
+        self.assertNotIn("Bodybuilding for muscle growth", prompt)
 
     def test_routine_and_weekly_plan_require_work_for_an_explicit_region(self):
         profile = SimpleNamespace(exists=True, to_dict=lambda: {"response_language": "es"})

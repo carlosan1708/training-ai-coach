@@ -89,25 +89,24 @@ class PlanDeliveryTests(unittest.TestCase):
         self.assertEqual(self.db.data[self.path]["plan"]["minutes_per_session"], 90)
         self.assertEqual(self.db.data[self.path]["status"], "ready")
 
-    def test_cancel_during_research_or_first_response_prevents_more_model_calls(self):
+    def test_cancel_during_preparation_or_first_response_prevents_more_model_calls(self):
         self.generate_patch.stop()
-        def during_search(*_):
+        def during_preparation(*_):
             self.call(cancel_generation=True)
-            return "", None
+            return []
 
         def during_generation(*_):
             self.call(request_id="b" * 20, cancel_generation=True)
             return SimpleNamespace(content="{}")
 
-        with patch.object(main, "make_llm"), patch.object(measurement_api, "load_measurement_entries", return_value=[]), \
-             patch.object(main, "training_research", side_effect=during_search) as search, \
+        with patch.object(main, "make_llm"), patch.object(measurement_api, "load_measurement_entries", side_effect=during_preparation) as entries, \
              patch.object(main, "_invoke_llm", side_effect=during_generation) as invoke:
             with self.assertRaises(https_fn.HttpsError) as aborted:
                 self.call()
             self.assertEqual(aborted.exception.code, https_fn.FunctionsErrorCode.CANCELLED)
             invoke.assert_not_called()
-            search.side_effect = None
-            search.return_value = ("", None)
+            entries.side_effect = None
+            entries.return_value = []
             with self.assertRaises(https_fn.HttpsError) as aborted:
                 self.call(request_id="b" * 20)
             self.assertEqual(aborted.exception.code, https_fn.FunctionsErrorCode.CANCELLED)

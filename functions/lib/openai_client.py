@@ -191,7 +191,9 @@ def _mock_response(inputs):
         from lib.training_plan import time_example, weekly_priorities
         preferences = json.loads(settings)
         count = preferences["days_per_week"]
-        size, sets, rest, _ = time_example(preferences.get("target_minutes", preferences["minutes_per_session"]))
+        minutes = preferences.get("target_minutes", preferences["minutes_per_session"])
+        bodybuilding = preferences["goal"] == "muscle_gain" and count >= 3
+        size, sets, rest, _ = time_example(min(minutes, 40) if bodybuilding else minutes)
         def fixture_reps(day, index):
             # All targets stay within the estimator's 30-second minimum.
             if preferences["goal"] != "muscle_gain":
@@ -216,6 +218,15 @@ def _mock_response(inputs):
         last = ["Leg Press", "Lat Pulldown", "Dumbbell Floor Press", "Hip Thrust", "Thigh Abductor",
                 "Seated Leg Curl", "Arnold Dumbbell Press", "Hammer Curls", "Cable Rear Delt Fly", "Wrist Curl"][:size]
         def day_movements(day):
+            if bodybuilding and count in (3, 5, 6) and priorities == ("chest", "shoulders"):
+                push = [*primary, "Incline Dumbbell Press", "Dumbbell Shoulder Press", "Triceps Pushdown", "Cable Crunch"]
+                pull = ["Seated Cable Row", "Lat Pulldown", "Face Pull", "Barbell Curl", "Dumbbell Shrug", "Reverse Fly"]
+                legs = ["Goblet Squat", "Romanian Deadlift", "Leg Press", "Leg Curl", "Calf Raise", "Hip Thrust"]
+                upper = [*primary, *pull[:2], "Incline Dumbbell Press", "Barbell Curl"]
+                full = [*primary, pull[0], legs[0], legs[3], "Cable Crunch"]
+                other = [legs[1], pull[1], push[2], legs[2], pull[3], legs[4]]
+                split = {3: [full, other, full], 5: [upper, legs, push, pull, legs], 6: [push, pull, legs] * 2}
+                return split[count][day - 1][:size]
             if day == 7:
                 return last
             group = movements if day % 2 else alternate

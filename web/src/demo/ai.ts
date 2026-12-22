@@ -218,12 +218,55 @@ export const generateRoutine = (focus: string): { routine: GeneratedRoutine } =>
   };
 };
 
+function demoBodybuildingDays(focus: string, days: number, minutes: number) {
+  const { bench, row, ohp, pulldown, curl, pushdown, squat, rdl, legpress, legcurl, calf, plank } = LIB;
+  const incline = { name: 'Incline Dumbbell Bench Press', muscle: 'upper chest' };
+  const lateral = { name: 'Side Lateral Raise', muscle: 'shoulders' };
+  const rear = { name: 'Face Pull', muscle: 'rear delts' };
+  const glutes = { name: 'Barbell Hip Thrust', muscle: 'glutes' };
+  const presses = targetsUpperChest(focus) ? [incline, lateral, bench] : [bench, lateral, incline];
+  const push = [...presses, ohp, pushdown, plank];
+  const pull = [row, pulldown, rear, curl, { name: 'Dumbbell Shrug', muscle: 'traps' }];
+  const lower = [squat, rdl, legpress, legcurl, calf];
+  if (days === 4) lower.push(plank);
+  const legs = [legpress, glutes, legcurl, squat, calf];
+  const upper = [...presses, row, pulldown, curl];
+  const full = [
+    [presses[0], lateral, row, squat, legcurl, pushdown, plank],
+    [rdl, pulldown, presses[2], legpress, ohp, curl, calf],
+    [presses[0], lateral, row, squat, legcurl, rear, plank],
+  ];
+  const split = days === 3 ? full : days === 5 ? [upper, lower, push, pull, legs]
+    : days === 6 ? [push, pull, lower, push, pull, legs]
+    : !focus || /leg|lower|squat|pierna/i.test(focus) ? [lower, upper, legs, upper] : [upper, lower, upper, legs];
+  return split.map((movements, index) => {
+    const exercises: GeneratedRoutine['exercises'] = [];
+    for (const item of movements) {
+      const compound = [bench, incline, row, ohp, pulldown, squat, rdl, legpress, glutes].includes(item);
+      const sets = minutes < 30 || (days === 3 && exercises.length >= 5) ? 2
+        : item === lateral || item === presses[0] || item === row || item === pulldown ? 4 : 3;
+      const exercise: GeneratedRoutine['exercises'][number] = {
+        name: item.name, muscle_group: item.muscle, sets,
+        reps: compound ? 6 + (index + exercises.length) % 5 : 12 + index,
+        rest_sec: minutes < 30 ? 75 : compound ? 150 : 90,
+        ...(item === plank ? { duration_sec: 30, reps: 0 } : {}),
+        load_basis: item === plank ? undefined : item === lateral || item === incline ? 'per_dumbbell'
+          : [legcurl, calf, pulldown, pushdown, rear].includes(item) ? 'machine_display' : 'total',
+      };
+      if (!sessionEstimate([...exercises, exercise], minutes).over) exercises.push(exercise);
+    }
+    return { name: i18n.t('routines.defaultDayName', { number: index + 1 }), exercises };
+  });
+}
+
 export function generateTrainingPlan(focus: string, preferences: TrainingPlanPreferences) {
   const { routine } = generateRoutine(focus);
   const minutes = preferences.target_minutes ?? preferences.minutes_per_session;
   const chestAndShoulders = /\b(?:chest|pectoral(?:es)?|pecho)\b/i.test(focus)
     && /\b(?:shoulders?|hombros?|deltoides)\b/i.test(focus);
-  const days = Array.from({ length: preferences.days_per_week }, (_, index) => {
+  const bodybuilding = preferences.goal === 'muscle_gain' && preferences.days_per_week >= 3 && preferences.days_per_week <= 6;
+  const days = bodybuilding ? demoBodybuildingDays(focus, preferences.days_per_week, minutes)
+    : Array.from({ length: preferences.days_per_week }, (_, index) => {
     const alternate = index % 2 === 1 ? generateRoutine(/leg|pierna/i.test(focus) ? '' : 'legs').routine : routine;
     const priority = chestAndShoulders && index % 3 === 0 ? [
       { name: targetsUpperChest(focus) ? 'Incline Dumbbell Bench Press' : LIB.bench.name, muscle_group: 'chest',

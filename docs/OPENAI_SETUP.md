@@ -18,6 +18,12 @@ Each manually submitted chat permits at most two provider attempts, classifier p
 
 Use the guarded manual commands in [QA.md](QA.md). Deployment, page navigation and ordinary regression never open a live-AI window. No scheduled job is required to expire it.
 
+## Weekly routine generation
+
+The weekly generator uses the selected goal, availability, emphasis and notes, the profile and confirmed measurement context. It reads only the caller's saved training goal, schedule, equipment, experience and movement constraints as quoted preferences. It excludes other memory categories, message identifiers and raw chat history. Current choices take precedence over older preferences while movement restrictions remain in force. A failed memory read leaves stored facts untouched and generation continues with the other inputs.
+
+The generator calls the hosted model without web search or an external literature lookup. Muscle-gain plans use built-in programming guidance. The three-, five- and six-day splits are examples. The app checks the proposed volume, variety, recovery and time budget before review. Body mass is separate from lifting loads. The client fills compatible loads from completed sets, including history from archived routines.
+
 ## Selective chat memory and factual context
 
 The specialist answer uses Responses Structured Outputs with `text.format.type: "json_schema"` and `strict: true`. Its schema returns `reply` and at most four `memory_updates` proposals together. This keeps the normal chat path at one classifier request plus one answer request; memory extraction adds no separate provider call. See the [official Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses). Replies render as safe Markdown, with HTML skipped, remote-image loading disabled and scrolling tables; user messages remain plain text.

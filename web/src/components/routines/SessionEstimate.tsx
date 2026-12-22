@@ -5,14 +5,19 @@ import type { RoutineExercise } from '../../types/routine';
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
-export default function SessionEstimate({ exercises, minutes, target }: { exercises: RoutineExercise[]; minutes?: number; target?: number }) {
+export default function SessionEstimate({ exercises, minutes, target, volumeFirst }: {
+  exercises: RoutineExercise[]; minutes?: number; target?: number; volumeFirst?: boolean;
+}) {
   const { t } = useTranslation();
   if (!exercises.length) return null;
-  const estimate = sessionEstimate(exercises, target ?? minutes, minutes);
+  const estimate = sessionEstimate(exercises, volumeFirst ? undefined : target ?? minutes, minutes);
   return <Box>
     <Typography fontWeight={650} variant="body2" aria-live="polite">
       {t('trainingPlan.estimate', { time: clock(estimate.total) })}
     </Typography>
+    {volumeFirst && <Typography variant="body2">
+      {t('trainingPlan.sessionSets', { count: exercises.reduce((sum, exercise) => sum + exercise.sets, 0) })}
+    </Typography>}
     <Typography variant="caption" component="div" color="text.secondary">
       {t('trainingPlan.breakdown', { warmup: clock(estimate.warmup), work: clock(estimate.work),
         rest: clock(estimate.rest), changes: clock(estimate.transitions) })}

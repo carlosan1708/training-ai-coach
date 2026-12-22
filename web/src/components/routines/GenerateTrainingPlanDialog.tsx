@@ -67,9 +67,11 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
   const target = selection && draft?.days[selection.day]?.exercises[selection.exercise];
   const duration = Number(minutes);
   const validMinutes = Number.isInteger(duration) && duration >= 15 && duration <= 120;
-  const offerFlexible = preferences.goal === 'muscle_gain' && validMinutes && duration >= 85;
-  const frequentWeek = preferences.days_per_week >= 6;
-  const flexible = offerFlexible && (flexibleChoice ?? frequentWeek);
+  const hypertrophy = preferences.goal === 'muscle_gain' && preferences.days_per_week >= 3;
+  const frequency = preferences.days_per_week;
+  const suggested = frequency >= 6 ? 60 : frequency >= 4 ? 65 : 70;
+  const offerFlexible = hypertrophy && validMinutes && duration > suggested;
+  const flexible = offerFlexible && (flexibleChoice ?? true);
   const numberFormat = new Intl.NumberFormat(i18n.resolvedLanguage);
 
   // The HTTPS response and the account's draft snapshot can arrive in either order.
@@ -168,7 +170,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
   const generate = async () => {
     if (lock.current || !validMinutes) return;
     const plan = { goal: preferences.goal, days_per_week: preferences.days_per_week,
-      minutes_per_session: duration, ...(flexible ? { target_minutes: 75 } : {}) };
+      minutes_per_session: duration, ...(flexible ? { target_minutes: suggested } : {}) };
     const id = newPlanId();
     request.current = { id, phase: 'sending' };
     lock.current = true;
@@ -216,15 +218,18 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
       onClose={(_, reason) => { if (!busy && !selection && (!draft || reason !== 'backdropClick')) onClose(); }}
       aria-labelledby="training-plan-title">
       <DialogTitle id="training-plan-title">{t(draft ? 'trainingPlan.review' : 'routines.generateAi')}</DialogTitle>
-      <DialogContent><Stack spacing={2} sx={{ pt: 1 }}>
+      <DialogContent key={draft?.id ?? 'setup'}><Stack spacing={2} sx={{ pt: 1 }}>
         {draft ? <>
           <Typography variant="body2" color="text.secondary">{t('trainingPlan.draftHint')}</Typography>
           <TextField fullWidth label={t('trainingPlan.name')} value={draft.name} disabled={!!busy} slotProps={{ htmlInput: { maxLength: 80 } }}
             onChange={event => setDraft({ ...draft, name: event.target.value })} />
           <Stack direction="row" gap={1} flexWrap="wrap">
             <Chip label={t(`onboarding.exercise.goalOptions.${preferences.goal}`)} />
-            <Chip label={t('trainingPlan.rhythm', { days: preferences.days_per_week, minutes: preferences.target_minutes ?? preferences.minutes_per_session })} />
-            {preferences.target_minutes && <Chip label={t('trainingPlan.limit', { minutes: preferences.minutes_per_session })} />}
+            <Chip label={t(hypertrophy ? 'trainingPlan.availability' : 'trainingPlan.rhythm',
+              { days: frequency, minutes: preferences.minutes_per_session })} />
+            {hypertrophy && <Chip label={t('trainingPlan.weeklySets', {
+              count: draft.days.flatMap(day => day.exercises).reduce((total, ex) => total + ex.sets, 0),
+            })} />}
           </Stack>
           <TextField fullWidth multiline minRows={2} label={t('routines.description')} value={draft.description} disabled={!!busy}
             onChange={event => setDraft({ ...draft, description: event.target.value })} />
@@ -250,7 +255,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
           {draft.days.map((day, dayIndex) => <Stack key={day.id} spacing={1} component="section" aria-labelledby={`plan-day-${day.id}`}
             sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1.5 }}>
             <Typography id={`plan-day-${day.id}`} component="h3" variant="subtitle1" fontWeight={700}>{day.name}</Typography>
-            <SessionEstimate exercises={day.exercises} minutes={preferences.minutes_per_session} target={preferences.target_minutes} />
+            <SessionEstimate exercises={day.exercises} minutes={preferences.minutes_per_session} target={preferences.target_minutes} volumeFirst={hypertrophy} />
             {day.exercises.map((exercise, index) => <RoutineExerciseCard key={exercise.id} exercise={exercise}
               disabled={!!busy} canMoveUp={index > 0} canMoveDown={index < day.exercises.length - 1}
               onEdit={() => setSelection({ day: dayIndex, exercise: index, mode: 'edit' })}
@@ -278,26 +283,27 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
             <TextField fullWidth type="number" label={t('trainingPlan.minutes')} value={minutes} disabled={!!busy} error={!validMinutes}
               slotProps={{ htmlInput: { min: 15, max: 120, step: 1 } }} onChange={event => setMinutes(event.target.value)} />
           </Stack>
-          {offerFlexible && <Box>
+          {hypertrophy && <Box>
+            <Typography variant="subtitle2" color="primary">{t('trainingPlan.bodybuilding')}</Typography>
             <Typography id="plan-duration-hint" variant="body2" color="text.secondary">
-              {frequentWeek ? t('trainingPlan.frequentWeek', { days: preferences.days_per_week }) : t('trainingPlan.durationHint')}
+              {t(frequency === 3 ? 'trainingPlan.splitThree' : frequency === 5 ? 'trainingPlan.splitFive' :
+                frequency === 6 ? 'trainingPlan.splitSix' : 'trainingPlan.splitOther')} {t('trainingPlan.durationHint')}
             </Typography>
-            <RadioGroup aria-labelledby="plan-duration-hint" value={flexible ? 'flexible' : 'full'}
+            {offerFlexible && <RadioGroup aria-labelledby="plan-duration-hint" value={flexible ? 'flexible' : 'full'}
               onChange={event => setFlexibleChoice(event.target.value === 'flexible')}>
               <FormControlLabel disabled={!!busy} value="flexible" control={<Radio />} sx={{ minHeight: 48, mr: 0 }}
-                label={t('trainingPlan.flexible', { minutes: duration })} />
+                label={t('trainingPlan.flexible', { target: suggested, minutes: duration })} />
               <FormControlLabel disabled={!!busy} value="full" control={<Radio />} sx={{ minHeight: 48, mr: 0 }}
-                label={t('trainingPlan.full', { min: duration - 5, minutes: duration })} />
-            </RadioGroup>
+                label={t('trainingPlan.full', { minutes: duration })} />
+            </RadioGroup>}
           </Box>}
           <Box component="details">
             <Typography component="summary" variant="body2" color="primary" sx={{ cursor: 'pointer', py: 0.75 }}>
               {t('trainingPlan.timeDetails')}
             </Typography>
             <Typography variant="caption" color="text.secondary">{t('trainingPlan.timeHint')}</Typography>
-            {offerFlexible && frequentWeek && <Typography component="p" variant="caption" color="text.secondary" sx={{ mt: 1 }}>
-              {t('trainingPlan.trainingEvidence')}{' '}
-              <a href="https://acsm.org/resistance-training-guidelines-update-2026/" target="_blank" rel="noopener noreferrer">ACSM (2026)</a>
+            {hypertrophy && <Typography component="p" variant="caption" color="text.secondary" sx={{ mt: 1 }}>
+              {t('trainingPlan.trainingEvidence')}
             </Typography>}
           </Box>
           <TextField fullWidth label={t('routines.focus')} value={focus} disabled={!!busy} placeholder={t('routines.focusPlaceholder')}

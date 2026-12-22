@@ -74,7 +74,7 @@ test('mobile cancellation keeps inputs editable and ignores late HTTP and draft 
   await dialog.getByRole('combobox').first().click();
   await page.getByRole('option', { name: 'Ganancia Muscular' }).click();
   await minutes.fill('90');
-  await dialog.getByRole('radio', { name: 'Mantener 85–90 min' }).check();
+  await dialog.getByRole('radio', { name: 'Acercarme a 90 min si el volumen lo permite' }).check();
   await page.evaluate(() => window.dispatchEvent(new Event('deliver-cancelled')));
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('late'))).toBe('delivered');
   await expect(minutes).toHaveValue('90');
@@ -166,7 +166,7 @@ test('a mobile user can reopen a draft after losing the HTTP response without ge
   expect(await page.evaluate(() => sessionStorage.getItem('syntheticJob'))).toBeNull();
 });
 
-test('a failed study search is explicit and leaves the mobile plan reviewable', async ({ page }) => {
+test('a legacy draft retains the original unavailable search result', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
   await page.route('https://raw.githubusercontent.com/**', route => route.abort());
   await page.route('**/src/firebase/callables.ts', route => route.fulfill({ contentType: 'application/javascript', body: `
@@ -188,40 +188,52 @@ test('a failed study search is explicit and leaves the mobile plan reviewable', 
   await expect(review.getByRole('button', { name: 'Aprobar y guardar' })).toBeEnabled();
 });
 
-for (const flexible of [true, false]) {
-  test(`mobile hypertrophy can choose a 90 minute limit with flexible target ${flexible}`, async ({ page }) => {
+for (const [frequency, suggested, flexible] of [[3, 70, true], [5, 65, true], [6, 60, true], [6, 60, false]] as const) {
+  test(`mobile hypertrophy for ${frequency} days can choose a 90 minute limit with flexible target ${flexible}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 360, height: 720 });
     await page.route('https://raw.githubusercontent.com/**', route => route.abort());
     await enterDemo(page);
-    await page.evaluate(() => {
+    await page.evaluate(frequency => {
       localStorage.setItem('ui_language', 'es');
       const db = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
-      Object.assign(db.profile, { training_days_per_week: 6, training_goal: 'muscle_gain', session_length_min: 90 });
+      Object.assign(db.profile, { training_days_per_week: frequency, training_goal: 'muscle_gain', session_length_min: 90 });
       localStorage.setItem('tac_demo_db', JSON.stringify(db));
-    });
+    }, frequency);
     await page.goto('/routines?plan=new');
     const dialog = page.getByRole('dialog');
-    const full = dialog.getByRole('radio', { name: 'Mantener 85–90 min' });
-    await expect(dialog.getByText(/Con 6 días de hipertrofia/)).toBeVisible();
-    await expect(dialog.getByRole('radio', { name: /Apuntar a 75 min/ })).toBeChecked();
+    const full = dialog.getByRole('radio', { name: 'Acercarme a 90 min si el volumen lo permite' });
+    await expect(dialog.getByText('Hipertrofia y fisicoculturismo')).toBeVisible();
+    await expect(dialog.getByText(/Tu énfasis y tus notas tienen prioridad/)).toBeVisible();
+    await expect(dialog.getByText(frequency === 3 ? /3 días de cuerpo completo/ :
+      frequency === 5 ? /5 días de trabajo/ : /6 días en dos bloques/)).toBeVisible();
+    await expect(dialog.getByText(/Europe PMC/)).toHaveCount(0);
+    await expect(dialog.getByRole('radio', { name: 'Apuntar a ' + suggested + ' min, máximo 90' })).toBeChecked();
     await dialog.getByText('¿Cómo se calcula la duración?').click();
-    await expect(dialog.getByRole('link', { name: 'ACSM (2026)' })).toHaveAttribute('href', /acsm.org/);
+    await expect(dialog.getByText(/series de calidad/)).toBeVisible();
     await dialog.getByText('¿Cómo se calcula la duración?').click();
     if (!flexible) await full.check();
     await dialog.getByRole('textbox', { name: 'Énfasis', exact: true }).fill('Pectoral, hombros');
     await dialog.getByRole('button', { name: 'Generar', exact: true }).click();
-    await expect(dialog.getByText(flexible ? /75 min por sesión/ : /90 min por sesión/)).toBeVisible();
-    await expect(dialog.getByText('Máximo 90 min')).toHaveCount(flexible ? 1 : 0);
-    await expect(dialog.getByText(flexible ? /Tiempo estimado · 7[0-5]:/ : /Tiempo estimado · (8[5-9]|90):/)).toHaveCount(6);
+    await expect(dialog.getByText(/Hasta 90 min por sesión/)).toBeVisible();
+    await expect(dialog.getByText(/series semanales/)).toBeInViewport();
+    await expect(dialog.getByText(/series de trabajo/)).toHaveCount(frequency);
+    await expect(dialog.getByText(/Tiempo estimado · /)).toHaveCount(frequency);
+    await expect(dialog.getByText(/Estudios consultados/)).toHaveCount(0);
+    expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await dialog.screenshot({ path: testInfo.outputPath('bodybuilding-' + frequency + '.png') });
     await expect(dialog.getByText(/por debajo del tiempo|supera el tiempo/)).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'Aprobar y guardar' })).toBeInViewport();
     await dialog.getByRole('button', { name: 'Aprobar y guardar' }).click();
     await expect(page).toHaveURL(/\/routines\/[^/]+$/);
     const routine = await page.evaluate(() => (JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb).routines[0]);
-    expect(routine.training_plan).toEqual({ goal: 'muscle_gain', days_per_week: 6, minutes_per_session: 90, ...(flexible ? { target_minutes: 75 } : {}) });
+    expect(routine.training_plan).toEqual({ goal: 'muscle_gain', days_per_week: frequency, minutes_per_session: 90, ...(flexible ? { target_minutes: suggested } : {}) });
     const signatures = routine.days!.map(day => day.exercises.map(ex => [ex.sets, ex.reps].join('x')).sort().join(','));
-    expect(new Set(signatures).size).toBe(6);
+    expect(new Set(signatures).size).toBe(frequency);
     expect(routine.days!.filter(day => day.exercises.some(ex => ex.name === 'Plank')).length).toBeLessThanOrEqual(2);
+    for (const day of routine.days!) {
+      expect(day.exercises.reduce((sum, ex) => sum + ex.sets, 0)).toBeLessThanOrEqual(frequency === 6 ? 20 : 22);
+      expect(sessionEstimate(day.exercises).total).toBeLessThanOrEqual(90 * 60);
+    }
   });
 }
 
@@ -259,7 +271,7 @@ test('Spanish mobile focus prioritizes chest and shoulders within a full six-day
   await expect(dialog.getByRole('spinbutton', { name: 'Minutos por sesión' })).toHaveValue('80');
   await dialog.getByRole('button', { name: 'Generar', exact: true }).click();
   const review = page.getByRole('dialog', { name: 'Revisa tu plan de entrenamiento' });
-  await expect(review.getByText(/Tiempo estimado · 7[5-9]:\d\d min/)).toHaveCount(6);
+  await expect(review.getByText(/Tiempo estimado · [2-6]\d:\d\d min/)).toHaveCount(6);
   const days = review.getByRole('region', { name: /^Día \d$/ });
   await expect(days).toHaveCount(6);
   for (const index of [0, 3]) {
@@ -373,7 +385,7 @@ test('long routine notes survive generation and returning to the form', async ({
   await expect(notes).toHaveValue(text);
 });
 
-test('90-minute plans show every day’s actual estimate and update immediately after edits', async ({ page }) => {
+test('an available 90 minutes does not force extra sets and estimates update after edits', async ({ page }) => {
   await page.route('https://raw.githubusercontent.com/**', route => route.abort());
   await enterDemo(page);
   await page.goto('/routines');
@@ -385,17 +397,17 @@ test('90-minute plans show every day’s actual estimate and update immediately 
   const estimates = review.getByText(/Estimated time ·/);
   await expect(estimates).toHaveCount(4);
   const beforeEstimates = await estimates.allTextContents();
-  expect(beforeEstimates[0]).toBe('Estimated time · 86:48 min');
-  for (const estimate of beforeEstimates) expect(estimate).toMatch(/· (8[5-9]:\d\d|90:00) min/);
+  expect(beforeEstimates[0]).toBe('Estimated time · 43:36 min');
+  for (const estimate of beforeEstimates) expect(estimate).toMatch(/· [3-6]\d:\d\d min/);
   const day = review.getByRole('region', { name: 'Day 1', exact: true });
-  await expect(day.getByText('Warm-up 5:00 · Work 18:48 · Rest 56:00 · Transitions 7:00')).toBeVisible();
+  await expect(day.getByText('Warm-up 5:00 · Work 9:36 · Rest 24:00 · Transitions 5:00')).toBeVisible();
   await expect(day.locator('img').first()).toHaveAttribute('src', '/demos/615.gif');
   await day.getByRole('button', { name: 'Edit', exact: true }).first().click();
   const config = page.getByRole('dialog', { name: 'Barbell Squat', exact: true });
   await config.getByLabel('Rest (sec)').fill('0');
   await config.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(day.getByText('Estimated time · 79:48 min')).toBeVisible();
-  await expect(day.getByText(/falls short/)).toBeVisible();
+  await expect(day.getByText('Estimated time · 38:36 min')).toBeVisible();
+  await expect(day.getByText(/falls short/)).toHaveCount(0);
   expect((await estimates.allTextContents()).slice(1)).toEqual(beforeEstimates.slice(1));
   expect(await page.evaluate(() => localStorage.getItem('tac_demo_db'))).toBe(before);
 });
