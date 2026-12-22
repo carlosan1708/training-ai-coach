@@ -3,7 +3,7 @@
     "qa": {
       "aiPaused": "La IA está en pausa en QA. Solicita una ventana de pruebas temporal o explora la demostración.",
       "chatDailyLimit": "La demostración incluye 10 mensajes al día. Ya has usado los de hoy. Vuelve mañana o recupera tu mensaje para enviarlo más tarde. Las cuentas reales no tienen límite diario de chat.",
-      "pollingPaused": "Las consultas automáticas de estado de QA están en pausa. Tus mediciones guardadas están seguras. Actualiza cuando quieras volver a consultar.",
+      "pollingPaused": "Las consultas automáticas están en pausa. Tus mediciones están guardadas. Actualiza el estado para consultarlo sin solicitar otro análisis.",
       "refreshStatus": "Actualizar estado"
     },
     "report": {

@@ -20,6 +20,13 @@ def _cancelled():
     return https_fn.HttpsError(https_fn.FunctionsErrorCode.CANCELLED, "Plan generation cancelled.")
 
 
+def _check_expiry(current):
+    expiry = current.get("expires_at")
+    if not isinstance(expiry, datetime) or expiry <= datetime.now(timezone.utc):
+        raise https_fn.HttpsError(https_fn.FunctionsErrorCode.DEADLINE_EXCEEDED,
+                                  "The plan generation window expired.")
+
+
 def check_plan_active(db, uid, request_id):
     """Do not start more model work after cancellation or supersession."""
     if request_id is None:
@@ -27,6 +34,7 @@ def check_plan_active(db, uid, request_id):
     current = db.document(f"users/{uid}/training_plan_drafts/current").get().to_dict() or {}
     if current.get("request_id") != request_id or current.get("status") != "processing":
         raise _cancelled()
+    _check_expiry(current)
 
 
 def deliver_plan(db, uid, data, generate):
@@ -53,6 +61,10 @@ def deliver_plan(db, uid, data, generate):
     def finish(tx, status, **fields):
         current = ref.get(transaction=tx).to_dict() or {}
         if current.get("request_id") == request_id and current.get("status") != "closed":
+            if status == "ready":
+                if current.get("status") != "processing":
+                    return False
+                _check_expiry(current)
             tx.set(ref, {"request_id": request_id, "status": status, **fields})
             return True
         return False
@@ -89,6 +101,12 @@ def deliver_plan(db, uid, data, generate):
         return cached
     try:
         result = generate()
+        try:
+            if not finish(db.transaction(), "ready", plan=plan, focus=focus, result=result):
+                raise _cancelled()
+        except (GoogleAPIError, ValueError):
+            # Preserve direct delivery if the recovery channel is unavailable.
+            print("Could not persist the generated plan for recovery.")
     except Exception as error:
         reason = error.details.get("reason") if isinstance(getattr(error, "details", None), dict) else None
         if reason not in ("PLAN_REQUIREMENTS", "QA_AI_PAUSED", "AI_WEEKLY_BUDGET"):
@@ -98,10 +116,4 @@ def deliver_plan(db, uid, data, generate):
         except (GoogleAPIError, ValueError):
             print("Could not update plan failure status.")
         raise
-    try:
-        if not finish(db.transaction(), "ready", plan=plan, focus=focus, result=result):
-            raise _cancelled()
-    except (GoogleAPIError, ValueError):
-        # Preserve direct delivery if the recovery channel is unavailable.
-        print("Could not persist the generated plan for recovery.")
     return result

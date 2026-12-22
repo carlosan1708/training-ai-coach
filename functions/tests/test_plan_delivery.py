@@ -131,3 +131,55 @@ class PlanDeliveryTests(unittest.TestCase):
         self.assertEqual(self.db.data[self.path]["status"], "closed")
         with self.assertRaises(https_fn.HttpsError):
             self.call(request_id="../another-user/draft")
+
+    def test_late_result_is_terminal_and_never_delivered_as_ready(self):
+        def delayed(*_):
+            self.db.data[self.path]["expires_at"] = datetime.now(timezone.utc) - timedelta(seconds=1)
+            return self.result
+
+        self.generate.side_effect = delayed
+        with self.assertRaises(https_fn.HttpsError) as raised:
+            self.call()
+        self.assertEqual(raised.exception.code, https_fn.FunctionsErrorCode.DEADLINE_EXCEEDED)
+        self.assertEqual(self.db.data[self.path]["status"], "failed")
+        self.assertNotIn("result", self.db.data[self.path])
+        self.generate.assert_called_once()
+
+    def test_expired_first_attempt_cannot_start_a_correction(self):
+        self.generate_patch.stop()
+
+        def expired(*_):
+            self.db.data[self.path]["expires_at"] = datetime.now(timezone.utc) - timedelta(seconds=1)
+            return SimpleNamespace(content="{}")
+
+        with patch.object(main, "make_llm"), patch.object(measurement_api, "load_measurement_entries", return_value=[]), \
+             patch.object(main, "_invoke_llm", side_effect=expired) as invoke:
+            with self.assertRaises(https_fn.HttpsError) as raised:
+                self.call()
+            self.assertEqual(raised.exception.code, https_fn.FunctionsErrorCode.DEADLINE_EXCEEDED)
+            invoke.assert_called_once()
+            self.assertEqual(self.db.data[self.path]["status"], "failed")
+
+    def test_impossible_plan_stops_after_one_revision_and_replay_costs_nothing(self):
+        self.generate_patch.stop()
+        with patch.object(main, "make_llm"), patch.object(measurement_api, "load_measurement_entries", return_value=[]), \
+             patch.object(main, "_invoke_llm", return_value=SimpleNamespace(content="{}")) as invoke:
+            with self.assertRaises(https_fn.HttpsError) as failure:
+                self.call()
+            self.assertEqual(failure.exception.details["reason"], "PLAN_REQUIREMENTS")
+            self.assertEqual(self.db.data[self.path]["status"], "failed")
+            with self.assertRaises(https_fn.HttpsError) as replay:
+                self.call()
+            self.assertEqual(replay.exception.code, https_fn.FunctionsErrorCode.ALREADY_EXISTS)
+            self.assertEqual(invoke.call_count, 2)
+
+    def test_provider_timeout_is_not_a_validation_retry(self):
+        self.generate_patch.stop()
+        timeout = https_fn.HttpsError(https_fn.FunctionsErrorCode.DEADLINE_EXCEEDED, "Timed out.")
+        with patch.object(main, "make_llm"), patch.object(measurement_api, "load_measurement_entries", return_value=[]), \
+             patch.object(main, "_invoke_llm", side_effect=timeout) as invoke:
+            with self.assertRaises(https_fn.HttpsError) as raised:
+                self.call()
+            self.assertEqual(raised.exception.code, timeout.code)
+            self.assertEqual(self.db.data[self.path]["status"], "failed")
+            invoke.assert_called_once()

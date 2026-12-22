@@ -68,12 +68,21 @@ test('QA job polling stops in hidden tabs, expires after a minute, and resumes o
   await expect(count).toHaveText(String(Number(pausedCount) + 2));
 });
 
-test('production job polling retains its existing continuous behavior', async ({ page }) => {
+test('production status polling stops after ten minutes until a manual refresh', async ({ page }) => {
   await costHarness(page, 'polling', 'production');
   await expect(page.getByRole('status', { name: 'Poll count', exact: true })).toHaveText('0');
   await page.clock.runFor(61_200);
   await expect(page.getByRole('status', { name: 'Poll count', exact: true })).toHaveText('34');
   await expect(page.getByRole('status', { name: 'Polling status', exact: true })).toHaveText('Checking');
+  await page.clock.fastForward(600_000 - 61_200);
+  const count = page.getByRole('status', { name: 'Poll count', exact: true });
+  await expect(page.getByRole('status', { name: 'Polling status', exact: true })).toHaveText('Paused');
+  const stopped = Number(await count.textContent());
+  await page.clock.runFor(120_000);
+  await expect(count).toHaveText(String(stopped));
+  await page.getByRole('button', { name: 'Refresh status' }).click();
+  await page.clock.runFor(1800);
+  await expect(count).toHaveText(String(stopped + 2));
 });
 
 for (const environment of ['qa', 'production'] as const) {

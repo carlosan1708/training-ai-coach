@@ -47,8 +47,10 @@ export default function UploadedProgressStatement({ upload, uid, jobs, revision,
     <CardContent><Stack spacing={1.5}>
       <Typography component="h2" variant="h6" fontWeight={800}>{tk('title')}</Typography>
       <Stack direction="row" gap={1} alignItems="center" role="status">
-        {pending && <CircularProgress size={16} sx={{ flexShrink: 0 }} />}
-        <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{summary}</Typography>
+        {pending && !pollingPaused && <CircularProgress size={16} sx={{ flexShrink: 0 }} />}
+        <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+          {pending && pollingPaused ? t('redesign.qa.pollingPaused') : summary}
+        </Typography>
       </Stack>
       <Box component="ul" sx={{ m: 0, pl: 2.5 }} data-testid="progress-statement-evidence">
         {comparisons.length ? comparisons.map(item => <Typography component="li" variant="body2" key={`${item.key}:${item.unit}`} sx={{ mb: .5 }}>

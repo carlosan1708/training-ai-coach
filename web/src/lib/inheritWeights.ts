@@ -4,13 +4,16 @@ import { completedLoads, completedMovement, type PreviousExercise } from './exer
 import { compareWorkoutSessionsNewestFirst } from './sessionOrder';
 
 /** One paginated pass for the entire draft, including workouts from archived plans. */
-export async function inheritWeights(uid: string, exercises: RoutineExercise[]) {
+export async function inheritWeights(uid: string, exercises: RoutineExercise[], signal?: AbortSignal) {
   const pending = new Set(exercises.filter(exercise => exercise.duration_sec == null
     && exercise.load_basis && !exercise.load_basis_review_required && !exercise.set_defaults?.length));
   const matches = new Map<RoutineExercise, PreviousExercise>();
+  const seen = new Set<string>();
   let cursor: RoutineSessionsCursor | undefined;
   while (pending.size) {
+    signal?.throwIfAborted();
     const page = await getWorkoutSessionsPage(uid, cursor);
+    signal?.throwIfAborted();
     const sessions = page.sessions.sort(compareWorkoutSessionsNewestFirst);
     for (const exercise of pending) {
       let best = matches.get(exercise);
@@ -27,6 +30,10 @@ export async function inheritWeights(uid: string, exercises: RoutineExercise[]) 
       if (best && page.cursor && best.session.date > page.cursor.date) pending.delete(exercise);
     }
     if (!page.hasMore || !page.cursor) break;
+    // Never keep reading the same page or use incomplete history to guess a load.
+    const key = JSON.stringify([page.cursor.date, page.cursor.id]);
+    if (seen.has(key)) throw new Error('Workout history cursor repeated');
+    seen.add(key);
     cursor = page.cursor;
   }
   return exercises.map(exercise => {

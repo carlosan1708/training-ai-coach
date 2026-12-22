@@ -6,6 +6,106 @@ import { expect, test } from '@playwright/test';
 import type { DemoDb } from '../src/demo/db';
 import { enterDemo } from './helpers';
 
+test('stalled plan requests and duplicate snapshots cannot renew the mobile wait or resubmit', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.clock.install();
+  await page.route('**/src/firebase/planDelivery.ts', route => route.fulfill({ contentType: 'application/javascript', body: `
+    export * from '/src/firebase/planDelivery.ts?deadline';
+    export function watchPlan(uid, receive) {
+      const update = () => receive({ ...JSON.parse(sessionStorage.getItem('lastRequest')),
+        status: 'processing', expires_at: { toMillis: () => Date.now() + 600000 } });
+      window.addEventListener('pending', update);
+      return () => window.removeEventListener('pending', update);
+    }
+  ` }));
+  await page.route('**/src/firebase/callables.ts', route => route.fulfill({ contentType: 'application/javascript', body: `
+    export * from '/src/firebase/callables.ts?deadline';
+    export async function generateRoutineFn(data) {
+      sessionStorage.setItem('lastRequest', JSON.stringify(data));
+      sessionStorage.setItem('calls', String(Number(sessionStorage.getItem('calls')) + 1));
+      return new Promise(() => {});
+    }
+  ` }));
+  await enterDemo(page);
+  await page.goto('/routines?plan=new');
+  const dialog = page.getByRole('dialog');
+  const generate = dialog.getByRole('button', { name: 'Generate', exact: true });
+  const pending = () => page.evaluate(() => window.dispatchEvent(new Event('pending')));
+  const calls = () => page.evaluate(() => sessionStorage.getItem('calls'));
+  await generate.click();
+  await expect.poll(calls).toBe('1');
+  await page.clock.fastForward(630_001);
+  await expect(dialog.getByRole('alert')).toContainText('connection was interrupted');
+  await expect(generate).toBeEnabled();
+  await generate.click();
+  await expect.poll(calls).toBe('2');
+  await pending();
+  await page.clock.fastForward(550_000);
+  await pending();
+  await expect(dialog.getByText(/Your plan is in progress/)).toBeVisible();
+  await page.clock.fastForward(65_001);
+  await expect(generate).toBeEnabled();
+  await pending();
+  await page.clock.fastForward(1_800_000);
+  await expect(generate).toBeEnabled();
+  await expect(dialog.getByRole('alert')).toContainText('connection was interrupted');
+  expect(await calls()).toBe('2');
+});
+
+test('a stalled weight lookup unlocks preview and ignores late results without spending another request', async ({ page }) => {
+  await page.clock.install();
+  await page.route('https://raw.githubusercontent.com/**', route => route.abort());
+  await page.route('**/src/lib/inheritWeights.ts', route => route.fulfill({ contentType: 'application/javascript', body: `
+    export async function inheritWeights(uid, exercises, signal) {
+      sessionStorage.setItem('reading', 'true');
+      signal.addEventListener('abort', () => sessionStorage.setItem('aborted', 'true'));
+      await new Promise(resolve => window.addEventListener('late-weights', resolve, {once:true}));
+      return exercises;
+    }
+  ` }));
+  await page.route('**/src/firebase/callables.ts', route => route.fulfill({ contentType: 'application/javascript', body: `
+    export * from '/src/firebase/callables.ts?preview';
+    import { generateRoutineFn as demo } from '/src/firebase/callables.ts?preview';
+    export async function generateRoutineFn(data) {
+      sessionStorage.setItem('calls', String(Number(sessionStorage.getItem('calls')) + 1));
+      return demo(data);
+    }
+  ` }));
+  await enterDemo(page);
+  await page.goto('/routines?plan=new');
+  const dialog = page.getByRole('dialog');
+  const generate = dialog.getByRole('button', { name: 'Generate', exact: true });
+  await generate.click();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('reading'))).toBe('true');
+  await page.clock.fastForward(30_001);
+  await expect(dialog.getByRole('alert')).toContainText('preview could not open');
+  expect(await page.evaluate(() => sessionStorage.getItem('aborted'))).toBe('true');
+  await page.evaluate(() => window.dispatchEvent(new Event('late-weights')));
+  await expect(generate).toBeEnabled();
+  expect(await page.evaluate(() => sessionStorage.getItem('calls'))).toBe('1');
+});
+
+test('a repeating history cursor stops draft load inheritance without truncating normal history', async ({ page }) => {
+  await page.route('**/src/firebase/firestore.ts', route => route.fulfill({ contentType: 'application/javascript', body: `
+    export * from '/src/firebase/firestore.ts?historyGuard';
+    import { getWorkoutSessionsPage as original } from '/src/firebase/firestore.ts?historyGuard';
+    let calls = 0;
+    export function getWorkoutSessionsPage(uid, ...args) {
+      if (uid !== 'repeating-cursor') return original(uid, ...args);
+      if (++calls > 3) throw new Error('Unbounded reads');
+      return { sessions: [], cursor: { date: '2026-10-07', id: calls % 2 ? 'a' : 'b' }, hasMore: true };
+    }
+  ` }));
+  await enterDemo(page);
+  const message = await page.evaluate(async () => {
+    const path = '/src/lib/inheritWeights.ts';
+    const { inheritWeights } = await import(path);
+    return inheritWeights('repeating-cursor', [{ name: 'Bench Press', load_basis: 'total', sets: 3 }])
+      .catch((error: Error) => error.message);
+  });
+  expect(message).toBe('Workout history cursor repeated');
+});
+
 test('mobile cancellation keeps inputs editable and ignores late HTTP and draft results', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 360, height: 720 });
   await page.route('https://raw.githubusercontent.com/**', route => route.abort());

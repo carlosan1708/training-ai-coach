@@ -3,7 +3,7 @@
     "qa": {
       "aiPaused": "AI is paused in QA. Ask to open a temporary test window, or explore the demo.",
       "chatDailyLimit": "The demo includes 10 chat messages per day. You’ve used today’s messages. Come back tomorrow, or restore your message to send it later. Real accounts have no daily chat limit.",
-      "pollingPaused": "Automatic QA status checks are paused. Your saved measurements are safe. Refresh when you’re ready to check again.",
+      "pollingPaused": "Automatic status checks are paused. Your measurements are saved. Refresh to check again without requesting another analysis.",
       "refreshStatus": "Refresh status"
     },
     "report": {

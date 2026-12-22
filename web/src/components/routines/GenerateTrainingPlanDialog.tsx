@@ -24,8 +24,9 @@ const durationMode = (plan: TrainingPlanPreferences): DurationMode =>
   plan.minimum_minutes != null ? 'range' : plan.target_minutes != null ? 'flexible' : 'full';
 interface Props { uid: string; onClose: () => void; onSaved: (id: string) => void }
 
-async function prepareDraft(uid: string, id: string, generated: GeneratedRoutine, measurements: TrainingPlanMeasurement[], sources: TrainingPlanMeasurementSource[]): Promise<Draft> {
+async function prepareDraft(uid: string, id: string, generated: GeneratedRoutine, measurements: TrainingPlanMeasurement[], sources: TrainingPlanMeasurementSource[], signal: AbortSignal): Promise<Draft> {
   const library = await loadExerciseLibrary().catch(() => []);
+  signal.throwIfAborted();
   const draft: Draft = {
     id, name: generated.name, description: generated.description ?? '', measurements, sources, research: generated.research,
     days: (generated.days ?? []).map(day => ({
@@ -41,7 +42,8 @@ async function prepareDraft(uid: string, id: string, generated: GeneratedRoutine
   };
   const exercises = draft.days.flatMap(day => day.exercises);
   // A failed history read must not discard a generated plan. Starting a workout retries it.
-  const loaded = await inheritWeights(uid, exercises).catch(() => exercises);
+  const loaded = await inheritWeights(uid, exercises, signal).catch(() => exercises);
+  signal.throwIfAborted();
   const byId = new Map(loaded.map(exercise => [exercise.id, exercise]));
   for (const day of draft.days) day.exercises = day.exercises.map(exercise => byId.get(exercise.id)!);
   return draft;
@@ -65,7 +67,9 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
   const generating = busy === 'generate' || busy === 'cancel';
   const lock = useRef(false);
   const cancelledIds = useRef(new Set<string>());
-  const request = useRef<{ id: string; phase: 'sending' | 'processing' | 'received' | 'failed' | 'cancelling' | 'cancelFailed' } | null>(null);
+  const request = useRef<{ id: string; phase: 'sending' | 'processing' | 'received' | 'disconnected' | 'failed' | 'cancelling' | 'cancelFailed' } | null>(null);
+  const deadline = useRef<{ at: number; timer: number } | null>(null);
+  const preview = useRef<AbortController | null>(null);
   const [recoverable, setRecoverable] = useState(false);
   const [error, setError] = useState('');
   const target = selection && draft?.days[selection.day]?.exercises[selection.exercise];
@@ -80,17 +84,46 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
   const useRange = offerRange && mode === 'range';
   const numberFormat = new Intl.NumberFormat(i18n.resolvedLanguage);
 
+  const stopWaiting = useCallback(() => {
+    if (deadline.current) window.clearTimeout(deadline.current.timer);
+    deadline.current = null;
+    preview.current?.abort();
+    preview.current = null;
+  }, []);
+
+  const fail = useCallback((message: string, disconnected = false) => {
+    if (!request.current) return;
+    stopWaiting();
+    request.current = { id: request.current.id, phase: disconnected ? 'disconnected' : 'failed' };
+    lock.current = false;
+    setRecoverable(false); setBusy(null); setError(message);
+  }, [stopWaiting]);
+
+  // Snapshot replays may shorten a wait, but can never renew it or submit another request.
+  const limitWait = useCallback((ms: number, message: string) => {
+    const at = Date.now() + ms;
+    if (deadline.current && deadline.current.at <= at) return;
+    if (deadline.current) window.clearTimeout(deadline.current.timer);
+    const timer = window.setTimeout(() => {
+      if (deadline.current?.timer === timer) fail(message);
+    }, ms);
+    deadline.current = { at, timer };
+  }, [fail]);
+
   // The HTTPS response and the account's draft snapshot can arrive in either order.
   // Accept the first result only, so a late response cannot reset the user's edits.
   const receive = useCallback(async (id: string, plan: TrainingPlanPreferences, data: PlanResult) => {
-    if (request.current && (request.current.id !== id || !['sending', 'processing', 'failed'].includes(request.current.phase))) return;
+    if (request.current && (request.current.id !== id || !['sending', 'processing', 'disconnected'].includes(request.current.phase))) return;
+    stopWaiting();
     request.current = { id, phase: 'received' };
     const delivery = request.current;
+    preview.current = new AbortController();
+    limitWait(30_000, 'trainingPlan.previewError');
     lock.current = true;
     setBusy('generate'); setError('');
     try {
       if (data.routine.days?.length !== plan.days_per_week) throw new Error('Unexpected number of plan days');
-      const prepared = await prepareDraft(uid, id, data.routine, data.measurements ?? [], data.measurement_sources ?? []);
+      const prepared = await prepareDraft(uid, id, data.routine, data.measurements ?? [], data.measurement_sources ?? [], preview.current.signal);
       if (request.current !== delivery) return;
       setDraft(prepared);
       setPreferences(plan);
@@ -98,27 +131,29 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
       setMinutes(String(plan.minutes_per_session));
     } catch {
       if (request.current !== delivery) return;
-      request.current.phase = 'failed';
-      setError('trainingPlan.previewError');
+      fail('trainingPlan.previewError');
     } finally {
       if (request.current === delivery) {
+        stopWaiting();
         lock.current = false;
         setBusy(null);
       }
     }
-  }, [uid]);
+  }, [uid, fail, limitWait, stopWaiting]);
 
   const finishCancellation = useCallback((id: string) => {
     if (request.current?.id !== id) return;
+    stopWaiting();
     cancelledIds.current.add(id);
     request.current = null;
     lock.current = false;
     setRecoverable(false); setBusy(null); setError('');
-  }, []);
+  }, [stopWaiting]);
 
   const cancelGeneration = async () => {
     if (!request.current || request.current.phase === 'cancelling') return;
     const id = request.current.id;
+    preview.current?.abort();
     request.current = { id, phase: 'cancelling' };
     const cancellation = request.current;
     setBusy('cancel'); setError('');
@@ -134,13 +169,6 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
   };
 
   useEffect(() => {
-    let timer: number | undefined;
-    const fail = (message: string) => {
-      if (!request.current || request.current.phase !== 'processing') return;
-      request.current.phase = 'failed';
-      lock.current = false;
-      setRecoverable(false); setBusy(null); setError(message);
-    };
     const stop = watchPlan(uid, delivery => {
       const id = delivery.request_id;
       if (cancelledIds.current.has(id) || (request.current && request.current.id !== id)) return;
@@ -148,8 +176,9 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
         if (request.current?.phase !== 'received') finishCancellation(id);
         return;
       }
-      if (request.current && ['received', 'cancelling', 'cancelFailed'].includes(request.current.phase)) return;
-      window.clearTimeout(timer);
+      const phase = request.current?.phase;
+      if (phase && phase !== 'sending' && phase !== 'processing'
+          && !(phase === 'disconnected' && delivery.status === 'ready')) return;
       if (delivery.focus !== undefined && (delivery.status === 'processing' || delivery.status === 'ready')) {
         setFocus(delivery.focus);
       }
@@ -157,21 +186,21 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
         void receive(id, delivery.plan, delivery.result);
       } else if (delivery.status === 'processing') {
         const remaining = delivery.expires_at.toMillis() - Date.now();
-        if (remaining <= 0) { fail('trainingPlan.deliveryError'); return; }
+        if (!Number.isFinite(remaining) || remaining <= 0) { fail('trainingPlan.deliveryError'); return; }
         request.current = { id, phase: 'processing' };
+        limitWait(Math.min(remaining, 600_000) + 15_000, 'trainingPlan.deliveryError');
         lock.current = true;
         setPreferences(delivery.plan); setMinutes(String(delivery.plan.minutes_per_session));
         setChoice(durationMode(delivery.plan));
         setRecoverable(true); setBusy('generate'); setError('');
-        timer = window.setTimeout(() => {
-          if (request.current?.id === id) fail('trainingPlan.deliveryError');
-        }, Math.min(remaining, 600_000) + 15_000);
       } else if (delivery.status === 'failed') {
         fail(planGenerationError({ details: { reason: delivery.reason } }));
       }
-    }, () => fail('trainingPlan.deliveryError'));
-    return () => { stop(); window.clearTimeout(timer); };
-  }, [uid, receive, finishCancellation]);
+    }, () => {
+      if (request.current?.phase === 'processing') fail('trainingPlan.deliveryError', true);
+    });
+    return () => { stop(); stopWaiting(); request.current = null; lock.current = false; };
+  }, [uid, receive, finishCancellation, fail, limitWait, stopWaiting]);
 
   const generate = async () => {
     if (lock.current || !validMinutes) return;
@@ -180,6 +209,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
       ...(offerFlexible && mode === 'flexible' ? { target_minutes: suggested } : {}) };
     const id = newPlanId();
     request.current = { id, phase: 'sending' };
+    limitWait(630_000, 'trainingPlan.deliveryError');
     lock.current = true;
     setRecoverable(false); setBusy('generate'); setError('');
     try {
@@ -187,9 +217,8 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
       if (request.current?.id === id) await receive(id, plan, data);
     } catch (failure) {
       if (request.current?.id !== id || request.current.phase !== 'sending') return;
-      request.current.phase = 'failed';
-      setError(planGenerationError(failure)); setBusy(null);
-      lock.current = false;
+      const message = planGenerationError(failure);
+      fail(message, message === 'trainingPlan.deliveryError');
     }
   };
 

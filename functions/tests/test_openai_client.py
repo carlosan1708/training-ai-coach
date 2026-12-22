@@ -96,6 +96,21 @@ class OpenAIClientTests(unittest.TestCase):
             ai.make_llm().invoke([HumanMessage(content="Chat")])
             self.assertNotIn("timeout", client.responses.create.call_args.kwargs)
 
+    def test_expiry_while_reserving_budget_never_submits_or_charges(self):
+        client = fake_client(Mock())
+        with patch.object(ai, "get_client", return_value=client), patch.object(ai, "_record_ai"), \
+                patch.object(budget, "settle") as settle, ai.ai_user_scope("fixture"), \
+                patch.object(ai, "monotonic", return_value=10) as clock:
+            def slow_reservation(*_):
+                clock.return_value = 565
+                return "reservation"
+
+            with patch.object(budget, "reserve", side_effect=slow_reservation), self.assertRaises(https_fn.HttpsError) as raised:
+                ai.make_llm(deadline=565).invoke([HumanMessage(content="Correction")])
+            self.assertEqual(raised.exception.code, https_fn.FunctionsErrorCode.DEADLINE_EXCEEDED)
+            client.responses.create.assert_not_called()
+            settle.assert_called_once_with("reservation", 0)
+
     def test_mime_mismatch_and_remote_urls_are_rejected(self):
         with self.assertRaises(ValueError):
             ai.file_content(b"this is not a PNG", "image/png")

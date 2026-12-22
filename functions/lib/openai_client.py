@@ -317,6 +317,8 @@ def _mock_response(inputs):
 
 
 def respond(inputs, *, task="general", schema=None, schema_name="coach_output", max_output_tokens=None, deadline=None):
+    if deadline is not None:
+        _remaining_timeout(deadline, 300)
     if mock_enabled():
         if schema is not None:
             raise https_fn.HttpsError(https_fn.FunctionsErrorCode.FAILED_PRECONDITION,
@@ -339,7 +341,7 @@ def respond(inputs, *, task="general", schema=None, schema_name="coach_output", 
         args["text"] = {"format": {"type": "json_schema", "name": schema_name,
                                    "schema": schema, "strict": True}}
     reservation = None
-    charge = None
+    charge = 0  # Release a reservation if we run out of time before submitting.
     try:
         responses = get_client().responses
         count_args = {key: args[key] for key in ("model", "input", "text") if key in args}
@@ -349,8 +351,12 @@ def respond(inputs, *, task="general", schema=None, schema_name="coach_output", 
         # Allow for provider-side framing that is only visible in final usage.
         maximum = provider_budget.cost_ceiling(model, counted + 512, args["max_output_tokens"])
         if deadline is not None:
-            args["timeout"] = _remaining_timeout(deadline, 300)
+            _remaining_timeout(deadline, 300)
         reservation = provider_budget.reserve(uid, maximum)
+        if deadline is not None:
+            # A slow reservation can consume the last seconds of a shared plan deadline.
+            args["timeout"] = _remaining_timeout(deadline, 300)
+        charge = None  # Once submitted, conservatively account for an unknown result.
         response = responses.create(**args)
         usage = getattr(response, "usage", None)
         if usage is not None:
