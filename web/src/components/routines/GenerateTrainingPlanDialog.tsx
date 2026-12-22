@@ -7,6 +7,7 @@ import { addRoutine } from '../../firebase/firestore';
 import { isQaAiPaused } from '../../lib/aiErrors';
 import { loadExerciseLibrary, matchExercise } from '../../lib/exerciseLibrary';
 import { loadConvention } from '../../lib/loadBasis';
+import { inheritWeights } from '../../lib/inheritWeights';
 import { useProfileStore } from '../../store/profileStore';
 import { trainingGoals, type GeneratedRoutine, type RoutineDay, type RoutineExercise, type TrainingPlanMeasurement, type TrainingPlanMeasurementSource, type TrainingPlanPreferences } from '../../types/routine';
 import ExerciseConfigDialog from './ExerciseConfigDialog';
@@ -17,9 +18,9 @@ type Draft = { id: string; name: string; description: string; days: RoutineDay[]
 type Selection = { day: number; exercise: number; mode: 'edit' | 'replace' | 'add' };
 interface Props { uid: string; onClose: () => void; onSaved: (id: string) => void }
 
-async function prepareDraft(generated: GeneratedRoutine, measurements: TrainingPlanMeasurement[], sources: TrainingPlanMeasurementSource[]): Promise<Draft> {
+async function prepareDraft(uid: string, generated: GeneratedRoutine, measurements: TrainingPlanMeasurement[], sources: TrainingPlanMeasurementSource[]): Promise<Draft> {
   const library = await loadExerciseLibrary().catch(() => []);
-  return {
+  const draft: Draft = {
     id: crypto.randomUUID(), name: generated.name, description: generated.description ?? '', measurements, sources,
     days: (generated.days ?? []).map(day => ({
       id: crypto.randomUUID(), name: day.name,
@@ -32,6 +33,12 @@ async function prepareDraft(generated: GeneratedRoutine, measurements: TrainingP
       }),
     })),
   };
+  const exercises = draft.days.flatMap(day => day.exercises);
+  // A failed history read must not discard a generated plan. Starting a workout retries it.
+  const loaded = await inheritWeights(uid, exercises).catch(() => exercises);
+  const byId = new Map(loaded.map(exercise => [exercise.id, exercise]));
+  for (const day of draft.days) day.exercises = day.exercises.map(exercise => byId.get(exercise.id)!);
+  return draft;
 }
 
 export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Props) {
@@ -63,7 +70,7 @@ export default function GenerateTrainingPlanDialog({ uid, onClose, onSaved }: Pr
     try {
       const { data } = await generateRoutineFn({ focus, notes, plan });
       if (data.routine.days?.length !== plan.days_per_week) throw new Error('Unexpected number of plan days');
-      setDraft(await prepareDraft(data.routine, data.measurements ?? [], data.measurement_sources ?? []));
+      setDraft(await prepareDraft(uid, data.routine, data.measurements ?? [], data.measurement_sources ?? []));
       setPreferences(plan);
     } catch (failure) { setError(isQaAiPaused(failure) ? 'redesign.qa.aiPaused' : 'routines.generateError'); }
     finally { lock.current = false; setBusy(null); }

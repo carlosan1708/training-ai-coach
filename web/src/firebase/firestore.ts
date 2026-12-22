@@ -368,6 +368,7 @@ export const updateRoutine = async (
 export const replaceRoutineExercise = async (uid: string, routineId: string, dayId: string | undefined,
   index: number, expected: RoutineExercise, exercise: RoutineExercise): Promise<Routine> => {
   const configured = prepareWorkoutExerciseAddition(exercise);
+  if (exercise.defaults_session_id) configured.defaults_session_id = exercise.defaults_session_id;
   if (isDemoMode()) return demoDb.withDemoDbLock(() =>
     normalizeRoutine(demoDb.replaceRoutineExercise(routineId, dayId, index, expected, configured)));
   const ref = doc(db, 'users', uid, 'routines', routineId);

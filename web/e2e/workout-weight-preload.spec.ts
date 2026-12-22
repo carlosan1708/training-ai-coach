@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { enterDemo, openWorkoutExercises } from './helpers';
 import type { DemoDb } from '../src/demo/db';
-import { resolveExerciseDefaults } from '../src/lib/exerciseDefaults';
+import { completedMovement, resolveExerciseDefaults } from '../src/lib/exerciseDefaults';
 import type { Routine, RoutineExercise, WorkoutSession } from '../src/types/routine';
 
 test.use({ timezoneId: 'America/Costa_Rica' });
@@ -111,6 +111,100 @@ async function seedHistory(page: Page, source: 'another-day' | 'another-routine'
   }, { routine, previous, today: TODAY });
   return readDb(page);
 }
+
+test('archived per-set weights appear in a mobile draft and survive approval without copying old reps or completion', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  await seedHistory(page, 'another-routine');
+  await page.evaluate(() => {
+    const db = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
+    db.routines.forEach(routine => { routine.archived = true; });
+    delete db.profile.preferred_routine_id;
+    db.profile.training_days_per_week = 2;
+    db.profile.session_length_min = 45;
+    db.profile.training_goal = 'muscle_gain';
+    db.sessions.at(-1)!.exercises[0].sets.splice(1, 0, { weight_kg: 99, done: false, reps: 5 });
+    localStorage.setItem('tac_demo_db', JSON.stringify(db));
+  });
+  const before = await readDb(page);
+  await page.goto('/routines');
+  await page.getByRole('button', { name: 'Generate with AI' }).click();
+  await page.getByRole('button', { name: 'Generate', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Review your training plan' });
+  const day = review.getByRole('region', { name: 'Day 1', exact: true });
+  await expect(day.getByText(/From your history · 62.5 kg · 60 kg · 60 kg/)).toBeVisible();
+  expect((await readDb(page)).routines).toEqual(before.routines);
+  await review.getByRole('button', { name: 'Approve and save' }).click();
+  await expect(page).toHaveURL(/\/routines\/[^/]+$/);
+  await page.reload();
+  await expect(page.getByText(/×10 · 62.5 kg/).first()).toBeVisible();
+  const after = await readDb(page);
+  const saved = after.routines[0].days![0].exercises.find(ex => ex.library_id === BENCH_LIBRARY_ID)!;
+  expect(saved).toMatchObject({ defaults_session_id: 'recorded-bench', weight_kg: 62.5, reps: 10 });
+  expect(saved.set_defaults).toEqual(Array.from({ length: saved.sets }, (_, index) => ({
+    reps: 10, weight_kg: index === 0 ? 62.5 : 60,
+  })));
+  expect(after.routines.slice(1)).toEqual(before.routines);
+  expect(after.sessions).toEqual(before.sessions);
+  expect(after.logs).toEqual(before.logs);
+});
+
+test('manual library selection inherits the recorded unit and respects an explicit zero', async ({ page }) => {
+  await seedHistory(page, 'another-routine');
+  await page.evaluate(() => {
+    const db = JSON.parse(localStorage.getItem('tac_demo_db')!) as DemoDb;
+    db.routines[0] = { id: 'manual', name: 'Manual', exercises: [] };
+    db.routines[1].archived = true;
+    const bench = db.sessions.at(-1)!.exercises[0];
+    bench.weight_unit = 'lb';
+    bench.sets[0].weight_kg = 45.359237;
+    localStorage.setItem('tac_demo_db', JSON.stringify(db));
+  });
+  const before = await readDb(page);
+  await page.goto('/routines/manual');
+  await page.getByRole('button', { name: 'Add exercise', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Add exercise' });
+  await picker.getByRole('combobox').fill('Barbell Bench Press - Medium Grip');
+  await picker.getByRole('option').first().click();
+  const editor = page.getByRole('dialog').filter({ has: page.getByLabel('Weight (lb)', { exact: true }) });
+  const weight = editor.getByLabel('Weight (lb)', { exact: true });
+  await expect(weight).toHaveValue('100');
+  await weight.fill('0');
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor).toBeHidden();
+  const after = await readDb(page);
+  const added = after.routines[0].exercises[0];
+  expect(added.defaults_session_id).toBeUndefined();
+  expect(added.set_defaults?.map(set => set.weight_kg)).toEqual([0, 0, 0]);
+  expect(resolveExerciseDefaults(after.routines[0], 0, before.sessions).sets.map(set => set.weight_kg)).toEqual([0, 0, 0]);
+  expect(after.sessions).toEqual(before.sessions);
+  expect(after.logs).toEqual(before.logs);
+});
+
+test('a new completed load supersedes inherited defaults while active, ambiguous and incompatible matches are skipped', () => {
+  const source = priorBenchSession();
+  const newer = { ...priorBenchSession('other'), date: '2026-10-02', id: 'more-recent' };
+  newer.exercises[0].sets[0].weight_kg = 65;
+  const routine = currentRoutine({ ...CURRENT_EXERCISE, defaults_session_id: source.id,
+    set_defaults: [{ reps: 12, weight_kg: 62.5 }, { reps: 12, weight_kg: 60 }] });
+  expect(resolveExerciseDefaults(routine, 0, [source, newer], DAY_ID).sets.map(set => set.weight_kg)).toEqual([65, 60, 60]);
+  const previous = newer.exercises[0];
+  expect(completedMovement(CURRENT_EXERCISE, { ...newer, status: 'active' })).toBeUndefined();
+  expect(completedMovement(CURRENT_EXERCISE, { ...newer, exercises: [previous, previous] })).toBeUndefined();
+  expect(completedMovement({ ...CURRENT_EXERCISE, load_basis: 'per_side' }, newer)).toBeUndefined();
+  expect(completedMovement({ ...CURRENT_EXERCISE, load_basis_review_required: true }, newer)).toBeUndefined();
+  expect(completedMovement({ ...CURRENT_EXERCISE, duration_sec: 30 }, newer)).toBeUndefined();
+  const custom = { ...CURRENT_EXERCISE, library_id: undefined, name: 'My custom barbell press' };
+  const customSource = { ...previous, library_id: undefined, name: 'my custom barbell press' };
+  expect(completedMovement(custom, { ...source, exercises: [customSource] })).toBe(customSource);
+  const flat = { ...CURRENT_EXERCISE, name: 'Dumbbell Bench Press', library_id: 'Dumbbell_Bench_Press',
+    load_basis: 'per_dumbbell' as const };
+  const legacyIncline = { ...previous, name: 'Incline Dumbbell Bench Press', library_id: flat.library_id,
+    load_basis: flat.load_basis };
+  const inclineSession = { ...source, exercises: [legacyIncline] };
+  expect(completedMovement(flat, inclineSession)).toBeUndefined();
+  expect(completedMovement({ ...flat, name: 'Incline Dumbbell Press', library_id: 'Incline_Dumbbell_Press' },
+    inclineSession)).toBe(legacyIncline);
+});
 
 async function expectFreshBench(page: Page) {
   await expect(page).toHaveURL(new RegExp(`/routines/${ROUTINE_ID}/session/[^/?]+$`));

@@ -146,6 +146,12 @@ const aliases: Readonly<Record<string, readonly string[]>> = {
   'Smith_Single-Leg_Split_Squat': ['Bulgarian split squat Smith', 'Smith Bulgarian split squat'],
 };
 
+/** Resolve known legacy catalog mistakes without changing the stored workout. */
+export function recordedLibraryId(exercise: { name: string; library_id?: string }) {
+  if (exercise.library_id !== 'Dumbbell_Bench_Press') return exercise.library_id;
+  return catalogIdsByAlias.get(normalize(exercise.name)) ?? exercise.library_id;
+}
+
 export function exerciseDisplayName(name: string, language?: string, libraryId?: string) {
   if (!language?.startsWith('es')) return name;
   const normalizedName = normalize(name);

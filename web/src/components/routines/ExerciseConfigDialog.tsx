@@ -53,6 +53,7 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
   const demoImages = useExerciseImages(ex);
   const animation = demoId(demoImages);
   const [adoptedReference, setAdoptedReference] = useState(false);
+  const initialWeight = initial?.weight_kg ?? initial?.set_defaults?.[0]?.weight_kg;
 
   // Re-seed the form each time the dialog opens (render-time state adjustment)
   const [wasOpen, setWasOpen] = useState(false);
@@ -63,6 +64,7 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
       const duration = initial?.duration_sec === undefined && initial ? suggestedExerciseDuration(initial.name) : initial?.duration_sec;
       setTimed(duration != null && duration > 0);
       setEx({ ...DEFAULTS, ...(initial ?? {}), ...(duration !== undefined ? { duration_sec: duration } : {}),
+      ...(initialWeight != null ? { weight_kg: initialWeight } : {}),
       ...(!initial?.id && !initial?.targets_revision && !initial?.set_defaults && initial?.weight_kg == null
         ? { load_basis: initial?.load_basis ?? suggestedLoadBasis(initial ?? DEFAULTS) } : {}) });
     }
@@ -104,10 +106,11 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
     const unit = editorUnit;
     const changedReps = ex.reps !== initial?.reps;
     const changedDuration = (ex.duration_sec ?? null) !== (initial?.duration_sec ?? null);
-    const changedWeight = ((ex.weight_kg ?? 0) !== (initial?.weight_kg ?? 0)
-      || typeof ex.weight_kg === 'number' && initial?.weight_kg == null)
+    const changedWeight = ((ex.weight_kg ?? 0) !== (initialWeight ?? 0)
+      || typeof ex.weight_kg === 'number' && initialWeight == null)
       && !(adoptedReference && ex.weight_kg === recordedReference?.sets[0]?.weight_kg);
-    const changedValues = changedReps || changedWeight || changedDuration;
+    const changedValues = changedReps || changedWeight || changedDuration
+      || (ex.sets !== initial?.sets && !!ex.set_defaults?.length);
     const changedTargets = changedValues || ex.sets !== initial?.sets
       || ex.weight_unit !== initial?.weight_unit
       || Boolean(ex.weight_unit_override) !== Boolean(initial?.weight_unit_override)
@@ -115,7 +118,7 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
       || Boolean(ex.load_basis_review_required) !== Boolean(initial?.load_basis_review_required);
     const configured = changedWeight && typeof ex.weight_kg === 'number' && validLoadBasis(ex.load_basis)
       ? classifyRecordedLoad(ex, ex.load_basis) : ex;
-    onSave({
+    const updated: RoutineExercise = {
       ...configured,
       id: ex.id ?? initial?.id ?? crypto.randomUUID(),
       name,
@@ -128,7 +131,13 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
         return { reps: changedReps || changedDuration ? ex.reps : previous?.reps ?? ex.reps,
           weight_kg: changedWeight || changedDuration ? ex.weight_kg ?? 0 : previous?.weight_kg ?? ex.weight_kg ?? 0 };
       }) } : {}),
-    });
+    };
+    // A manual load or unit is an explicit prescription, independent of the source workout.
+    if (changedWeight || changedDuration || ex.load_basis !== initial?.load_basis
+      || ex.weight_unit !== initial?.weight_unit || ex.weight_unit_override !== initial?.weight_unit_override) {
+      delete updated.defaults_session_id;
+    }
+    onSave(updated);
   };
 
   return (
@@ -243,7 +252,7 @@ export default function ExerciseConfigDialog({ open, initial, recordedReference,
               />
             </Grid>
             {!timed && <Grid size={{ xs: 12 }}>
-              <WeightField valueKg={ex.weight_kg ?? ex.set_defaults?.[0]?.weight_kg}
+              <WeightField valueKg={ex.weight_kg}
                 unit={editorUnit}
                 onUnitChange={unit => setEx(previous => ({ ...previous, weight_unit: unit, weight_unit_override: true }))}
                 onChange={kilograms => set('weight_kg', kilograms)} />

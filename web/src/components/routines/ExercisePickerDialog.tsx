@@ -36,6 +36,9 @@ import {
   type LibraryExercise,
 } from '../../lib/exerciseLibrary';
 import type { RoutineExercise } from '../../types/routine';
+import { useAuthStore } from '../../store/authStore';
+import { inheritWeights } from '../../lib/inheritWeights';
+import { suggestedLoadBasis } from '../../lib/loadBasis';
 
 interface Props {
   open: boolean;
@@ -49,6 +52,8 @@ interface Props {
 export default function ExercisePickerDialog({ open, onClose, onAdd, replacing, saveHint }: Props) {
   const { t } = useTranslation();
   const titleId = useId();
+  const uid = useAuthStore(state => state.currentUser?.uid);
+  const [loadingWeights, setLoadingWeights] = useState(false);
   const [search, setSearch] = useState('');
   const [showAi, setShowAi] = useState(false);
   const [configuring, setConfiguring] = useState<RoutineExercise | null>(null);
@@ -59,10 +64,19 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing, 
   const targets = { sets: replacing?.sets ?? 3, reps: replacing?.reps ?? 10,
     ...(replacing?.rest_sec != null ? { rest_sec: replacing.rest_sec } : {}) };
 
+  const configure = async (exercise: RoutineExercise) => {
+    const selected = { ...exercise, id: crypto.randomUUID(),
+      load_basis: exercise.load_basis ?? suggestedLoadBasis(exercise) };
+    setLoadingWeights(true);
+    const [loaded] = uid ? await inheritWeights(uid, [selected]).catch(() => [selected]) : [selected];
+    setConfiguring(loaded);
+    setLoadingWeights(false);
+  };
+
   const pickLibrary = (ex: LibraryExercise) => {
     setIsCustom(false);
     const duration = suggestedExerciseDuration(ex.name, ex.category);
-    setConfiguring({
+    void configure({
       name: ex.name,
       muscle_group: ex.primaryMuscles[0],
       equipment: ex.equipment ?? undefined,
@@ -85,7 +99,13 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing, 
     setSaving(true);
     setSaveFailed(false);
     try {
-      await onAdd(ex);
+      if (uid && isCustom && ex.weight_kg == null && !ex.weight_unit_override) {
+        // Editing only the rep target creates zero placeholders in the form.
+        const candidate = { ...ex };
+        delete candidate.set_defaults;
+        const [loaded] = await inheritWeights(uid, [candidate]).catch(() => [ex]);
+        await onAdd(loaded.defaults_session_id ? loaded : ex);
+      } else await onAdd(ex);
       setConfiguring(null);
     } catch {
       setSaveFailed(true);
@@ -111,14 +131,15 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing, 
           </IconButton>
         </Stack>
         {replacing && <Box sx={{ px: 2, pb: 1.5 }}>
-          <Button fullWidth variant="contained" startIcon={<AutoFixHighRoundedIcon />} onClick={() => setShowAi(true)}
+          <Button fullWidth disabled={loadingWeights} variant="contained" startIcon={<AutoFixHighRoundedIcon />} onClick={() => setShowAi(true)}
             sx={{ minHeight: 48 }}>
             {t('workoutTools.substitute')}
           </Button>
         </Box>}
-        <ExerciseLibrarySearch search={search} onSearch={setSearch} onSelect={pickLibrary} onClose={onClose} />
+        {loadingWeights ? <CircularProgress sx={{ m: 'auto' }} />
+          : <ExerciseLibrarySearch search={search} onSearch={setSearch} onSelect={pickLibrary} onClose={onClose} />}
         <DialogActions sx={{ px: 2, py: 1.5, borderTop: 1, borderColor: 'divider' }}>
-          <Button fullWidth variant="outlined" startIcon={<AddIcon />} onClick={pickCustom} sx={{ px: 1, lineHeight: 1.4 }}>
+          <Button fullWidth disabled={loadingWeights} variant="outlined" startIcon={<AddIcon />} onClick={pickCustom} sx={{ px: 1, lineHeight: 1.4 }}>
             {t('routines.addCustom')}
           </Button>
         </DialogActions>
@@ -129,7 +150,7 @@ export default function ExercisePickerDialog({ open, onClose, onAdd, replacing, 
           const library = await loadExerciseLibrary().catch(() => []);
           const match = matchExercise(library, exercise.name);
           setIsCustom(false);
-          setConfiguring(match && !exercise.images?.length && !exercise.gif_url
+          await configure(match && !exercise.images?.length && !exercise.gif_url
             ? { ...exercise, library_id: match.id, images: match.images } : exercise);
           setShowAi(false);
         }} />}

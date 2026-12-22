@@ -37,8 +37,11 @@ export default function RoutineExerciseCard({ exercise, defaults, advice, disabl
   const demoImages = useExerciseImages(exercise);
   const firstSet = defaults?.sets[0] ?? exercise.set_defaults?.[0];
   const weight = firstSet?.weight_kg ?? (defaults ? 0 : exercise.weight_kg);
+  const inherited = !defaults && exercise.defaults_session_id && !exercise.load_basis_review_required
+    && duration_sec == null && exercise.set_defaults?.length
+    ? exercise.set_defaults.map(set => formatWeight(set.weight_kg, getExerciseWeightUnit(profile, exercise))) : null;
   const target = duration_sec != null ? t('exerciseSearch.seconds', { count: firstSet?.duration_sec ?? duration_sec })
-    : `${firstSet?.reps ?? exercise.reps}${weight ? ` · ${formatWeight(weight, getExerciseWeightUnit(profile, defaults ?? exercise))}` : ''}`;
+    : `${firstSet?.reps ?? exercise.reps}${weight && !inherited ? ` · ${formatWeight(weight, getExerciseWeightUnit(profile, defaults ?? exercise))}` : ''}`;
 
   return <Card variant="outlined">
     <CardContent sx={{ '&:last-child': { pb: 2 } }}>
@@ -54,6 +57,9 @@ export default function RoutineExerciseCard({ exercise, defaults, advice, disabl
             {!!rest_sec && <Chip size="small" variant="outlined" icon={<TimerIcon />} label={`${rest_sec}s`} />}
             {muscle_group && <Chip size="small" variant="outlined" label={exerciseTerm(muscle_group, i18n.resolvedLanguage)} sx={{ textTransform: 'capitalize' }} />}
           </Stack>
+          {inherited && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            {t('trainingPlan.inheritedWeights', { weights: inherited.join(' · ') })}
+          </Typography>}
           {duration_sec == null && <LoadBasisGuidance exercise={exercise} compact />}
           {duration_sec == null && exercise.load_basis_review_required && defaults?.recorded && <RecordedLoadReference reference={defaults.recorded} />}
           {exercise.notes && <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{exercise.notes}</Typography>}

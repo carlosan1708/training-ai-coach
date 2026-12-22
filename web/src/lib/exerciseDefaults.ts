@@ -1,4 +1,5 @@
 import { compatibleLoadBasis, isRecordedLoadConfirmed, loadConvention } from './loadBasis';
+import { recordedLibraryId } from './exerciseLibrary';
 import type { LoadConvention, Routine, RoutineExercise, SessionExercise, SessionSet, WorkoutSession } from '../types/routine';
 import type { WeightUnit } from './units';
 import { compareWorkoutSessionsNewestFirst } from './sessionOrder';
@@ -45,7 +46,7 @@ function movementNames(exercise: RoutineExercise): Set<string> {
 }
 
 function samePhysicalExercise(exercise: RoutineExercise, previous: SessionExercise): boolean {
-  if (exercise.library_id && previous.library_id) return exercise.library_id === previous.library_id;
+  if (exercise.library_id && previous.library_id) return recordedLibraryId(exercise) === recordedLibraryId(previous);
   return movementNames(exercise).has(nameKey(previous.name));
 }
 
@@ -114,7 +115,7 @@ export function findRecordedExerciseReference(
       if (owned && candidates.includes(owned)) matched = owned;
     }
     if (!matched && exercise.library_id) {
-      const libraryMatches = candidates.filter(previous => previous.library_id === exercise.library_id);
+      const libraryMatches = candidates.filter(previous => recordedLibraryId(previous) === recordedLibraryId(exercise));
       if (libraryMatches.length === 1) matched = libraryMatches[0];
     }
     if (!matched) {
@@ -134,13 +135,43 @@ export function findRecordedExerciseReference(
   return undefined;
 }
 
+/** A new slot can inherit loads only from a single compatible, completed movement. */
+export function completedMovement(
+  exercise: RoutineExercise, session: WorkoutSession, legacyNames = movementNames(exercise),
+): SessionExercise | undefined {
+  if (session.status !== 'completed' || exercise.duration_sec != null) return;
+  const candidates = session.exercises.filter(previous => !previous.routine_defaults_excluded
+    && previous.target_duration_sec == null && compatibleLoadBasis(exercise, previous)
+    && completedLoads(previous).length);
+  const identified = exercise.id && candidates.find(previous => previous.routine_exercise_id === exercise.id
+    && previous.targets_revision === exercise.targets_revision && samePhysicalExercise(exercise, previous));
+  if (identified) return identified;
+  const libraryId = recordedLibraryId(exercise);
+  const libraryMatches = libraryId ? candidates.filter(previous =>
+    recordedLibraryId(previous) === libraryId
+    && (!exercise.id || previous.routine_exercise_id !== exercise.id)) : [];
+  if (libraryMatches.length) return libraryMatches.length === 1 ? libraryMatches[0] : undefined;
+  const named = candidates.filter(previous =>
+    (!exercise.id || !previous.routine_exercise_id
+      || (!exercise.library_id && !previous.library_id && exercise.load_basis
+        && exercise.id !== previous.routine_exercise_id && nameKey(exercise.name) === nameKey(previous.name)))
+    && (!libraryId || !previous.library_id || libraryId === recordedLibraryId(previous))
+    && legacyNames.has(nameKey(previous.name)));
+  return named.length === 1 ? named[0] : undefined;
+}
+
+export function completedLoads(exercise: SessionExercise) {
+  return exercise.sets.filter(set => set.done && set.duration_sec == null
+    && Number.isFinite(set.reps) && Number.isFinite(set.weight_kg) && set.weight_kg >= 0);
+}
+
 /** Own working values retain their identity; other days need a completed, exact match. */
 export function findPreviousExercise(
   routine: Routine, exerciseIndex: number, sessions: WorkoutSession[], dayId?: string,
 ): PreviousExercise | undefined {
   const exercise = configuredExercises(routine, dayId)[exerciseIndex];
   if (!exercise) return undefined;
-  const names = new Set([exercise.name, ...(exercise.previous_names ?? [])].map(nameKey));
+  const names = movementNames(exercise);
   const configurations = routine.days?.length
     ? routine.days.flatMap(day => day.exercises) : routine.exercises;
   const legacyNames = new Set([...names].filter(name => configurations.filter(configured =>
@@ -155,25 +186,8 @@ export function findPreviousExercise(
       // A replacement or explicit prescription change cannot reuse its old same-day identity.
       continue;
     }
-    if (session.status !== 'completed') continue;
-    const candidates = session.exercises.filter(previous => !previous.routine_defaults_excluded
-      && compatibleLoadBasis(exercise, previous)
-      && validSets(previous.sets.filter(set => set.done))?.length);
-    const identified = exercise.id
-      ? candidates.find(previous => previous.routine_exercise_id === exercise.id
-        && previous.targets_revision === exercise.targets_revision)
-      : undefined;
-    if (identified) return { session, exercise: identified };
-    const libraryMatches = exercise.library_id ? candidates.filter(previous =>
-      previous.library_id === exercise.library_id
-      && (!exercise.id || previous.routine_exercise_id !== exercise.id)) : [];
-    if (libraryMatches.length === 1) return { session, exercise: libraryMatches[0] };
-    if (libraryMatches.length > 1) continue;
-    const legacyMatches = candidates.filter(previous =>
-      (!exercise.id || !previous.routine_exercise_id)
-      && (!exercise.library_id || !previous.library_id || exercise.library_id === previous.library_id)
-      && legacyNames.has(nameKey(previous.name)));
-    if (legacyMatches.length === 1) return { session, exercise: legacyMatches[0] };
+    const previous = completedMovement(exercise, session, legacyNames);
+    if (previous) return { session, exercise: previous };
   }
   return undefined;
 }
@@ -191,19 +205,20 @@ export function resolveExerciseDefaults(
   if (savedDefaults?.length && !exercise.defaults_session_id) usePrevious = false;
   if (exercise.defaults_session_id) {
     const source = sessions.find(session => session.id === exercise.defaults_session_id);
-    const sourceExercise = source && sessionMatchesDay(routine, source, dayId)
-      ? matchingExercise(exercise, exerciseIndex, source.exercises) : undefined;
+    const owned = source && sessionMatchesDay(routine, source, dayId);
+    const sourceExercise = source && (owned ? matchingExercise(exercise, exerciseIndex, source.exercises)
+      : completedMovement(exercise, source));
     // A historical correction is not permission to rewrite current working defaults.
     usePrevious = !!match && match.session.id !== exercise.defaults_session_id
       && !!source && !!sourceExercise
-      && sourceExercise.targets_revision === exercise.targets_revision
+      && (!owned || sourceExercise.targets_revision === exercise.targets_revision)
       && compatibleLoadBasis(exercise, sourceExercise)
       && compareWorkoutSessionsNewestFirst(match.session, source) < 0;
   }
   const foreign = !!match && !sessionMatchesDay(routine, match.session, dayId);
   const defaults = usePrevious && !foreign ? validSets(previous?.sets) : savedDefaults;
   const foreignWeights = usePrevious && foreign
-    ? validSets(previous?.sets.filter(set => set.done)) : undefined;
+    ? completedLoads(match.exercise) : undefined;
   const sets = Array.from({ length: exercise.sets }, (_, index) => {
     const saved = defaults?.[index] ?? defaults?.at(-1);
     const foreignWeight = foreignWeights?.[index] ?? foreignWeights?.at(-1);

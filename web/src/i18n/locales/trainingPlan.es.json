@@ -9,6 +9,7 @@
     "unloggedWorkouts_other": "Quedaron {{count}} entrenamientos del plan sin registrar."
   },
   "trainingPlan": {
+    "inheritedWeights": "De tu historial · {{weights}}",
     "setupHint": "Elige tu objetivo y el tiempo disponible. Ai-Coach usa tus mediciones guardadas y las observaciones de informes y texto libre para preparar un plan que puedes revisar.",
     "minutes": "Minutos por sesión",
     "review": "Revisa tu plan de entrenamiento",
